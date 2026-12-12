@@ -1,0 +1,20 @@
+# Test a site without a headset
+
+This optional Node CLI uses the [Immersive Web Emulator bridge](https://github.com/meta-quest/immersive-web-emulation-runtime/tree/main/packages/extension-bridge) as a library. It doesn't start an MCP server, require an agent configuration or install anything into the site. It can exercise the site's WebXR code, **not** the SteamVR compositor, headset performance or the Chrome Layers workaround.
+
+1. From this directory, run `npm ci --ignore-scripts` (tested with Node 26). No global install.
+2. With the [emulator extension](https://chromewebstore.google.com/detail/immersive-web-emulator/cgffilbpcibhmcfbgggfhfolhkfbhmik) installed in Chrome, open a **single** test tab, such as [Hub](https://arteeh.com/). Click its toolbar icon and enable **Emulate WebXR on this site**. Keep the tab active.
+3. Run a status check and approve the extension's **Allow** prompt only for your test tab. Each command opens a temporary loopback listener on `127.0.0.1:8723`, waits up to 45 seconds for the extension to connect, sends one request and closes. Don't run two clients or a separate bridge at once.
+4. Click **Enter VR** on the page, then check status again. Turn emulation off and reload before testing with a real headset.
+
+```sh
+node iwer.mjs list
+node iwer.mjs xr_get_session_status
+node iwer.mjs xr_get_transform --help
+echo '{"device":"headset"}' | node iwer.mjs xr_get_transform -
+node iwer.mjs browser_screenshot
+```
+
+Use a JSON argument or pipe JSON to `-` (recommended in PowerShell). Screenshots go to the current directory; keep the intended tab visible. If Chrome connects but reports no emulator ready, check the per-site toggle and reload the active tab.
+
+Development only: use your own small inputs, not untrusted files. The bridge currently depends on Zod 3 ([oversized collection advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)); the CLI limits argument text to 16K characters before validation. Recheck the dependency when upgrading.

@@ -2,6 +2,7 @@
 
 - [Guides](guides/) — start a site, publish it, and track the multiplayer and avatar guides.
 - [Browser research](browsers.md) — standalone headsets, PCVR and the extension-free path.
+- [Headset-free testing](../tools/iwer/) — drive the Chrome emulator from a local CLI.
 - [Library map](../libraries/) — design notes for each component.
 - [Roadmap](../README.md#roadmap) — milestones and their GitHub sub-issues.
 

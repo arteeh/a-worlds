@@ -1,0 +1,7 @@
+{
+  "name": "a-worlds-iwer-cli",
+  "private": true,
+  "dependencies": {
+    "@iwer/extension-bridge": "2.9.2"
+  }
+}

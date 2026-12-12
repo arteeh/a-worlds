@@ -104,7 +104,7 @@ All events bubble on `<a-scene>`.
 | `portalClearance` | `number` | `1.5` | Minimum clearance between placed portals. |
 | `armDelay` | `number` | `1.5` | Seconds after placement before walk-through confirmation arms. |
 | `walkEntry` | `string` | `'confirm'` | `'confirm'` opens deliberate confirmation when walking forward through a portal; `'off'` requires clicking `Enter`. |
-| `allowLocalhost` | `boolean` | `true` | Allows `http://localhost`, `http://127.0.0.1`, and `http://[::1]` for local development. Non-loopback `http:` is always rejected. |
+| `allowLocalhost` | `boolean` | `false` | Allows `http://localhost`, `http://127.0.0.1`, and `http://[::1]` for local development. Non-loopback `http:` is always rejected. |
 | `cameraSelector` | `string` | `'#camera'` | Camera entity selector. |
 | `rigSelector` | `string` | `'#rig'` | Player rig selector. |
 | `leftHandSelector` | `string` | `'#left'` | Left XR controller (`laser-controls`) selector. |
@@ -120,6 +120,7 @@ Access via `const portals = scene.components['aw-portals']`:
 - `portals.cancelPlacement(reason?)` — Cancels active preview.
 - `portals.rotatePreview(degrees)` — Rotates active preview by `degrees` and returns new `rotationY` in radians.
 - `portals.setPreviewPoint({ x, y, z })` — Sets preview coordinates and returns `{ valid, reason, message }`.
+- `portals.groundHeight = point => y` — Optional height sampler for terrain previews. Return a finite world-space height in meters, or null to reject the aim.
 - `portals.confirmPlacement()` — Places the previewed portal if valid, returning the portal snapshot or `null`.
 - `portals.placePortal({ url, title?, position?, rotationY?, audience?, ttl? })` — Validates and places a portal directly.
 - `portals.openConfirm(id, method?)` / `portals.closeConfirm()` — Opens or closes the deliberate entry confirmation UI.

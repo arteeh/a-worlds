@@ -494,6 +494,9 @@ describe('aw-portals Phase 1 standalone library', () => {
     assert.equal(ok2.displayPath, '/garden?mode=1');
 
     // Localhost allowed when allowLocalhost is true
+    assert.equal(comp.validateUrl('http://127.0.0.1:8000/hub').ok, false);
+    comp.data.allowLocalhost = true;
+    assert.equal(comp.validateUrl('http://constructor/').ok, false);
     const okLocal = comp.validateUrl('http://127.0.0.1:8000/hub');
     assert.equal(okLocal.ok, true);
     assert.equal(okLocal.origin, 'http://127.0.0.1:8000');
@@ -740,6 +743,28 @@ describe('aw-portals Phase 1 standalone library', () => {
     env.window.dispatchEvent(new env.MockEvent('pointerup', { target: env.canvas, clientX: 502, clientY: 301, button: 0 }));
     assert.equal(env.comp.isPlacing(), false);
     assert.equal(env.comp.getPortals().length, 1);
+  });
+
+  it('snaps previews to site terrain and rejects gaps', () => {
+    const p = env.comp;
+    p.groundHeight = pt => pt.z < -2 ? -0.2 : null;
+    p.startPlacement({url: 'https://arteeh.com/'});
+    assert.equal(p.setPreviewPoint({x: 4, y: 0, z: 0}).valid, false);
+    assert.equal(p.confirmPlacement(), null);
+    p.setPreviewPoint({x: 4, y: 0, z: -3});
+    assert.equal(p.confirmPlacement().position.y, -0.2);
+  });
+
+  it('detects a diagonal crossing in the rotated portal frame', () => {
+    const p = env.comp;
+    const {portal} = p.placePortal({url: 'https://arteeh.com/', position: {x:-3,y:0,z:-3},rotationY:Math.PI/4});
+    const rec = p._portals.get(portal.id);
+    const now = Date.now()+4000;
+    for (const t of [2,0.2,-0.2]) {
+      p._checkPortalWalkThrough(rec,{x:-3+t,y:1.6,z:-3+t},{x:-0.707,z:-0.707},now);
+    }
+    assert.equal(p._confirmPortalId, portal.id);
+    assert.equal(env.navCalls.length, 0);
   });
 
   it('never auto-navigates when a portal appears; walk-through requires outside-first, armDelay, facing, and confirmation', () => {

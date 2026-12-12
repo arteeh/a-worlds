@@ -17,6 +17,7 @@ The scene is the meeting point. A site may provide its own UI, locomotion or des
 | --- | --- | --- |
 | `aw-menu-toggle` | Controller input → menu | None |
 | `aw-menu-change` | Menu → movement and placement | `{open: boolean}` |
+| `aw-portal-confirm-change` | Portals → movement | `{open: boolean}` |
 | `aw-portal-place` | Menu or site → portals | `{url, title}` for **one** chosen destination |
 
 For example, a site can start placement without a saved-sites list:

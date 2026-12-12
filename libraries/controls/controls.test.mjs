@@ -534,8 +534,11 @@ test('controller Y emits bubbling aw-menu-toggle; aw-menu-change suspends/resume
 
   // Menu opens -> scene fires bubbling aw-menu-change { open: true }
   const menuEntity = new MockNode('A-ENTITY', { id: 'menu' });
+  h.sceneEl.dispatchEvent(new MockEvent("aw-portal-confirm-change", { detail: { open: true } }));
+  assert.equal(h.component.isSuspended(), true);
   h.sceneEl.appendChild(menuEntity);
   menuEntity.dispatchEvent(new MockEvent('aw-menu-change', { bubbles: true, detail: { open: true } }));
+  h.sceneEl.dispatchEvent(new MockEvent("aw-portal-confirm-change", { detail: { open: false } }));
 
   assert.equal(h.component.isSuspended(), true);
   assert.equal(h.joyKnob.style.transform, '', 'touch joystick knob resets on suspend');

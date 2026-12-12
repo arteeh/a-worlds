@@ -59,7 +59,7 @@
   };
 
   function validatePortalUrl(rawUrl, options) {
-    var allowLocalhost = !options || options.allowLocalhost !== false;
+    var allowLocalhost = options && options.allowLocalhost === true;
     if (typeof rawUrl !== 'string') {
       return { ok: false, code: 'invalid-url', message: 'Destination URL must be a string.' };
     }
@@ -95,7 +95,7 @@
     if (proto === 'https:') {
       // Allowed.
     } else if (proto === 'http:') {
-      if (!allowLocalhost || !LOOPBACK_HOSTS[host]) {
+      if (!allowLocalhost || LOOPBACK_HOSTS[host] !== true) {
         return {
           ok: false,
           code: 'insecure-protocol',
@@ -311,8 +311,8 @@
     ctx.textAlign = 'left';
     ctx.font = '700 32px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillStyle = COLOR_VALID;
-    var originText = truncateText(ctx, data.origin || '', w - 76);
-    ctx.fillText(originText, 38, 120);
+    // Never elide the end of the hostname.
+    ctx.fillText(data.origin || '', 38, 120, w - 76);
 
     // Path or status line
     if (data.statusText) {
@@ -463,7 +463,7 @@
       portalClearance: { type: 'number', default: 1.5 },
       armDelay: { type: 'number', default: 1.5 },
       walkEntry: { type: 'string', default: 'confirm' },
-      allowLocalhost: { type: 'boolean', default: true },
+      allowLocalhost: { type: 'boolean', default: false },
       cameraSelector: { type: 'string', default: '#camera' },
       rigSelector: { type: 'string', default: '#rig' },
       leftHandSelector: { type: 'string', default: '#left' },
@@ -925,6 +925,7 @@
       if (!portal || this._menuOpen) return false;
       this.closeConfirm();
       this._confirmPortalId = id;
+      this._emit('aw-portal-confirm-change', { open: true });
       this._renderConfirmDialog(portal, method || 'portal', false, null);
       if (this._isInVR()) {
         this._showVRConfirmPanel(portal);
@@ -933,6 +934,7 @@
     },
 
     closeConfirm: function () {
+      if (this._confirmPortalId) this._emit('aw-portal-confirm-change', { open: false });
       this._confirmPortalId = null;
       this._clearConfirmDialog();
       this._destroyVRConfirmPanel();
@@ -1167,6 +1169,12 @@
 
       this._placing.point = { x: point.x, y: point.y, z: point.z };
       this._placing.aimValid = aimValid !== false;
+      if (this._placing.aimValid && typeof this.groundHeight === 'function') {
+        var height;
+        try { height = this.groundHeight(this._placing.point); } catch (_) { height = null; }
+        if (Number.isFinite(height)) this._placing.point.y = height;
+        else this._placing.aimValid = false;
+      }
 
       var validation;
       if (!this._placing.aimValid) {
@@ -1601,8 +1609,8 @@
       }
 
       // Compute viewer position in portal's local horizontal space
-      var cos = Math.cos(-portal.rotationY);
-      var sin = Math.sin(-portal.rotationY);
+      var cos = Math.cos(portal.rotationY);
+      var sin = Math.sin(portal.rotationY);
       var localX = dx * cos - dz * sin;
       var localZ = dx * sin + dz * cos;
 
@@ -1925,6 +1933,7 @@
         this._navTimer = null;
       }
       this._confirmPortalId = portal.id;
+      this._emit('aw-portal-confirm-change', { open: true });
       this._renderConfirmDialog(portal, 'blocked', false, message);
       this._emit('aw-portal-navigation-blocked', {
         id: portal.id,
@@ -2052,11 +2061,12 @@
       var panel = document.createElement('a-entity');
       panel.setAttribute('data-aw-portal-vr-confirm', portal.id);
 
-      var offsetZ = 0.55;
-      var px = portal.position.x + Math.sin(portal.rotationY) * offsetZ;
-      var pz = portal.position.z + Math.cos(portal.rotationY) * offsetZ;
-      panel.setAttribute('position', px + ' ' + (portal.position.y + 1.55) + ' ' + pz);
-      panel.setAttribute('rotation', '0 ' + (portal.rotationY * RAD2DEG) + ' 0');
+      // After crossing, the portal itself is behind the visitor.
+      var eye = this._getViewerPosition();
+      var fwd = this._getCameraForwardXZ();
+      var yaw = Math.atan2(-fwd.x, -fwd.z);
+      panel.setAttribute('position', [eye.x + 1.6 * fwd.x, eye.y, eye.z + 1.6 * fwd.z].join(' '));
+      panel.setAttribute('rotation', '0 ' + (yaw * RAD2DEG) + ' 0');
 
       var textures = [];
       var cardTex = createCanvasTexture(768, 240, function (ctx, w, h) {

@@ -340,7 +340,10 @@ function previewGreenhouseScript() {
       const controls = rig.components && rig.components["aw-controls"];
       if (controls) controls.constrain = constrain;
       const portals = scene.components && scene.components["aw-portals"];
-      if (portals) portals.validate = validate;
+      if (portals) {
+        portals.validate = validate;
+        portals.groundHeight = p => navMesh && sampleGround(p.x, p.z, p.y)?.point.y;
+      }
     };
 
     const onNavReady = () => {

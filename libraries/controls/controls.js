@@ -203,6 +203,7 @@
       this._menuTarget = sceneEl || this.el;
       if (this._menuTarget && typeof this._menuTarget.addEventListener === 'function') {
         this._menuTarget.addEventListener('aw-menu-change', this._onMenuChange);
+        this._menuTarget.addEventListener('aw-portal-confirm-change', this._onMenuChange);
       }
       if (typeof this.el.addEventListener === 'function') {
         this.el.addEventListener('child-attached', this._onChildAttached);
@@ -274,6 +275,7 @@
       }
       if (this._menuTarget && typeof this._menuTarget.removeEventListener === 'function') {
         this._menuTarget.removeEventListener('aw-menu-change', this._onMenuChange);
+        this._menuTarget.removeEventListener('aw-portal-confirm-change', this._onMenuChange);
       }
       if (typeof this.el.removeEventListener === 'function') {
         this.el.removeEventListener('child-attached', this._onChildAttached);
@@ -340,7 +342,7 @@
     },
 
     isSuspended() {
-      return Boolean(this.suspended || !this.data.enabled || this._paused);
+      return Boolean(this.suspended || this._menuOpen || this._confirmOpen || !this.data.enabled || this._paused);
     },
 
     resetInputs() {
@@ -557,7 +559,9 @@
 
     _onMenuChange(e) {
       if (!e || !e.detail || typeof e.detail.open !== 'boolean') return;
-      this.setSuspended(e.detail.open);
+      if (e.type === 'aw-portal-confirm-change') this._confirmOpen = e.detail.open;
+      else this._menuOpen = e.detail.open;
+      if (e.detail.open) this.resetInputs();
     },
 
     _onChildAttached() {

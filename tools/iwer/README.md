@@ -20,7 +20,7 @@ Use a JSON argument or pipe JSON to `-` (recommended in PowerShell). Screenshots
 
 On Windows with Chrome and IWE 2.0.0 we verified two separate CLI calls against the Hub: session status and headset pose. The simulated Quest 3 reported an installed runtime and a 1.6 m headset height. `sessionActive: false` is normal before entering VR.
 
-Development only: use your own small inputs, not untrusted files. The bridge currently depends on Zod 3 ([oversized collection advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)); the CLI limits argument text to 16K characters before validation. Recheck the dependency when upgrading.
+The CLI limits input to 16K characters before validation. Bridge 2.9.2 requests Zod 3, so we override it with Zod 4 to address the [oversized collection advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5). Run `npm test` and `npm audit` after updates. Remove the override and direct Zod dependency once the bridge resolves a patched version on its own.
 
 ### Missing VR button on desktop with IWE
 

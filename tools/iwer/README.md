@@ -21,3 +21,23 @@ Use a JSON argument or pipe JSON to `-` (recommended in PowerShell). Screenshots
 On Windows with Chrome and IWE 2.0.0 we verified two separate CLI calls against the Hub: session status and headset pose. The simulated Quest 3 reported an installed runtime and a 1.6 m headset height. `sessionActive: false` is normal before entering VR.
 
 Development only: use your own small inputs, not untrusted files. The bridge currently depends on Zod 3 ([oversized collection advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)); the CLI limits argument text to 16K characters before validation. Recheck the dependency when upgrading.
+
+### Missing VR button on desktop with IWE
+
+On the Hub (A-Frame 1.8.0, Chrome 159, IWE 2.0.0), WebXR reported support for immersive VR but A-Frame's startup check had cached `false`. The console showed a rejected fullscreen request without a user gesture. A-Frame had already set `vr-mode` and hidden the button despite there being no XR session. This is different from the SteamVR Layers hang.
+
+Development workaround for this specific state only: in the test tab's DevTools console, recheck WebXR support, use the scene's headset check override, and restore the stock button. This lasts until reload. Don't ship this override or use it during a real session.
+
+```js
+const scene = AFRAME.scenes[0];
+const button = document.querySelector('.a-enter-vr.fullscreen.a-hidden');
+if (button && scene.is('vr-mode') && !scene.xrSession &&
+    !scene.checkHeadsetConnected() && !document.fullscreenElement &&
+    await navigator.xr.isSessionSupported('immersive-vr')) {
+  scene.checkHeadsetConnected = () => true;
+  scene.removeState('vr-mode');
+  button.classList.remove('fullscreen', 'a-hidden');
+}
+```
+
+Click **VR**. On the Hub we saw the emulator controls and hands, and verified `sessionActive: true`, `sessionMode: "immersive-vr"` and `visibilityState: "visible"` with the CLI. The scene flag alone is not proof of an XR session.

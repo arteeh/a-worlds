@@ -15,6 +15,9 @@ echo '{"device":"headset"}' | node iwer.mjs xr_get_transform -
 node iwer.mjs browser_screenshot
 ```
 
-Use a JSON argument or pipe JSON to `-` (recommended in PowerShell). Screenshots go to the current directory; keep the intended tab visible. If Chrome connects but reports no emulator ready, check the per-site toggle and reload the active tab.
+Use a JSON argument or pipe JSON to `-` (recommended in PowerShell). Screenshots go to the current directory; keep the intended tab visible.
+**“No Immersive Web Emulator is ready” even with the Hub visible?** Before the first approval, IWE 2.0.0 looks at the active tab of Chrome's **last focused window**. A separate Chrome app window (even a chat app beside the Hub) can take that spot. Click the Hub tab itself, then run the command from a terminal without focusing another Chrome window. If that fails, check the per-site toggle and reload the tab.
+
+On Windows with Chrome and IWE 2.0.0 we verified two separate CLI calls against the Hub: session status and headset pose. The simulated Quest 3 reported an installed runtime and a 1.6 m headset height. `sessionActive: false` is normal before entering VR.
 
 Development only: use your own small inputs, not untrusted files. The bridge currently depends on Zod 3 ([oversized collection advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)); the CLI limits argument text to 16K characters before validation. Recheck the dependency when upgrading.

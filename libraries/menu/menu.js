@@ -1033,10 +1033,14 @@
       var geometry = new THREE.PlaneGeometry(width, height);
       var material = new THREE.MeshBasicMaterial({
         map: texture,
+        // A modal must stay legible even beside a wall or inside a doorway.
+        depthTest: false,
+        depthWrite: false,
         transparent: true,
         side: THREE.FrontSide
       });
       var mesh = new THREE.Mesh(geometry, material);
+      mesh.renderOrder = 900;
       return {
         texture: texture,
         geometry: geometry,

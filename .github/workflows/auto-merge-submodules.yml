@@ -8,7 +8,7 @@ on:
       dry_run:
         description: "Validate eligible PRs without merging"
         type: boolean
-        default: false
+        default: true
       pr_number:
         description: "Optional single PR number to evaluate"
         type: string
@@ -80,6 +80,14 @@ jobs:
 
             pr="$(gh api "repos/${REPO}/pulls/${num}")"
 
+            # Retry briefly only if GitHub is still computing mergeability for an eligible open PR.
+            for attempt in 1 2 3; do
+              mergeable="$(jq -r 'if .mergeable == null then "null" else (.mergeable | tostring) end' <<<"$pr")"
+              [[ "$mergeable" != "null" || "$attempt" -eq 3 ]] && break
+              sleep 5
+              pr="$(gh api "repos/${REPO}/pulls/${num}")"
+            done
+
             # 1. Open, non-draft, same repo, base master, true Dependabot author, no review requests/comments.
             if ! jq -e \
               --arg repo "$REPO" \
@@ -106,14 +114,6 @@ jobs:
               skip "$num" "PR metadata/author/scope/review-request check failed"
               return 0
             fi
-
-            # Retry briefly only if GitHub is still computing mergeability for an eligible open PR.
-            for attempt in 1 2 3; do
-              mergeable="$(jq -r 'if .mergeable == null then "null" else (.mergeable | tostring) end' <<<"$pr")"
-              [[ "$mergeable" != "null" || "$attempt" -eq 3 ]] && break
-              sleep 5
-              pr="$(gh api "repos/${REPO}/pulls/${num}")"
-            done
 
             mergeable_state="$(jq -r '.mergeable_state // ""' <<<"$pr")"
             if [[ "$mergeable" != "true" || "$mergeable_state" != "clean" ]]; then
@@ -287,6 +287,17 @@ jobs:
               and all(.check_runs[]; .status == "completed" and (.conclusion == "success" or .conclusion == "neutral" or .conclusion == "skipped"))
             ' <<<"$checks_json" >/dev/null; then
               skip "$num" "check runs are not all passing/completed"
+              return 0
+            fi
+
+            # Recheck mutable branch/PR metadata after the upstream and check queries.
+            if ! gh api "repos/${REPO}/pulls/${num}" | jq -e --arg head "$head_sha" --arg base "$master_sha" '
+              .state == "open" and .draft == false and .base.ref == "master"
+              and .head.sha == $head and .base.sha == $base
+              and .mergeable_state == "clean"
+              and (.requested_reviewers | length) == 0 and (.requested_teams | length) == 0
+            ' >/dev/null; then
+              skip "$num" "PR changed during validation"
               return 0
             fi
 

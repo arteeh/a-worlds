@@ -2378,7 +2378,7 @@
 
         ctx.fillStyle = COLORS.muted;
         ctx.font = '400 21px ' + FONT_SANS;
-        ctx.fillText('Save this page or add an https:// URL to place personal portals.', MAIN_CANVAS_W / 2, listStartY + 142);
+        ctx.fillText('Save this page or add an https:// URL.', MAIN_CANVAS_W / 2, listStartY + 142);
         return;
       }
 
@@ -2404,7 +2404,7 @@
         ctx.font = '500 20px ' + FONT_MONO;
         ctx.fillText(truncateText(ctx, formatDisplayUrl(site), 470), 48, y + 72);
 
-        this._drawButton(ctx, 'main', {
+        if (this.el.components['aw-portals']) this._drawButton(ctx, 'main', {
           id: 'place-' + site.id,
           x: 536,
           y: y + 23,
@@ -2727,7 +2727,7 @@
           ctx.font = '500 17px ' + FONT_MONO;
           ctx.fillText(truncateText(ctx, item.url || '', 560), 48, rowY + 53);
 
-          this._drawButton(ctx, 'main', {
+          if (this.el.components['aw-portals']) this._drawButton(ctx, 'main', {
             id: 'custom-link-place-' + (item.id || j),
             x: 650,
             y: rowY + 12,

@@ -2,6 +2,8 @@
 
 Standalone in-scene 3D menu and per-origin saved-sites library for A-Frame.
 
+The built-in **Place portal** button appears only with `aw-portals` on the same scene. Without it, saved sites and custom panels still work.
+
 - Renders inside the 3D scene on canvas-textured planes (no DOM modal required in VR).
 - Supports **XR laser rays** (`.aw-hit`), **desktop pointer/touch** (self-contained canvas raycasting), **physical keyboard/paste**, and an **in-scene virtual keyboard** for adding and renaming destinations in XR.
 - Shows panels for **installed features only** (`Saved sites` plus any site or feature panels registered via `registerPanel`), with responsive viewport scaling on desktop and mobile portrait and 1:1 physical sizing in XR.

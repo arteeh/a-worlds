@@ -390,16 +390,12 @@
       mesh.material.map = texObj.texture;
       mesh.material.transparent = true;
       mesh.material.opacity = opacity === undefined ? 1 : opacity;
-      if (THREE.DoubleSide !== undefined) {
-        mesh.material.side = THREE.DoubleSide;
-      }
       mesh.material.needsUpdate = true;
     };
-    if (el.getObject3D && el.getObject3D('mesh')) {
-      apply();
-    } else if (typeof el.addEventListener === 'function') {
-      el.addEventListener('object3dset', apply, { once: true });
-    }
+    // object3dset fires before A-Frame installs the final shader material.
+    // Wait for loaded or the next material update replaces the texture.
+    if (el.hasLoaded) apply();
+    else el.addEventListener('loaded', apply, { once: true });
   }
 
   function disposeResources(texList) {
@@ -1584,7 +1580,13 @@
 
         // Gentle portal vortex spin
         if (portal.apertureEl && portal.apertureEl.object3D) {
-          portal.apertureEl.object3D.rotation.z += dt * 0.45;
+          // Rotate the texture, not the nonuniformly scaled ellipse.
+          var mesh = portal.apertureEl.getObject3D('mesh');
+          var map = mesh && mesh.material && mesh.material.map;
+          if (map && map.center) {
+            map.center.set(0.5, 0.5);
+            map.rotation += dt * 0.45;
+          }
         }
 
         if (checkWalk && viewerPos) {

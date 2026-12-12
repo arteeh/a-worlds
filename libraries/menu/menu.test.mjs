@@ -374,6 +374,7 @@ function createHarness(options = {}) {
   comp.el = scene;
   comp.data = data;
   scene.components['aw-menu'] = comp;
+  if (options.portals !== false) scene.components['aw-portals'] = {};
   comp.init();
 
   function regionCenterUv(target, regionId) {
@@ -873,4 +874,11 @@ test('tracks live XR laser hover via raycaster-intersected and tick()', () => {
     detail: { el: h.leftLaser }
   }));
   assert.equal(h.comp._hoveredRegion.main, null);
+});
+
+test('menu alone does not offer dead placement buttons', () => {
+  const h = createHarness({portals: false});
+  h.comp.addSite('https://arteeh.com/', 'Hub');
+  h.comp.open();
+  assert.equal(h.comp._regions.main.some(r => r.action === 'place-portal'), false);
 });

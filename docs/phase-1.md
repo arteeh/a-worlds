@@ -25,3 +25,13 @@ Use a fresh browser profile with extensions off. Record the browser, runtime, de
 Use [the browser checklist](browsers.md#real-device-checklist). Test both rays, the menu button, locomotion and snap turn with the headset offset from the rig origin. Confirm that turning doesn't translate the headset. Check readability, comfort and frame pacing in front of the mirror. Emulation can expose broken input routing but can't establish these comfort properties.
 
 File reproducible failures on the linked task with the smallest example that shows the problem. Keep private destinations and browser profile data out of screenshots and logs.
+
+## First integration run · 13 December 2026
+
+On Bedrock, Chromium via Playwright (software rendering), with IWER emulating a Quest 3 for the immersive steps:
+
+- Walked with W; opening the menu stopped keyboard movement. Entered immersive VR, moved by stick, snapped 30° and toggled the menu with Y.
+- Loaded a local Eris v6 GLB with both hands tracked, then a VRM 1.0 fixture on desktop. An invalid asset switched to the robot. No avatar files ship in this repo.
+- Served local preview files through Playwright routes for two separate HTTPS test origins. Saved Hub in Greenhouse, renamed it, reloaded, placed and rotated a personal portal via the component APIs, and cancelled navigation via the site event. Followed the ordinary fallback link to Hub. Its saved list was empty. Back restored Greenhouse with its own list; forgetting the entry worked. No presence, identity or telemetry requests observed.
+
+Still to verify on physical hardware: controller targeting and wrist angles, mirror stereo and performance, touch input, walking through a portal on uneven ground, and VR re-entry after cross-site navigation. This is not a report on the deployed sites.

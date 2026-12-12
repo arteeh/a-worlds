@@ -1,0 +1,320 @@
+name: Auto-merge Dependabot submodules
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate eligible PRs without merging"
+        type: boolean
+        default: false
+      pr_number:
+        description: "Optional single PR number to evaluate"
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: auto-merge-submodules
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    if: github.repository == 'arteeh/a-worlds' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      contents: write
+      pull-requests: write
+      statuses: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
+      PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || '' }}
+    steps:
+      - name: Validate and merge eligible Dependabot submodule PRs
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          REPO="arteeh/a-worlds"
+          BASE_BRANCH="master"
+          DEPENDABOT_LOGIN="dependabot[bot]"
+          DEPENDABOT_ID=49699333
+          WEBFLOW_LOGIN="web-flow"
+          WEBFLOW_ID=19864447
+
+          if [[ "$DRY_RUN" != "true" && "$DRY_RUN" != "false" ]]; then
+            echo "FAIL: invalid DRY_RUN='$DRY_RUN'" >&2
+            exit 1
+          fi
+          if [[ -n "$PR_NUMBER" && ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "FAIL: invalid PR_NUMBER='$PR_NUMBER'" >&2
+            exit 1
+          fi
+
+          upstream_for_path() {
+            case "$1" in
+              hub)        printf '%s %s\n' "arteeh/hub" "master" ;;
+              greenhouse) printf '%s %s\n' "arteeh/greenhouse" "master" ;;
+              *)          return 1 ;;
+            esac
+          }
+
+          skip() {
+            echo "SKIP #${1}: ${2}"
+            return 0
+          }
+
+          process_pr() {
+            local num="$1"
+            local pr mergeable mergeable_state head_sha head_ref
+            local reviews_json reviews_count commits_json parent_sha files_json target_path
+            local patch expected_patch upstream_spec upstream_repo upstream_branch
+            local parent_tree head_tree tree_shas old_sub_sha new_sub_sha
+            local master_sha cmp_master master_tree upstream_head_sha cmp_upstream
+            local status_json checks_json
+
+            pr="$(gh api "repos/${REPO}/pulls/${num}")"
+
+            # 1. Open, non-draft, same repo, base master, true Dependabot author, no review requests/comments.
+            if ! jq -e \
+              --arg repo "$REPO" \
+              --arg base "$BASE_BRANCH" \
+              --arg bot "$DEPENDABOT_LOGIN" \
+              --argjson bot_id "$DEPENDABOT_ID" '
+              .state == "open"
+              and .draft == false
+              and .merged == false
+              and .base.ref == $base
+              and .base.repo.full_name == $repo
+              and .head.repo != null
+              and .head.repo.full_name == $repo
+              and .head.repo.id == .base.repo.id
+              and .user.login == $bot
+              and .user.id == $bot_id
+              and .user.type == "Bot"
+              and .commits == 1
+              and .changed_files == 1
+              and .review_comments == 0
+              and (.requested_reviewers | length) == 0
+              and (.requested_teams | length) == 0
+            ' <<<"$pr" >/dev/null; then
+              skip "$num" "PR metadata/author/scope/review-request check failed"
+              return 0
+            fi
+
+            # Retry briefly only if GitHub is still computing mergeability for an eligible open PR.
+            for attempt in 1 2 3; do
+              mergeable="$(jq -r 'if .mergeable == null then "null" else (.mergeable | tostring) end' <<<"$pr")"
+              [[ "$mergeable" != "null" || "$attempt" -eq 3 ]] && break
+              sleep 5
+              pr="$(gh api "repos/${REPO}/pulls/${num}")"
+            done
+
+            mergeable_state="$(jq -r '.mergeable_state // ""' <<<"$pr")"
+            if [[ "$mergeable" != "true" || "$mergeable_state" != "clean" ]]; then
+              skip "$num" "not cleanly mergeable (mergeable=${mergeable}, state=${mergeable_state})"
+              return 0
+            fi
+
+            head_sha="$(jq -r '.head.sha // ""' <<<"$pr")"
+            head_ref="$(jq -r '.head.ref // ""' <<<"$pr")"
+            if [[ ! "$head_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              skip "$num" "invalid head sha"
+              return 0
+            fi
+
+            # 2. Avoid merging reviewed / requested-change PRs.
+            reviews_json="$(gh api --paginate --slurp "repos/${REPO}/pulls/${num}/reviews?per_page=100")"
+            reviews_count="$(jq -r 'add | length' <<<"$reviews_json")"
+            if [[ "$reviews_count" != "0" ]]; then
+              skip "$num" "PR has ${reviews_count} review(s)"
+              return 0
+            fi
+
+            # 3. Single verified Dependabot commit with single parent.
+            commits_json="$(gh api "repos/${REPO}/pulls/${num}/commits?per_page=2")"
+            if ! parent_sha="$(jq -er \
+              --arg sha "$head_sha" \
+              --arg bot "$DEPENDABOT_LOGIN" \
+              --argjson bot_id "$DEPENDABOT_ID" \
+              --arg wf "$WEBFLOW_LOGIN" \
+              --argjson wf_id "$WEBFLOW_ID" '
+              if (
+                length == 1
+                and .[0].sha == $sha
+                and (.[0].parents | length) == 1
+                and (.[0].parents[0].sha | test("^[0-9a-f]{40}$"))
+                and .[0].author.login == $bot
+                and .[0].author.id == $bot_id
+                and .[0].author.type == "Bot"
+                and .[0].committer.login == $wf
+                and .[0].committer.id == $wf_id
+                and .[0].commit.verification.verified == true
+              ) then .[0].parents[0].sha else empty end
+            ' <<<"$commits_json" 2>/dev/null)"; then
+              skip "$num" "commit author/verification/parent check failed"
+              return 0
+            fi
+
+            # 4. Single modified allowlisted submodule file.
+            files_json="$(gh api "repos/${REPO}/pulls/${num}/files?per_page=2")"
+            if ! target_path="$(jq -er '
+              if (
+                length == 1
+                and .[0].status == "modified"
+                and .[0].previous_filename == null
+                and .[0].additions == 1
+                and .[0].deletions == 1
+                and .[0].changes == 2
+                and (.[0].filename == "hub" or .[0].filename == "greenhouse")
+              ) then .[0].filename else empty end
+            ' <<<"$files_json" 2>/dev/null)"; then
+              skip "$num" "diff is not a single allowlisted submodule modification"
+              return 0
+            fi
+
+            if [[ "$head_ref" != "dependabot/submodules/${target_path}-"* ]]; then
+              skip "$num" "unexpected head ref '${head_ref}' for '${target_path}'"
+              return 0
+            fi
+
+            if ! upstream_spec="$(upstream_for_path "$target_path")"; then
+              skip "$num" "unmapped path '${target_path}'"
+              return 0
+            fi
+            read -r upstream_repo upstream_branch <<<"$upstream_spec"
+
+            # 5. Merkle tree diff: exact path, gitlink mode 160000 / type commit, zero other changes.
+            parent_tree="$(gh api "repos/${REPO}/git/trees/${parent_sha}")"
+            head_tree="$(gh api "repos/${REPO}/git/trees/${head_sha}")"
+            if ! tree_shas="$(jq -nr \
+              --arg path "$target_path" \
+              --argjson pt "$parent_tree" \
+              --argjson ht "$head_tree" '
+              if ($pt.truncated != false or $ht.truncated != false) then error("truncated") else . end
+              | ([ $pt.tree[] | select(.path != $path) | {path, mode, type, sha} ] | sort_by(.path)) as $p_other
+              | ([ $ht.tree[] | select(.path != $path) | {path, mode, type, sha} ] | sort_by(.path)) as $h_other
+              | ([ $pt.tree[] | select(.path == $path) ]) as $p_hit
+              | ([ $ht.tree[] | select(.path == $path) ]) as $h_hit
+              | if (
+                  $p_other == $h_other
+                  and ($p_hit | length) == 1
+                  and ($h_hit | length) == 1
+                  and $p_hit[0].mode == "160000" and $p_hit[0].type == "commit"
+                  and $h_hit[0].mode == "160000" and $h_hit[0].type == "commit"
+                  and ($p_hit[0].sha | test("^[0-9a-f]{40}$"))
+                  and ($h_hit[0].sha | test("^[0-9a-f]{40}$"))
+                  and $p_hit[0].sha != $h_hit[0].sha
+                )
+                then "\($p_hit[0].sha) \($h_hit[0].sha)"
+                else error("tree mismatch")
+                end
+            ' 2>/dev/null)"; then
+              skip "$num" "git tree diff is not a pure gitlink update for '${target_path}'"
+              return 0
+            fi
+            read -r old_sub_sha new_sub_sha <<<"$tree_shas"
+
+            patch="$(jq -r '.[0].patch // ""' <<<"$files_json")"
+            expected_patch=$'@@ -1 +1 @@\n-Subproject commit '"${old_sub_sha}"$'\n+Subproject commit '"${new_sub_sha}"
+            if [[ "$patch" != "$expected_patch" ]]; then
+              skip "$num" "patch does not match expected gitlink diff"
+              return 0
+            fi
+
+            # 6. Current master checks: parent is ancestor of master, and master still points to old_sub_sha.
+            master_sha="$(gh api "repos/${REPO}/git/ref/heads/${BASE_BRANCH}" --jq 'if .object.type == "commit" then .object.sha else "" end')"
+            if [[ ! "$master_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              skip "$num" "invalid master sha"
+              return 0
+            fi
+            if ! cmp_master="$(gh api "repos/${REPO}/compare/${parent_sha}...${master_sha}" 2>/dev/null)" \
+              || ! jq -e --arg parent "$parent_sha" '
+                (.status == "identical" or .status == "ahead")
+                and .behind_by == 0
+                and .merge_base_commit.sha == $parent
+              ' <<<"$cmp_master" >/dev/null; then
+              skip "$num" "PR parent is not an ancestor of current ${BASE_BRANCH}"
+              return 0
+            fi
+
+            master_tree="$(gh api "repos/${REPO}/git/trees/${master_sha}")"
+            if ! jq -e --arg path "$target_path" --arg old "$old_sub_sha" '
+              .truncated == false
+              and ([ .tree[] | select(.path == $path) ] | length == 1
+                   and .[0].mode == "160000"
+                   and .[0].type == "commit"
+                   and .[0].sha == $old)
+            ' <<<"$master_tree" >/dev/null; then
+              skip "$num" "stale PR: ${BASE_BRANCH} '${target_path}' no longer matches ${old_sub_sha}"
+              return 0
+            fi
+
+            # 7. Target matches named upstream HEAD and is strictly fast-forward.
+            upstream_head_sha="$(gh api "repos/${upstream_repo}/git/ref/heads/${upstream_branch}" \
+              --jq 'if .object.type == "commit" then .object.sha else "" end')"
+            if [[ ! "$upstream_head_sha" =~ ^[0-9a-f]{40}$ || "$new_sub_sha" != "$upstream_head_sha" ]]; then
+              skip "$num" "target ${new_sub_sha} does not match ${upstream_repo}@${upstream_branch} HEAD (${upstream_head_sha})"
+              return 0
+            fi
+
+            if ! cmp_upstream="$(gh api "repos/${upstream_repo}/compare/${old_sub_sha}...${new_sub_sha}" 2>/dev/null)" \
+              || ! jq -e --arg old "$old_sub_sha" '
+                .status == "ahead"
+                and .behind_by == 0
+                and .ahead_by > 0
+                and .merge_base_commit.sha == $old
+              ' <<<"$cmp_upstream" >/dev/null; then
+              skip "$num" "upstream ${upstream_repo} update ${old_sub_sha}..${new_sub_sha} is not strictly fast-forward"
+              return 0
+            fi
+
+            # 8. No failing or pending commit statuses / check runs on head_sha.
+            status_json="$(gh api "repos/${REPO}/commits/${head_sha}/status")"
+            if ! jq -e '.total_count == 0 or .state == "success"' <<<"$status_json" >/dev/null; then
+              skip "$num" "commit status is not passing"
+              return 0
+            fi
+
+            checks_json="$(gh api "repos/${REPO}/commits/${head_sha}/check-runs?per_page=100")"
+            if ! jq -e '
+              .total_count == (.check_runs | length)
+              and all(.check_runs[]; .status == "completed" and (.conclusion == "success" or .conclusion == "neutral" or .conclusion == "skipped"))
+            ' <<<"$checks_json" >/dev/null; then
+              skip "$num" "check runs are not all passing/completed"
+              return 0
+            fi
+
+            # 9. Merge with pinned head SHA (or dry-run).
+            if [[ "$DRY_RUN" == "true" ]]; then
+              echo "DRY-RUN ELIGIBLE #${num}: ${target_path} (${upstream_repo}) ${old_sub_sha:0:7}..${new_sub_sha:0:7} @ sha=${head_sha}"
+              return 0
+            fi
+
+            echo "MERGING #${num}: ${target_path} (${upstream_repo}) ${old_sub_sha:0:7}..${new_sub_sha:0:7} @ sha=${head_sha}"
+            gh api -X PUT "repos/${REPO}/pulls/${num}/merge" \
+              -f sha="$head_sha" \
+              -f merge_method="merge" >/dev/null
+            echo "MERGED #${num}"
+          }
+
+          if [[ -n "$PR_NUMBER" ]]; then
+            pr_numbers=("$PR_NUMBER")
+          else
+            open_prs_json="$(gh api --paginate --slurp "repos/${REPO}/pulls?state=open&base=${BASE_BRANCH}&per_page=100")"
+            mapfile -t pr_numbers < <(jq -r 'add | sort_by(.number) | .[].number' <<<"$open_prs_json")
+          fi
+
+          if [[ "${#pr_numbers[@]}" -eq 0 ]]; then
+            echo "No open PRs targeting ${BASE_BRANCH}."
+            exit 0
+          fi
+
+          for num in "${pr_numbers[@]}"; do
+            process_pr "$num"
+          done

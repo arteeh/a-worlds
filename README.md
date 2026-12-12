@@ -1,95 +1,58 @@
-My playground repo for a-frame. Mostly ramblings below.
+# A-Worlds
 
-# Component ideas
+**Social VR where every world is a website.**
 
-VRChat could be decentralized using a-frame, browser extensions and some commonly used components.
+Imagine a friend sends you a link to a greenhouse. You open it on your phone, walk around, then come back in a headset. Your friend is there. You talk for a while, open your saved sites and place a portal on the grass. They can see where it leads and follow you through. The next site belongs to someone else.
 
-A website and a 'world' (in the way we use the word in Social VR apps) will one and the same. **Site** is a fitting word that accurately describes both meanings.
+Nobody had to upload either world to the same platform. The two authors never had to agree to link to each other. **You made the connection.**
 
-### Site explorer UI
-UI for browsing (compatible) sites. Central API+database for aggregating and curating sites.
+A-Worlds is a project to make that experience possible with [A-Frame](https://aframe.io/), WebXR and small JavaScript libraries. We call a world a **site** because it has a URL, an independent owner and a life outside any one app.
 
-Link traversal sample:\
-https://aframe.io/aframe/examples/showcase/link-traversal/index.html
+[Visit Hub](https://arteeh.com/) · [Visit Greenhouse](https://greenhouse.arteeh.com/) · [Build a first site](docs/guides/getting-started.md) · [Roadmap](#roadmap)
 
-Ability to place a portal to another site in-world.
+> **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. The shared libraries, personal client and travel experience described below are plans, not a released SDK.
 
-### Avatar system
-https://vrm.dev/en/
-https://github.com/binzume/aframe-vrm
+## What should belong to whom?
 
-### Multiplayer and (proximity) voice
-https://github.com/networked-aframe/networked-aframe
+**Visitors choose what travels with them.** Arrive as a guest. Wear a built-in robot or choose your own avatar. Decide which sites can recognize you. Keep your wardrobe, friends, saved sites and comfort settings under your control. A site should be able to receive one approved avatar without getting your entire wardrobe.
 
-### Browser extension
-Browser extension that injects 'essential' a-frame entities like the site explorer UI into every a-scene if they're not there already.
+**Authors choose what goes into a site.** A quiet gallery might use only movement and a mirror. A workshop might add shared tools and spatial voice. An author can use avatars without networking, replace the menu, or publish a static HTML file without registering anywhere. Picking one library should never mean adopting the rest.
 
-Ideally, you never have to exit the browser's VR mode while you hop between sites. But here we might reach the limits of what browsers allow.
+**Communities choose their infrastructure.** Run a room server, use one you trust, or skip multiplayer. Publish a directory of favorite sites without becoming the gatekeeper for visiting them. Optional services such as Nostr relays could carry encrypted invitations; they don't need to carry your movements or know every place you visit.
 
-Browser extension example:\
-https://github.com/mdn/webextensions-examples/tree/main/borderify
+## A portal is a link you can put somewhere
 
-### Password manager frontend
-Can we trick password manager browser extensions into filling in fields?
+Open **Saved sites → Place portal**, aim at a clear spot, and confirm. Choose who can see and use it:
 
-Or can I make an entirely new client for Bitwarden, that runs inside an a-scene?
+- **Only me** — stays on your device, even in a crowded room.
+- **Anyone here** — shares a temporary portal with the room. Each person chooses whether to enter.
+- **Friends** — sends the portal only to verified friends present. If the site can't do that, the option stays unavailable.
 
-### Identity
-I feel like by now there are ways to implement accounts/identification without central databases
+A shared portal shows its destination, can be hidden locally and expires. Sharing a portal doesn't share your bookmarks. Restricting its audience doesn't make a public destination private, either.
 
-[Nostr key](https://en.wikipedia.org/wiki/Nostr) or crypto wallet or [World ID](https://world.org/world-id) as central identification system.
+This is how we'd like to travel back from Greenhouse: bring your own doorway rather than ask the author to build one into the scenery.
 
-The account/wallet needs to contain a URL of an avatar .vrm file.
+## Repository map
 
-# Site ideas
+| Path | What's here |
+| --- | --- |
+| [libraries/](libraries/) | One folder per library. Start with the designs for [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
+| [extension/](extension/) | The original scene injection experiment. The future personal client will be optional. |
+| [docs/](docs/) | [Guides](docs/guides/), [browser research](docs/browsers.md) and device test plans. |
+| [hub](https://github.com/arteeh/hub) · [greenhouse](https://github.com/arteeh/greenhouse) | Independent example sites, linked here as Git submodules. |
 
-Ideas for a-frame sites to build
+The menu belongs **in the site**, so it can work on a standalone headset without an extension. A personal client can make cross-site choices convenient where supported. Neither should be required to open a URL.
 
-## Hub
+## Roadmap
 
-My personal site. Portals to all my other sites and socials.
+Each phase links to a GitHub issue with implementation tasks and a demo to aim for.
 
-## Greenhouse
+| Phase | What you should be able to do |
+| --- | --- |
+| [1 · Standalone sites](https://github.com/arteeh/a-worlds/issues/1) | Walk around as Eris, see yourself in a mirror and place a personal portal without a multiplayer server or extension. |
+| [2 · Personal client](https://github.com/arteeh/a-worlds/issues/2) | Bring an avatar and preferences to another site with permission. |
+| [3 · Social presence](https://github.com/arteeh/a-worlds/issues/3) | Meet, talk and travel together through a shared portal. |
+| [4 · Identity and friends](https://github.com/arteeh/a-worlds/issues/4) | Recognize a friend elsewhere, invite them privately and place a friends-only portal. |
+| [5 · Independent ecosystem](https://github.com/arteeh/a-worlds/issues/5) | Publish a site, host multiplayer and run a directory without asking us for anything. |
 
-A simple island with a greenhouse, ported from Banter
-
-## Linux Terminal site
-
-Access a linux server in virtual space. Enter an domain name or IP address, login and a physical terminal will appear, alongside server and container statistics.
-
-The less keyboard typing, the better. How do we do that?
-
-This is a case where an aframe site can be used to perform tasks that you'd normally do on a PC. What other IRL tasks would be cool to do in a-frame?
-
-## Live Home
-
-Site where the environment is generated and automatically updated based on one player's camera and depth sensor input.
-
-Camera -> ORB-SLAM -> GLTF Model/Texture to all clients in the space
-
-Or if you're piloting a robot, use the robot's camera and 6dof face as the source. The robot emulates a VR headset and controllers and is a player in the site.
-
-## Multiplayer Arcade
-
-- Table tennis
-- Table football
-- Mini golf
-- Hoop throwing
-- Ice hockey game thing
-
-aframe netcode based on mqtt\
-mqttnet client in blazor
-
-server side physics and room features can each be a different program\
-mqtt topic tree is the single point of truth and the only stateful part of a space
-
-When a player touches (or holds) an item (like a paddle), they should overwrite position and velocity of that object on mqtt. Any object that touches that item in turn is also up to the player to update. This is to increase accuracy when a player performs detailed moves with objects, like hitting a ball with a paddle 
-
-benefit of server side physics:\
-existing physics state and activity still works if all players leave\
-Hosters/owners have no advantage in competitive games
-
-optimization:
-- client arteeh posts FOV euler to topic players/arteeh/fov
-- service tracks all visible objects
-- reads every active player's player/.../fov, does math, writes topic strings of every object within FOV to player/.../fov
+**The test of decentralization:** if A-Worlds disappeared tomorrow, your sites should still open, your links should still work and your friends should still be yours.

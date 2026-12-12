@@ -55,7 +55,7 @@ Solo travel flow (HTTPS):
 
 ## What the build changes
 
-- Removes `visitors.js`, `<meta name="presence-server">`, `visitorPortal` analytics, `aframe-extras` and each site's built-in walker/stick/snap-turn scripts.
+- Removes `visitors.js`, `<meta name="presence-server">`, `visitorPortal` analytics and the vendored library tags.
 - Keeps all Hub and Greenhouse scenery, `#joy`, Hub's fixed portals and each site's spawn area.
 - Loads `libraries/{controls,avatar,menu,portals}/{controls,avatar,menu,portals}.js` via relative `<script>` tags.
 - Wires the Phase 1 contract: `aw-menu` and `aw-portals` on `<a-scene>`, `aw-controls` and `aw-avatar` on `#rig`, `#camera` (`look-controls`), `#left`/`#right` (`laser-controls` + `raycaster="objects: .aw-hit"`), `controls.constrain(from, to)`, `scene.components['aw-portals'].validate(point)` and `aw-menu-change`.

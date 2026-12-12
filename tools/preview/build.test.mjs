@@ -63,7 +63,7 @@ test('buildPreview generates standalone Hub and Greenhouse previews without pres
         assert.ok(html.includes(`<script src="${expectedRel}"></script>`), `${label} includes ${expectedRel}`);
       }
 
-      assert.doesNotMatch(html, /presence-server|visitors\.js|multiplayer\.arteeh\.com|aframe-extras|walker|movement-controls|visitor-spawn|snap-turn/, `${label} has no presence or old controls`);
+      assert.doesNotMatch(html, /presence-server|js\/aw\/|visitors\.js|multiplayer\.arteeh\.com|aframe-extras|walker|movement-controls|visitor-spawn|snap-turn/, `${label} has no presence or old controls`);
     }
 
     assert.ok(fs.existsSync(path.join(out, 'avatar', 'eris-test.glb')), 'avatar copied into output');
@@ -88,7 +88,7 @@ test('buildPreview generates standalone Hub and Greenhouse previews without pres
       aframe: 'https://aframe.io/releases/1.8.0/aframe.min.js',
     });
     const hubNoAvatar = fs.readFileSync(path.join(out, 'hub', 'index.html'), 'utf8');
-    assert.match(hubNoAvatar, /id="rig"[^>]*\baw-controls aw-avatar>/, 'hub falls back when --avatar omitted');
+    assert.match(hubNoAvatar, /id="rig"[^>]*\baw-controls[^>]* aw-avatar>/, 'hub falls back when --avatar omitted');
     assert.ok(!fs.existsSync(path.join(out, 'avatar')), 'stale avatar removed on rebuild');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

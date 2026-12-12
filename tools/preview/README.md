@@ -44,7 +44,9 @@ Open:
 - Hub: `http://127.0.0.1:8000/tools/preview/out/hub/`
 - Greenhouse: `http://127.0.0.1:8000/tools/preview/out/greenhouse/`
 
-Solo travel flow:
+**HTTP loopback is for movement and rendering tests.** Saved destinations require HTTPS. For the round trip, serve the repository on a trusted local HTTPS origin instead and use the equivalent paths. If testing across origins, add the Hub URL inside Greenhouse; the two sites do not share storage.
+
+Solo travel flow (HTTPS):
 
 1. Start in **Hub** and walk around on the platform (clamped to the Hub disc radius `9.55` m). Save Hub in the in-scene menu (**Saved sites**) if you want a one-click return.
 2. Walk through Hub's fixed **Greenhouse** portal—it routes to the local Greenhouse preview (`../greenhouse/`). All other fixed Hub portals stay intact.

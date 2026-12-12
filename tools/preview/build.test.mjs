@@ -12,7 +12,6 @@ const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..');
 function findSiteDir(name) {
   const candidates = [
     path.join(REPO_ROOT, name),
-    path.resolve(REPO_ROOT, '..', 'a-worlds', name),
   ];
   return candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || null;
 }
@@ -93,6 +92,18 @@ test('buildPreview generates standalone Hub and Greenhouse previews without pres
     assert.ok(!fs.existsSync(path.join(out, 'avatar')), 'stale avatar removed on rebuild');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('refuses to wipe unrelated output directories', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-no-delete-'));
+  try {
+    const file = path.join(out, 'keep');
+    fs.writeFileSync(file, 'original');
+    assert.throws(() => buildPreview({out}), /empty directory/);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'original');
+  } finally {
     fs.rmSync(out, { recursive: true, force: true });
   }
 });

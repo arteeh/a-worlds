@@ -48,7 +48,7 @@ jobs:
         shell: bash
         run: |
           shopt -s nullglob
-          tests=(libraries/*/*.test.mjs)
+          tests=(libraries/*/*.test.mjs tools/preview/*.test.mjs)
           if ((${#tests[@]} > 0)); then
             node --test "${tests[@]}"
           fi

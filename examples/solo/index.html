@@ -42,8 +42,10 @@
 		<a-entity solo-mirror-frame="width: 1.5; height: 2.3" position="0 0 -2.1"></a-entity>
 		<a-entity id="mirror" aw-mirror="width: 1.5; height: 2.3; frame: false; frameColor: #121a2c" position="0 1.21 -2.09"></a-entity>
 
+		<a-entity aw-spawn position="0 0 1.9"></a-entity>
+
 		<!-- Player rig: WASD / stick locomotion, local avatar, head camera, VR laser hands -->
-		<a-entity id="rig" position="0 0 1.9" aw-controls aw-avatar="src: eris.glb">
+		<a-entity id="rig" position="0 0 1.9" aw-controls aw-avatar>
 			<a-camera
 				id="camera"
 				position="0 1.6 0"

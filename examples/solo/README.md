@@ -18,7 +18,7 @@ http://127.0.0.1:8000/examples/solo/
 
 ## Optional local avatar (`eris.glb`)
 
-`#rig` references `aw-avatar="src: eris.glb"`. Place a local glTF/GLB avatar at `examples/solo/eris.glb` (ignored by `examples/solo/.gitignore`; never committed). Without it, `aw-avatar` falls back to its built-in avatar.
+By default the room uses the built-in robot. Place a local glTF/GLB avatar at `examples/solo/eris.glb` (ignored by `examples/solo/.gitignore`; never committed). Then change the bare `aw-avatar` attribute on `#rig` to `aw-avatar="src: eris.glb"` and reload.
 
 ## Controls & hooks
 

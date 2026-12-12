@@ -1,0 +1,54 @@
+name: Checks
+
+on:
+  push:
+    branches:
+      - master
+    paths-ignore:
+      - hub
+      - greenhouse
+  pull_request:
+    paths-ignore:
+      - hub
+      - greenhouse
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+
+      - name: Install and test tools/iwer
+        working-directory: tools/iwer
+        run: |
+          npm ci --ignore-scripts
+          npm test
+
+      - name: Syntax check libraries
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for file in libraries/*/*.js; do
+            node --check "$file"
+          done
+
+      - name: Test libraries
+        shell: bash
+        run: |
+          shopt -s nullglob
+          tests=(libraries/*/*.test.mjs)
+          if ((${#tests[@]} > 0)); then
+            node --test "${tests[@]}"
+          fi

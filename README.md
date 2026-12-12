@@ -12,6 +12,14 @@ A-Worlds is a project to make that experience possible with [A-Frame](https://af
 
 > **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. The shared libraries, personal client and travel experience described below are plans, not a released SDK.
 
+## Try it in VR
+
+Our primary target is **Chrome on Windows with SteamVR as the active OpenXR runtime**. We’ve entered [Hub](https://arteeh.com/) on a PICO 4 over Steam Link. That gives us a PCVR setup where we can develop both the sites and the Chrome extension.
+
+If entering VR hangs or shows a black screen, try disabling **WebXR Layers** in Chrome and relaunching. See the [tested setup and workaround](docs/browsers.md#steamvr-and-chrome) before changing any flags.
+
+Meta Quest Browser is a candidate for a second target, subject to testing and an extension distribution path. Sites should still work for guests without the extension.
+
 ## What should belong to whom?
 
 **Visitors choose what travels with them.** Arrive as a guest. Wear a built-in robot or choose your own avatar. Decide which sites can recognize you. Keep your wardrobe, friends, saved sites and comfort settings under your control. A site should be able to receive one approved avatar without getting your entire wardrobe.

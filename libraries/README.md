@@ -1,14 +1,33 @@
 # Libraries
 
-Design notes only. There are no packages or script URLs to install yet.
+Phase 1 prototypes for A-Frame 1.8.0. Load A-Frame first and include just the classic scripts a site needs. No package manager, extension or account required. The [orbital fitting room](../examples/solo/) shows how the four work together.
 
-| Library | Responsibility | First test |
+| Script | Attach to | Responsibility |
 | --- | --- | --- |
-| [controls](controls/) | Movement and input | Walk on both a flat disc and a baked navigation mesh. |
-| [avatar](avatar/) | Local embodiment | See tracked hands in a mirror with networking disabled. |
-| [menu](menu/) | In-scene commands and saved sites | Choose a destination with a controller, touch or mouse. |
-| [portals](portals/) | Placement and deliberate traversal | Place a link and follow it without a room server. |
+| [controls/controls.js](controls/) | Player rig · `aw-controls` | Read keyboard, touch and tracked input; leave navigation constraints to the site. |
+| [avatar/avatar.js](avatar/) | Player rig · `aw-avatar`, separate entity · `aw-mirror` | Embody a local visitor without joining a room. |
+| [menu/menu.js](menu/) | Scene · `aw-menu` | Show available features and manage this origin’s saved destinations. |
+| [portals/portals.js](portals/) | Scene · `aw-portals` | Preview a personal portal and travel deliberately. |
 
-Keep examples runnable independently. Each folder should eventually document its public API, dependencies, tested versions, a minimal example and how to remove the component cleanly. Add a link here and in the root map as new libraries land.
+## Connecting components
 
-[Multiplayer and voice](https://github.com/arteeh/a-worlds/issues/3) will build on local features, not the other way around.
+The scene is the meeting point. A site may provide its own UI, locomotion or destinations.
+
+| Event | Producer → consumer | Detail |
+| --- | --- | --- |
+| `aw-menu-toggle` | Controller input → menu | None |
+| `aw-menu-change` | Menu → movement and placement | `{open: boolean}` |
+| `aw-portal-place` | Menu or site → portals | `{url, title}` for **one** chosen destination |
+
+For example, a site can start placement without a saved-sites list:
+
+```js
+// In a visitor-initiated handler, after the scene has loaded:
+scene.emit('aw-portal-place', {url: 'https://arteeh.com/', title: 'Hub'});
+```
+
+These are page events, not a trust boundary. A site script can read its origin’s storage and events. Don’t put credentials or a private cross-site address book here. [Multiplayer](https://github.com/arteeh/a-worlds/issues/3) is a separate layer.
+
+## Testing
+
+From the repository root, run `node --test libraries/*/*.test.mjs`, then use the [integration test plan](../docs/phase-1.md) for rendering, input and navigation.

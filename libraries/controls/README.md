@@ -1,3 +1,139 @@
 # Controls · [design task](https://github.com/arteeh/a-worlds/issues/7)
 
-Translate keyboard, touch and tracked-controller input into motion of the player rig. Let the site supply spawn points and walkable surfaces. Keep snap turning relative to the visitor's head position. Release input when a menu takes focus or the component is removed.
+Shared locomotion and input component (`aw-controls`) for A-Worlds player rigs. Translates desktop keyboard, touch joystick (`#joy`), and tracked VR controller input into world motion of `#rig`, supports head-relative snap turning, suspends cleanly when a menu is open, and delegates walkable-surface enforcement to built-in bounds or a site-defined `constrain(from, to)` function.
+
+## Dependencies and tested versions
+
+- **A-Frame**: `1.8.0` (loaded as a classic `<script>` before `controls.js`; uses `AFRAME` and `AFRAME.THREE` only, no other global dependencies).
+- **Tests**: Node.js built-in test runner (`node --test libraries/controls/*.test.mjs`, zero external dependencies).
+
+## Minimal example
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Controls demo</title>
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <script src="libraries/controls/controls.js"></script>
+  </head>
+  <body>
+    <a-scene>
+      <a-plane rotation="-90 0 0" width="20" height="20" color="#275056"></a-plane>
+
+      <a-entity id="rig" position="0 0 6" aw-controls="bounds: circle; boundsRadius: 9.5">
+        <a-camera id="camera" wasd-controls="enabled: false"></a-camera>
+        <a-entity id="left" laser-controls="hand: left" raycaster="objects: .aw-hit"></a-entity>
+        <a-entity id="right" laser-controls="hand: right" raycaster="objects: .aw-hit"></a-entity>
+      </a-entity>
+    </a-scene>
+
+    <!-- Optional mobile touch joystick (styled via CSS on coarse pointers) -->
+    <div id="joy" aria-hidden="true"><div id="knob"></div></div>
+  </body>
+</html>
+```
+
+## Inputs
+
+| Input | Behavior |
+| --- | --- |
+| Keyboard `WASD` / Arrow keys | Camera-relative horizontal movement (`Shift` multiplies by `runMultiplier`). Ignored when typing in editable fields or holding modifier keys (`Ctrl`/`Meta`/`Alt`). |
+| Touch `#joy` (`#knob`) | On-screen circular thumbstick (preserves existing Hub/Greenhouse `#joy` markup and late `DOMContentLoaded` binding). |
+| Left VR controller thumbstick | Camera-relative locomotion with radial deadzone (`thumbstickmoved`, with WebXR `axismove` fallback). |
+| Right VR controller thumbstick | Head-relative snap turn (`snapAngle` degrees around world head XZ, latched until release below `snapRelease`). |
+| Left VR controller `Y` button | Emits bubbling `aw-menu-toggle` from `#rig` (stays active while suspended so `Y` can also close the menu). |
+
+Controller discovery auto-detects `#left`/`#right`, `#left-hand`/`#right-hand`, or entities with standard A-Frame controller components (`laser-controls`, `hand-controls`, etc.) matching `hand: left` / `hand: right`.
+
+## Schema
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | `boolean` | `true` | Enables or disables locomotion, snap turn, and controller menu toggle. |
+| `speed` | `number` | `3.2` | Walk speed in meters per second. |
+| `runMultiplier` | `number` | `1.8` | Speed multiplier while holding `Shift`. |
+| `deadzone` | `number` | `0.15` | Radial thumbstick deadzone (`0`–`0.99`). |
+| `snapTurn` | `boolean` | `true` | Enable right-thumbstick head-relative snap turning. |
+| `snapAngle` | `number` | `30` | Degrees turned per snap. |
+| `snapThreshold` | `number` | `0.75` | Horizontal stick magnitude required to trigger a snap. |
+| `snapRelease` | `number` | `0.3` | Stick magnitude below which the snap latch resets. |
+| `leftHand` | `string` | `""` | Optional selector override for the left controller entity. |
+| `rightHand` | `string` | `""` | Optional selector override for the right controller entity. |
+| `camera` | `string` | `""` | Optional selector override for the camera entity (defaults to `sceneEl.camera`). |
+| `joystick` | `string` | `"#joy"` | Selector for the touch joystick container (`""` disables touch pad binding). |
+| `bounds` | `string` | `"none"` | Built-in demo bounds: `"none"`, `"circle"` (`"disc"`), or `"box"` (`"rect"`). |
+| `boundsRadius` | `number` | `0` | Circle radius in meters. Setting `boundsRadius > 0` activates `"circle"` bounds even when `bounds` is `"none"`. Defaults to `10` if `bounds: circle` and `boundsRadius: 0`. |
+| `boundsCenter` | `vec3` | `0 0 0` | Center offset `(x, z)` for `"circle"` and `"box"` bounds. |
+| `boundsMin` | `vec3` | `-10 0 -10` | Minimum `(x, z)` corner for `"box"` bounds (relative to `boundsCenter`). |
+| `boundsMax` | `vec3` | `10 0 10` | Maximum `(x, z)` corner for `"box"` bounds (relative to `boundsCenter`). |
+
+## Public API
+
+Access the component instance via `const controls = document.querySelector('#rig').components['aw-controls'];`.
+
+- **`controls.constrain(from, to)`** *(overridable)*: Called with world-space `THREE.Vector3` foot positions under the visitor's head (`from` = previous valid position, `to` = proposed position). Return the constrained world-space `THREE.Vector3` (adjusting `x`, `y`, `z` as needed), or `null`/`undefined` to reject movement. Defaults to `this.applyBounds(to)`.
+- **`controls.applyBounds(point, out)`**: Applies the configured schema bounds (`circle` / `box` / `none`) to `point` into optional `out` (`THREE.Vector3`) and returns it.
+- **`controls.snapTurnBy(degrees)`**: Rotates `#rig` around the visitor's world head XZ position (`+` turns left/CCW, `-` turns right/CW).
+- **`controls.setSuspended(suspended)` / `controls.isSuspended()`**: Suspend or resume locomotion and snap turning (automatically driven by `aw-menu-change`).
+- **`controls.resetInputs()`**: Clears held keys, thumbstick values, snap latch, and touch joystick state/transform.
+- **`controls.rebind()`**: Re-discovers controllers and `#joy` if added dynamically.
+
+## Site-defined navigation examples
+
+### Flat disc (Hub)
+
+```html
+<a-entity id="rig" position="0 0 7.5" aw-controls="boundsRadius: 9.55">
+```
+
+### Rectangular bounds (demo room)
+
+```html
+<a-entity id="rig" aw-controls="bounds: box; boundsMin: -8 0 -8; boundsMax: 8 0 8">
+```
+
+### Baked navigation mesh (Greenhouse)
+
+```js
+const rig = document.querySelector('#rig');
+const floor = document.querySelector('[nav-mesh]');
+const THREE = AFRAME.THREE;
+const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
+const origin = new THREE.Vector3();
+
+rig.components['aw-controls'].constrain = (from, to) => {
+  const mesh = floor.getObject3D('mesh');
+  if (!mesh) return from;
+  origin.set(to.x, from.y + 1.5, to.z);
+  ray.ray.origin.copy(origin);
+  const [hit] = ray.intersectObject(mesh, true);
+  if (!hit || Math.abs(hit.point.y - from.y) > 0.6) return from;
+  return hit.point;
+};
+```
+
+When using `aframe-extras`'s `nav` system, pass `from` and `to` directly to `scene.systems.nav.clampStep(from, to, group, node, out)` and return `out`.
+
+## Scene DOM events
+
+- **`aw-menu-toggle`** *(emitted, bubbling)*: Dispatched on `#rig` when the left controller `Y` button (`ybuttondown`) is pressed, with `detail: { source: 'controller', button: 'y' }`. Keyboard `M` and on-screen buttons are handled by the menu library.
+- **`aw-menu-change`** *(listened on `a-scene`)*: Expects `detail: { open: boolean }`. When `open` is `true`, movement and snap turning suspend immediately and active inputs (including `#joy` capture/knob transform) reset. When `open` is `false`, controls resume.
+- **`aw-portal-place`**: Controls remain active while placing a portal (menu closes via `aw-menu-change` before emitting `aw-portal-place`).
+
+## Clean removal
+
+Remove the component at any time with:
+
+```js
+document.querySelector('#rig').removeAttribute('aw-controls');
+```
+
+`remove()` detaches all listeners from `window`, `document`, `a-scene`, `#rig`, both controllers, and `#joy`, releases active pointer capture, and resets `#knob`'s transform. Calling `rig.pause()` / `rig.play()` similarly suspends and resumes input cleanly.
+
+## Running tests
+
+```sh
+node --test libraries/controls/*.test.mjs
+```

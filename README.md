@@ -10,7 +10,7 @@ A-Worlds is a project to make that experience possible with [A-Frame](https://af
 
 [Visit Hub](https://arteeh.com/) · [Visit Greenhouse](https://greenhouse.arteeh.com/) · [Build a first site](docs/guides/getting-started.md) · [Roadmap](#roadmap)
 
-> **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. The shared libraries, personal client and travel experience described below are plans, not a released SDK.
+> **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. The Phase 1 libraries are prototypes, not a released SDK. The personal client and shared portals are still planned.
 
 ## Try it in VR
 
@@ -44,7 +44,8 @@ This is how we'd like to travel back from Greenhouse: bring your own doorway rat
 
 | Path | What's here |
 | --- | --- |
-| [libraries/](libraries/) | One folder per library. Start with the designs for [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
+| [libraries/](libraries/) | One folder per library. Start with [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
+| [examples/solo/](examples/solo/) · [tools/preview/](tools/preview/) | Try the mirror or run the two example sites locally without joining a room. See the [test plan](docs/phase-1.md). |
 | [extension/](extension/) | The original scene injection experiment. The future personal client will be optional. |
 | [docs/](docs/) | [Guides](docs/guides/), [browser research](docs/browsers.md) and device test plans. |
 | [hub](https://github.com/arteeh/hub) · [greenhouse](https://github.com/arteeh/greenhouse) | Independent example sites, linked here as Git submodules. |

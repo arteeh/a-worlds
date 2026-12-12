@@ -1,3 +1,106 @@
-# Avatar · [design task](https://github.com/arteeh/a-worlds/issues/8)
+# Avatar · [Phase 1 · #8](https://github.com/arteeh/a-worlds/issues/8)
 
-Start with an ordinary humanoid glTF model and a VRM example. Map tracked head and hands to the rig, estimate untracked joints and supply an idle pose on desktop. Use the same pose for a mirror while keeping the head clear of the first-person camera. Fall back to a robot. Loading a model must not join a room.
+Standalone local humanoid embodiment and stereo-safe planar mirror for [A-Frame 1.8.0](https://aframe.io/).
+
+- **Classic browser script:** `libraries/avatar/avatar.js` (no bundler, no vendor dependencies, no other globals beyond `AFRAME` / `THREE`).
+- **Zero networking:** loading an avatar never joins a room or makes presence/identity requests.
+- **Asset support:** plain humanoid glTF/GLB (e.g. Eris v6), VRM 1.0 (`VRMC_vrm` + `VRMC_node_constraint`), VRM 0.x (`VRM`), and an articulated built-in robot fallback for missing or non-humanoid assets.
+
+## Minimal example
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <script src="./libraries/avatar/avatar.js"></script>
+  </head>
+  <body>
+    <a-scene>
+      <a-sky color="#162033"></a-sky>
+      <a-plane rotation="-90 0 0" width="12" height="12" color="#243a44"></a-plane>
+
+      <!-- Mirror showing full avatar including head -->
+      <a-entity position="0 1.15 -2.1" aw-mirror="width: 1.6; height: 2.2"></a-entity>
+
+      <!-- Player rig -->
+      <a-entity id="rig" aw-avatar="src: ./eris.glb">
+        <a-camera id="camera" position="0 1.6 0" wasd-controls="enabled: false"></a-camera>
+        <a-entity id="left" laser-controls="hand: left" raycaster="objects: .aw-hit"></a-entity>
+        <a-entity id="right" laser-controls="hand: right" raycaster="objects: .aw-hit"></a-entity>
+      </a-entity>
+    </a-scene>
+  </body>
+</html>
+```
+
+Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avatar.
+
+## Public API
+
+### `aw-avatar` (attach to `#rig`)
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `src` | `string` | `''` | URL to a humanoid `.glb` or `.vrm` asset. Empty or invalid/non-humanoid assets render the built-in robot. |
+| `camera` | `selector` | `#camera` | Player camera entity inside `#rig` (auto-detected if omitted). |
+| `leftHand` | `selector` | `#left` | Left WebXR controller entity (auto-detected if omitted). |
+| `rightHand` | `selector` | `#right` | Right WebXR controller entity (auto-detected if omitted). |
+| `autoScale` | `boolean` | `true` | Uniformly scales the avatar so eye height matches standing camera height while keeping feet grounded on `y = 0`. |
+| `height` | `number` | `0` | Optional explicit target eye height in meters (`0` = calibrate from camera). |
+| `firstPersonHide` | `boolean` | `true` | Hides head meshes (and head-weighted triangles of mixed `SkinnedMesh` bodies) from the first-person camera while keeping them visible in `aw-mirror`. |
+| `thirdPersonLayer` | `int` | `10` | Three.js layer assigned to third-person-only head geometry. |
+| `firstPersonOnlyLayer` | `int` | `11` | Three.js layer assigned to VRM `firstPersonOnly` geometry. |
+| `trackHands` | `string` | `'auto'` | `'auto'` (WebXR tracked controllers), `'always'` (always solve arms to `#left`/`#right`), or `'never'` (idle pose). |
+| `idleAnimation` | `boolean` | `true` | Subtle breathing and relaxed desktop arm pose when hands are not tracked. |
+| `walkCycle` | `boolean` | `true` | Procedural leg stride and arm swing driven by `#rig` movement. |
+| `headOffset` | `vec3` | `0 0 0.04` | Rig-local offset applied to avatar root relative to camera. |
+
+**Methods** (`rigEl.components['aw-avatar']`):
+- `load(url)` — load a new GLB/VRM URL (cancels stale in-flight loads and disposes the previous model).
+- `calibrate(targetEyeHeight?)` — recalibrate uniform scale to current or specified eye height.
+- `setFirstPersonHide(enabled)` — toggle first-person head hiding dynamically.
+- `getState()` — returns `{ format, isFallback, scale, eyeHeight, trackedLeft, trackedRight, bones }`.
+
+**Events** (DOM bubbling from `#rig`):
+- `aw-avatar-loaded` — `{ src, format: 'gltf'|'vrm0'|'vrm1'|'robot', isFallback, boneCount, eyeHeight, scale }`
+- `aw-avatar-fallback` — `{ src, reason }` (emitted before activating the robot fallback on load error or non-humanoid asset)
+
+### `aw-mirror` (attach to any positioned `<a-entity>`)
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `width` | `number` | `1.6` | Mirror surface width in meters. |
+| `height` | `number` | `2.2` | Mirror surface height in meters. |
+| `resolution` | `int` | `1024` | Horizontal render-target resolution (`128`–`2048`). |
+| `tint` | `color` | `#eef4fa` | Subtle reflection tint. |
+| `clipBias` | `number` | `0.003` | Oblique near-plane clip bias to avoid coplanar z-fighting. |
+| `frame` | `boolean` | `true` | Renders an architectural frame and opaque back panel. |
+| `frameColor` | `color` | `#1f2937` | Frame and back panel color. |
+| `frameWidth` | `number` | `0.06` | Frame border thickness in meters. |
+| `thirdPersonLayer` | `int` | `10` | Layer enabled in the mirror camera so full avatar head renders. |
+| `firstPersonOnlyLayer` | `int` | `11` | Layer disabled in the mirror camera. |
+| `enabled` | `boolean` | `true` | Pauses reflection rendering when `false`. |
+
+## Clean removal
+
+Remove either component at runtime with `el.removeAttribute('aw-avatar')` or `el.removeAttribute('aw-mirror')`. Both components unregister listeners, remove their `Object3D`s, and dispose render targets, geometries, materials, and textures.
+
+## Tests
+
+Run the zero-dependency Node test suite:
+
+```sh
+cd libraries/avatar
+node --test *.test.mjs
+```
+
+### Suggested VRM & visual verification tests
+
+Fixtures are not committed to this repository. To verify visual quality locally alongside A-Frame 1.8.0:
+
+1. **Plain GLB (Eris v6):** Load Eris v6 in front of `aw-mirror`. Confirm natural relaxed desktop idle pose (not T-pose), feet grounded on `y = 0`, full head/hair/blindfold visible in the mirror, and zero head clipping in first-person view.
+2. **VRM 1.0 fixture:** Load a public VRM 1.0 sample (such as pixiv `three-vrm`'s `VRM1_Constraint_Twist_Sample.vrm`). Confirm `format: 'vrm1'`, automatic facing alignment, `VRMC_node_constraint` sleeve/forearm deformation, and first-person head triangle splitting.
+3. **VRM 0.x fixture:** Load a standard VRM 0.x humanoid (e.g. a VRoid Studio export). Confirm `format: 'vrm0'`, `-Z` facing preserved, and `firstPerson.meshAnnotations` respected.
+4. **Fallback & WebXR:** Point `src` at a missing URL or a non-humanoid GLB prop (e.g. a crate) and confirm `aw-avatar-fallback` fires and the robot renders cleanly. In WebXR (or with `trackHands: always`), raise hands and crouch to verify elbow pole solving, knee bending, stereo mirror depth, and zero presence/identity network requests in DevTools.

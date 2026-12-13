@@ -1,6 +1,6 @@
 # Libraries
 
-Phase 1 prototypes for A-Frame 1.8.0. Load A-Frame first and include just the classic scripts a site needs. No package manager, extension or account required. The [orbital fitting room](../examples/solo/) shows how the four work together.
+Independent prototypes for A-Frame 1.8.0. Load A-Frame first and include just the classic scripts a site needs. No package manager, extension or account required. The [orbital fitting room](../examples/solo/) shows how the first four work together.
 
 | Script | Attach to | Responsibility |
 | --- | --- | --- |

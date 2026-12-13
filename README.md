@@ -23,7 +23,7 @@ Meta Quest Browser is a candidate for a second target, subject to testing and an
 ## Bring your settings
 
 - **With Chrome:** [download the preview](https://github.com/arteeh/a-worlds/releases), unzip it, [install the unpacked extension](extension/), choose a public avatar URL and approve each site separately. Use the toolbar to adjust comfort or send one bookmark. The site does not get the rest of the list.
-- **Without an extension:** open **M** or **left Y → Personal** on Hub or Greenhouse. Choose the [picker](https://arteeh.com/picker/) or import its selection file. Verify the receiving origin before approving. [Host your own picker](examples/picker/) if you prefer.
+- **Without an extension:** open the menu with **M** or **left Y**, then **More → Personal** on Hub or Greenhouse. Choose the [picker](https://arteeh.com/picker/) or import its selection file. Verify the receiving origin before approving. [Host your own picker](examples/picker/) if you prefer.
 - **Just visiting?** Neither is required. Only use avatars you trust. Model sharing is off by default. See [room features](libraries/README.md#optional-multiplayer) for voice, safety and avatar sharing.
 
 ## What should belong to whom?
@@ -36,7 +36,7 @@ Meta Quest Browser is a candidate for a second target, subject to testing and an
 
 ## A portal is a link you can put somewhere
 
-Open **Saved sites → Place portal**, aim at a clear spot, and confirm. Choose who can see and use it:
+Save a destination. For a shared portal, select the audience under **Portals** first. Then go to **Saved sites → Place portal**, aim at a clear spot and confirm. The next placement resets to **Only me**:
 
 - **Only me** — stays on your device, even in a crowded room.
 - **Anyone here** — shares a temporary portal with the room. Each person chooses whether to enter.
@@ -44,7 +44,7 @@ Open **Saved sites → Place portal**, aim at a clear spot, and confirm. Choose 
 
 A shared portal shows its destination, can be hidden locally and expires. Sharing a portal doesn't share your bookmarks. Restricting its audience doesn't make a public destination private, either.
 
-This is how we'd like to travel back from Greenhouse: bring your own doorway rather than ask the author to build one into the scenery.
+Try the [three-person walkthrough](docs/rooms.md) for voice, avatar sharing, mutual verification and a return trip from Greenhouse without a permanent portal.
 
 ## Repository map
 
@@ -63,7 +63,7 @@ The menu belongs **in the site**, so it can work on a standalone headset without
 
 ## Roadmap
 
-Each phase links to a GitHub issue with implementation tasks and a demo to aim for.
+Phases 1–4 have working prototypes. [Private invitations](docs/invitations.md) run separately from the public sites. Phase 5 has [three external checks](https://github.com/arteeh/a-worlds/issues/5) remaining.
 
 | Phase | What you should be able to do |
 | --- | --- |

@@ -28,7 +28,7 @@ Can the browser enter immersive VR? Can it install *our* extension? Can a visito
 
 Ship the menu, controls, avatar and portal placement as site libraries. Keep saved sites local to the current origin by default. Allow direct entry of a destination. Offer an ordinary link and an explicit Enter VR button when seamless travel isn't available.
 
-For portability, [compare two handoff options](https://github.com/arteeh/a-worlds/issues/14): explicit file import/export and a user-chosen web picker. The latter would let a visitor approve one avatar or destination on a trusted site. Return only that selection to the requesting origin, not an address book or signing key. Test cancellation, pop-up restrictions and loss of immersion before relying on it.
+For portability, [compare two handoff options](https://github.com/arteeh/a-worlds/issues/14): explicit file import/export and a user-chosen web picker. The [picker](../examples/picker/) lets a visitor approve a selection on a trusted site. A desktop IWER session remained active during a test handoff; standalone headset behavior is unverified. Return only that selection to the requesting origin, not an address book or signing key. Test cancellation, pop-up restrictions and loss of immersion before relying on it.
 
 ## Real-device checklist
 

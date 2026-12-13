@@ -12,10 +12,10 @@ A static, dependency-free HTTPS picker page for standalone headsets and browsers
 | Dimension | Manual File Import/Export (`a-worlds-selection` v1 JSON) | User-Chosen HTTPS Picker (`aw-handoff:*` v1) |
 | --- | --- | --- |
 | **Pop-up blockers** | Immune — uses standard `<input type="file">`. | Requires a direct user click; if blocked, `openPicker` reports `status: 'blocked'` and the site can fall back to file import. |
-| **WebXR interruption** | File dialog on standalone headsets typically suspends or exits immersive WebXR (`xr.interrupted: true`), requiring a click on **Enter VR** afterward. | Opening a new browser window/tab on standalone headsets (e.g. PICO Browser, Quest Browser) typically exits or blurs immersive WebXR (`xr.interrupted: true`), requiring re-entry once the picker closes. |
+| **WebXR interruption** | A native file dialog might interrupt immersion. Check re-entry on your device. | An emulated Chromium/IWER session stayed active. PICO and Quest popup and re-entry behavior still need physical testing. |
 | **Cross-origin convenience** | User picks a saved `.json` file on each site; works offline and across any host with zero shared cookies. | One click opens the user's preferred picker origin (e.g. `https://arteeh.com/picker/` or self-hosted) where their local wardrobe and bookmarks live; zero shared cookies between worlds. |
 | **Trust & privacy** | User inspects or exports only one selection; no origin-to-origin window reference. | Picker verifies the requesting origin via browser-enforced exact-origin `postMessage`, displays it before approval, returns one single-use selection, and never exposes the full wardrobe or bookmark list. |
-| **Host independence** | Zero hosting required. | Any static HTTPS host works; users can enter their own picker URL and are never forced to use `arteeh.com/picker/`. |
+| **Host independence** | Zero hosting required. | Any static HTTPS host works; the demo accepts a custom picker URL. The live sites offer a configured picker or import from a file. |
 
 **Takeaway:** Ship both together. The HTTPS picker gives fast cross-origin reuse of one avatar and one bookmark without an extension or shared cookies; explicit JSON import/export remains a zero-popup fallback when pop-ups are blocked or offline.
 

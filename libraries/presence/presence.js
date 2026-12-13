@@ -268,7 +268,7 @@
   }
 
   function encodeEnvelope(kind, data) {
-    if (!ALL_KINDS[kind]) return null;
+    if (ALL_KINDS[kind] !== true) return null;
     var json;
     try {
       json = JSON.stringify({ k: kind, d: data === undefined ? null : data });
@@ -292,7 +292,7 @@
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
     var kind = parsed.k;
-    if (typeof kind !== 'string' || !ALL_KINDS[kind]) return null;
+    if (typeof kind !== 'string' || ALL_KINDS[kind] !== true) return null;
     return { kind: kind, data: parsed.d };
   }
 
@@ -632,6 +632,7 @@
         }
 
         if (firstPose) {
+          if (peer.rig) peer.rig.setAttribute('aw-person', '');
           var af = getAF();
           var tl = af && af.THREE;
           lerpTupleInto(peer.rig && peer.rig.object3D, pose.r, 1, true, tl);
@@ -1176,7 +1177,7 @@
         return peer ? peer.rig : null;
       },
       send: function (id, kind, data) {
-        if (!isValidPeerId(id) || !PUBLIC_KINDS[kind] || blocked.has(id)) return false;
+        if (!isValidPeerId(id) || PUBLIC_KINDS[kind] !== true || blocked.has(id)) return false;
         var peer = peers.get(id);
         return sendInternal(peer, kind, data);
       },

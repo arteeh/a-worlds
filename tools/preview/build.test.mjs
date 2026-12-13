@@ -63,7 +63,7 @@ test('buildPreview generates standalone Hub and Greenhouse previews without pres
         assert.ok(html.includes(`<script src="${expectedRel}"></script>`), `${label} includes ${expectedRel}`);
       }
 
-      assert.doesNotMatch(html, /presence-server|js\/aw\/|visitors\.js|multiplayer\.arteeh\.com|aframe-extras|walker|movement-controls|visitor-spawn|snap-turn/, `${label} has no presence or old controls`);
+      assert.doesNotMatch(html, /aw-voice|aw-sharing|aw-shared-portals|presence-server|js\/aw\/|visitors\.js|multiplayer\.arteeh\.com|aframe-extras|walker|movement-controls|visitor-spawn|snap-turn/, `${label} has no presence or old controls`);
     }
 
     assert.ok(fs.existsSync(path.join(out, 'avatar', 'eris-test.glb')), 'avatar copied into output');

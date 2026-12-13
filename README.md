@@ -10,7 +10,7 @@ A-Worlds is a project to make that experience possible with [A-Frame](https://af
 
 [Visit Hub](https://arteeh.com/) · [Visit Greenhouse](https://greenhouse.arteeh.com/) · [Build a first site](docs/guides/getting-started.md) · [Roadmap](#roadmap)
 
-> **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. These libraries are prototypes, not a stable SDK. Personal portals and the optional personal client are available; shared portals are still in development.
+> **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. These libraries are prototypes, not a stable SDK. Personal portals and the optional personal client are available; shared portals are experimental.
 
 ## Try it in VR
 
@@ -24,7 +24,7 @@ Meta Quest Browser is a candidate for a second target, subject to testing and an
 
 - **With Chrome:** [install the unpacked extension](extension/), choose a public avatar URL and approve each site separately. Use the toolbar to adjust comfort or send one bookmark. The site does not get the rest of the list.
 - **Without an extension:** open **M** or **left Y → Personal** on Hub or Greenhouse. Choose the [picker](https://arteeh.com/picker/) or import its selection file. Verify the receiving origin before approving. [Host your own picker](examples/picker/) if you prefer.
-- **Just visiting?** Neither is required. Only use avatars you trust. Your selected model is local; other visitors still see a robot.
+- **Just visiting?** Neither is required. Only use avatars you trust. Model sharing is off by default. See [room features](libraries/README.md#optional-multiplayer) for voice, safety and avatar sharing.
 
 ## What should belong to whom?
 

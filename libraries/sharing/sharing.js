@@ -1545,6 +1545,7 @@
       method: 'GET',
       mode: 'cors',
       credentials: 'omit',
+      referrerPolicy: 'no-referrer',
       cache: 'no-store',
       redirect: 'error',
       signal: signal
@@ -2554,6 +2555,18 @@
           }
         });
 
+        // Consent is for the current model in this session, not a future
+        // wardrobe choice. Invalidate pending preparations as well as offers.
+        this._stopSharing = function () { self._controller.setShareMode('off'); };
+        this._onAvatarChange = function (e) {
+          if (e.target !== scene.querySelector(self.data.rig)) return;
+          if (e.detail && e.detail.name === 'aw-avatar' &&
+              e.detail.oldData && e.detail.newData &&
+              e.detail.oldData.src !== e.detail.newData.src) self._stopSharing();
+        };
+        this._onClientChange = function (e) {
+          if (e.detail && e.detail.source === 'none') self._stopSharing();
+        };
         this._onPeerJoin = function (e) {
           var d = e && e.detail;
           if (d && d.id) self._controller.handlePeerJoin(d.id);
@@ -2582,6 +2595,9 @@
         };
 
         scene.addEventListener('aw-peer-join', this._onPeerJoin);
+        scene.addEventListener('aw-room-disconnect', this._stopSharing);
+        scene.addEventListener('componentchanged', this._onAvatarChange);
+        scene.addEventListener('aw-client-change', this._onClientChange);
         scene.addEventListener('aw-peer-leave', this._onPeerLeave);
         scene.addEventListener('aw-peer-block', this._onPeerBlock);
         scene.addEventListener('aw-peer-message', this._onPeerMessage);
@@ -2631,6 +2647,9 @@
       remove: function () {
         var scene = this.el;
         scene.removeEventListener('aw-peer-join', this._onPeerJoin);
+        scene.removeEventListener('aw-room-disconnect', this._stopSharing);
+        scene.removeEventListener('componentchanged', this._onAvatarChange);
+        scene.removeEventListener('aw-client-change', this._onClientChange);
         scene.removeEventListener('aw-peer-leave', this._onPeerLeave);
         scene.removeEventListener('aw-peer-block', this._onPeerBlock);
         scene.removeEventListener('aw-peer-message', this._onPeerMessage);

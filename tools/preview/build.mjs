@@ -139,13 +139,14 @@ function buildSite(name, src, dest, { outDir, aframeOpt, avatarDest }) {
 
   let html = fs.readFileSync(index, 'utf8').replace(/href="\/(favicon)/g, 'href="$1');
   html = replaceOnce(html, /^[ \t]*<meta name="presence-server"[^>]*>\r?\n/m, '', 'presence');
-  html = replaceOnce(html, /^[ \t]*<script src="js\/visitors\.js[^>]*><\/script>\r?\n/m, '', 'visitors');
+  html = replaceOnce(html, /^[ \t]*<script src="js\/(?:aw\/presence|visitors)\.js[^>]*><\/script>\r?\n/m, '', 'visitors');
   const aframe = escapeAttr(resolveAframeSrc(aframeOpt, outDir, dest));
   html = replaceOnce(html,
     /<script src="https:\/\/aframe\.io\/releases\/1\.8\.0\/aframe\.min\.js"><\/script>/,
     () => `<script src="${aframe}"></script>\n${libraryScriptTags(dest)}`, 'A-Frame');
   html = html.replace(/^[ \t]*<script src="js\/aw\/[^"]+"[^>]*><\/script>\r?\n/gm, '');
   html = html.replace(/^[ \t]*<link rel="a-worlds"[^>]*>\r?\n/gm, '');
+  html = html.replace(/(<a-scene\b[^>]*>)/, tag => tag.replace(/\saw-(?:voice|sharing|shared-portals|identity)\b/g, ''));
   if (avatarDest) {
     html = replaceOnce(html, /\baw-avatar(?=>)/, () => resolveAvatarAttr(avatarDest, dest), 'avatar');
   }

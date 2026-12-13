@@ -845,6 +845,16 @@ test('A-Frame aw-sharing component registers Avatars menu panel and cleans up on
   assert.ok(items.some((i) => i.type === 'button' && i.id === 'share-public'));
   assert.ok(items.some((i) => i.type === 'button' && i.id === 'share-nearby'));
 
+  const stops = [];
+  inst._controller.setShareMode = mode => stops.push(mode);
+  listeners.get('aw-room-disconnect')();
+  listeners.get('aw-client-change')({detail:{source:'none'}});
+  const localRig = {};
+  scene.querySelector = () => localRig;
+  const detail = {name:'aw-avatar', oldData:{src:'one'}, newData:{src:'two'}};
+  listeners.get('componentchanged')({target:{}, detail});
+  listeners.get('componentchanged')({target:localRig, detail});
+  assert.deepEqual(stops, ['off', 'off', 'off']);
   inst.remove();
   assert.equal(panels.has('avatars'), false);
   assert.equal(listeners.size, 0);

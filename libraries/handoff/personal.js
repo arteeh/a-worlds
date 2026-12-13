@@ -49,7 +49,7 @@
             client.reset();
             message = 'Bookmarks kept. Use the extension to change site permissions.';
           }),
-          {type:'text', text:'Your site can read imported settings. Avatar selection is local.'}
+          {type:'text', text:'Your site can read these settings. See Avatars for room sharing.'}
         ];
       }
     });

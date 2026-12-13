@@ -35,3 +35,11 @@ These are page events, not a trust boundary. A site script can read its origin�
 ## Testing
 
 From the repository root, run `node --test libraries/*/*.test.mjs`, then use the [integration test plan](../docs/phase-1.md) for rendering, input and navigation.
+
+## Optional multiplayer
+
+For sites with a room server, load [presence](presence/) with the site-specific room and signaling URL. This is separate from controls and the local avatar. Choose any combination:
+
+- [Spatial voice and safety](voice/) — **People**. Listening and microphone capture start off. Hold V or the left controller X to talk after enabling the mic.
+- [Avatar sharing](sharing/) — **Avatars**. Other people see a robot unless the sender offers a model and the receiver accepts it. Only use assets you trust and may share.
+- [Shared portals](shared-portals/) — **Portals**. Choose **Anyone here** for the next placement only. The saved-site list never travels with the portal.

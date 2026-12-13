@@ -285,3 +285,23 @@ describe('computeNaturalElbowPole', () => {
     assert.ok(leftPole.y < 0 && rightPole.y < 0, 'elbow poles should point downward (-Y)');
   });
 });
+
+it('guest has only a floating head, with every mesh on the requested camera layer', () => {
+  class Object3D {
+    children = [];
+    position = {set() {}};
+    rotation = {};
+    layers = {set: value => { this.layer = value; }};
+    add(child) { this.children.push(child); }
+  }
+  class Stub {}
+  const three = { Group: Object3D, Mesh: Object3D, Bone: Object3D,
+    MeshStandardMaterial: Stub, BoxGeometry: Stub, CylinderGeometry: Stub };
+  for (const layer of [0, avatar.THIRD_PERSON_LAYER_DEFAULT]) {
+    const {bones, scene} = avatar.buildRobotRig(three, layer);
+    assert.deepEqual(Object.keys(bones), ['head']);
+    assert.deepEqual(scene.children, [bones.head]);
+    assert.ok(bones.head.children.length >= 2);
+    assert.ok(bones.head.children.every(m => m.layer === layer));
+  }
+});

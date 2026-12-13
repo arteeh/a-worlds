@@ -722,8 +722,7 @@
   }
 
   /**
-   * Build a clean, stylized, articulated fallback robot humanoid matching the exact same bone API.
-   * Facing -Z, feet on y = 0, eye height ~1.55m.
+   * One floating, camera-centred head for guests and failed loads.
    */
   function buildRobotRig(THREE, thirdPersonLayer) {
     var root = new THREE.Group();
@@ -766,75 +765,16 @@
     }
 
     var bones = {};
-    bones.hips = mkBone('hips', root, 0, 0.92, 0);
-    bones.spine = mkBone('spine', bones.hips, 0, 0.11, 0);
-    bones.chest = mkBone('chest', bones.spine, 0, 0.16, 0);
-    bones.neck = mkBone('neck', bones.chest, 0, 0.18, 0);
-    bones.head = mkBone('head', bones.neck, 0, 0.09, 0);
-
-    // Pelvis & torso meshes
-    mkMesh(new THREE.BoxGeometry(0.24, 0.12, 0.16), trimMat, bones.hips, 0, 0, 0);
-    mkMesh(new THREE.BoxGeometry(0.22, 0.16, 0.14), trimMat, bones.spine, 0, 0.07, 0);
-    mkMesh(new THREE.BoxGeometry(0.32, 0.22, 0.18), chassisMat, bones.chest, 0, 0.08, 0);
-    // Glowing chest core facing -Z
-    mkMesh(new THREE.BoxGeometry(0.10, 0.04, 0.02), accentMat, bones.chest, 0, 0.11, -0.092);
-    // Neck cylinder
-    mkMesh(new THREE.CylinderGeometry(0.045, 0.055, 0.09, 12), trimMat, bones.neck, 0, 0.045, 0);
+    bones.head = mkBone('head', root, 0, -0.095, 0);
 
     // Head (placed on thirdPersonLayer so first-person never clips, mirror shows full head!)
     var headLayer = typeof thirdPersonLayer === 'number' ? thirdPersonLayer : THIRD_PERSON_LAYER_DEFAULT;
     mkMesh(new THREE.BoxGeometry(0.19, 0.21, 0.20), chassisMat, bones.head, 0, 0.095, 0, headLayer);
-    // Visor facing -Z (eye height at y = 0.92+0.11+0.16+0.18+0.09+0.09 = 1.55m)
+    // Visor facing -Z
     mkMesh(new THREE.BoxGeometry(0.16, 0.055, 0.025), accentMat, bones.head, 0, 0.095, -0.098, headLayer);
     // Side ear pods
     mkMesh(new THREE.CylinderGeometry(0.032, 0.032, 0.03, 12), trimMat, bones.head, -0.105, 0.095, 0, headLayer).rotation.z = Math.PI / 2;
     mkMesh(new THREE.CylinderGeometry(0.032, 0.032, 0.03, 12), trimMat, bones.head, 0.105, 0.095, 0, headLayer).rotation.z = Math.PI / 2;
-
-    // Arms (left is -X when facing -Z, right is +X when facing -Z)
-    function buildArm(sideName, sign) {
-      var sh = mkBone(sideName + 'Shoulder', bones.chest, sign * 0.12, 0.14, 0);
-      var ua = mkBone(sideName + 'UpperArm', sh, sign * 0.09, -0.01, 0);
-      var la = mkBone(sideName + 'LowerArm', ua, sign * 0.27, 0, 0);
-      var hd = mkBone(sideName + 'Hand', la, sign * 0.25, 0, 0);
-      var mid = mkBone(sideName + 'MiddleProximal', hd, sign * 0.09, 0, 0);
-      bones[sideName + 'Shoulder'] = sh;
-      bones[sideName + 'UpperArm'] = ua;
-      bones[sideName + 'LowerArm'] = la;
-      bones[sideName + 'Hand'] = hd;
-      bones[sideName + 'MiddleProximal'] = mid;
-
-      mkMesh(new THREE.SphereGeometry(0.052, 12, 10), trimMat, ua, 0, 0, 0);
-      mkMesh(new THREE.BoxGeometry(0.24, 0.075, 0.075), chassisMat, ua, sign * 0.135, 0, 0);
-      mkMesh(new THREE.SphereGeometry(0.044, 12, 10), trimMat, la, 0, 0, 0);
-      mkMesh(new THREE.BoxGeometry(0.22, 0.065, 0.065), chassisMat, la, sign * 0.125, 0, 0);
-      mkMesh(new THREE.BoxGeometry(0.025, 0.072, 0.072), accentMat, la, sign * 0.21, 0, 0);
-      // Hand palm + thumb indicator
-      mkMesh(new THREE.BoxGeometry(0.10, 0.032, 0.078), chassisMat, hd, sign * 0.055, 0, 0);
-      mkMesh(new THREE.BoxGeometry(0.05, 0.024, 0.026), trimMat, hd, sign * 0.03, 0, -0.048);
-    }
-    buildArm('left', -1);
-    buildArm('right', 1);
-
-    // Legs
-    function buildLeg(sideName, sign) {
-      var ul = mkBone(sideName + 'UpperLeg', bones.hips, sign * 0.095, -0.02, 0);
-      var ll = mkBone(sideName + 'LowerLeg', ul, 0, -0.42, 0);
-      var ft = mkBone(sideName + 'Foot', ll, 0, -0.41, 0);
-      var to = mkBone(sideName + 'Toes', ft, 0, -0.04, -0.10);
-      bones[sideName + 'UpperLeg'] = ul;
-      bones[sideName + 'LowerLeg'] = ll;
-      bones[sideName + 'Foot'] = ft;
-      bones[sideName + 'Toes'] = to;
-
-      mkMesh(new THREE.SphereGeometry(0.055, 12, 10), trimMat, ul, 0, 0, 0);
-      mkMesh(new THREE.BoxGeometry(0.105, 0.39, 0.11), chassisMat, ul, 0, -0.21, 0);
-      mkMesh(new THREE.SphereGeometry(0.048, 12, 10), trimMat, ll, 0, 0, 0);
-      mkMesh(new THREE.BoxGeometry(0.092, 0.38, 0.098), chassisMat, ll, 0, -0.205, 0);
-      // Foot resting cleanly on y = 0 (hips 0.92 - 0.02 - 0.42 - 0.41 = 0.07 -> box height 0.07 centered at -0.035)
-      mkMesh(new THREE.BoxGeometry(0.10, 0.07, 0.21), trimMat, ft, 0, -0.035, -0.04);
-    }
-    buildLeg('left', -1);
-    buildLeg('right', 1);
 
     return {
       scene: root,
@@ -919,6 +859,8 @@
     if (bones.head) {
       bones.head.traverse(function (o) { headObjSet.add(o); });
     }
+
+    if (bones.neck) headObjSet.add(bones.neck);
 
     // Build explicit VRM annotation map: Object3D -> 'auto' | 'both' | 'thirdpersononly' | 'firstpersononly'
     var meshRules = new Map();
@@ -1266,7 +1208,7 @@
           trackHands: { type: 'string', default: 'auto', oneOf: ['auto', 'always', 'never'] },
           idleAnimation: { type: 'boolean', default: true },
           walkCycle: { type: 'boolean', default: true },
-          headOffset: { type: 'vec3', default: { x: 0, y: 0, z: 0.04 } }
+          headOffset: { type: 'vec3', default: { x: 0, y: 0, z: 0.20 } }
         },
 
         init: function () {
@@ -1442,8 +1384,13 @@
           this._format = parsed.format;
           this._isFallback = false;
 
+          // Measure in an isolated frame. A spawned rig may already be rotated,
+          // on a hill or mid-jump; none of those transforms belongs in the bind pose.
+          var measurement = new THREE.Group();
+          measurement.add(this._modelRoot);
+          this._bind = captureBindPose(THREE, measurement, this._modelRoot, this._bones, parsed.firstPerson, parsed.format);
+          this._wrapper.quaternion.identity();
           this._wrapper.add(this._modelRoot);
-          this._bind = captureBindPose(THREE, this._wrapper, this._modelRoot, this._bones, parsed.firstPerson, parsed.format);
           this._constraints = buildRuntimeConstraints(THREE, parseNodeConstraintsFromGltfJson(json), resolved.nodeMap);
 
           this._fpState = setupFirstPersonVisibility(
@@ -1479,7 +1426,8 @@
           this._isFallback = !!isFallback;
 
           this._wrapper.add(this._modelRoot);
-          this._bind = captureBindPose(THREE, this._wrapper, this._modelRoot, this._bones, robot.firstPerson, 'robot');
+          this._bind = { eyeHeight: 1.6 };
+          this._trackedLeft = this._trackedRight = this._hasPrevRigPos = false;
 
           // Collect robot head meshes for toggling firstPersonHide dynamically
           var headMeshes = [];
@@ -1715,6 +1663,12 @@
             }
           }
 
+          if (this._format === 'robot') {
+            this._wrapper.position.copy(headPos);
+            this._wrapper.quaternion.copy(headQuat);
+            return;
+          }
+
           // Track rig horizontal motion for subtle procedural walking stride
           var rigWorldPos = _v1.setFromMatrixPosition(this.el.object3D.matrixWorld);
           var walkSpeed = 0;
@@ -1735,7 +1689,13 @@
 
           // Extract head Euler (YXZ) in rig space
           _e1.setFromQuaternion(headQuat, 'YXZ');
+          // Near vertical, forward has no reliable horizontal projection.
+          // The projected right axis still distinguishes turns on both sides of the pole.
           var headYaw = _e1.y;
+          if (Math.abs(_e1.x) > 1.48) {
+            var rightAxis = _rightAxis.clone().applyQuaternion(headQuat);
+            headYaw = Math.atan2(-rightAxis.z, rightAxis.x);
+          }
           var headPitch = Math.max(-1.25, Math.min(1.25, _e1.x));
           var headRoll = Math.max(-0.7, Math.min(0.7, _e1.z));
 
@@ -1792,19 +1752,19 @@
 
           // 2. Spine -> Chest -> UpperChest -> Neck -> Head rotation distribution
           var spineChain = [];
-          if (this._bind.rest.spine) spineChain.push({ key: 'spine', wY: 0.16, wP: 0.14, wR: 0.10, breath: 0.008 });
-          if (this._bind.rest.chest) spineChain.push({ key: 'chest', wY: 0.22, wP: 0.20, wR: 0.14, breath: 0.012 });
-          if (this._bind.rest.upperChest) spineChain.push({ key: 'upperChest', wY: 0.18, wP: 0.16, wR: 0.12, breath: 0.006 });
-          if (this._bind.rest.neck) spineChain.push({ key: 'neck', wY: 0.24, wP: 0.26, wR: 0.30, breath: 0 });
+          if (this._bind.rest.spine) spineChain.push({ key: 'spine', wY: 0.16, wR: 0.10, breath: 0.008 });
+          if (this._bind.rest.chest) spineChain.push({ key: 'chest', wY: 0.22, wR: 0.14, breath: 0.012 });
+          if (this._bind.rest.upperChest) spineChain.push({ key: 'upperChest', wY: 0.18, wR: 0.12, breath: 0.006 });
+          if (this._bind.rest.neck) spineChain.push({ key: 'neck', wY: 0.24, wR: 0.30, breath: 0 });
 
-          var accYaw = 0, accPitch = 0, accRoll = 0;
+          var accYaw = 0, accRoll = 0;
           var chestDelta = new THREE.Quaternion().setFromAxisAngle(_upAxis, this._bodyYaw);
           for (var sc = 0; sc < spineChain.length; sc++) {
             var seg = spineChain[sc];
             accYaw += relYaw * seg.wY;
-            accPitch += headPitch * seg.wP;
             accRoll += headRoll * seg.wR;
-            var bPitch = accPitch + breath * seg.breath - crouchDelta * 0.12;
+            // Looking down is not a bow. Only the neck follows view pitch.
+            var bPitch = (seg.key === 'neck' ? headPitch * 0.35 : 0) + breath * seg.breath - crouchDelta * 0.12;
             var segDelta = new THREE.Quaternion().setFromEuler(
               new THREE.Euler(bPitch, this._bodyYaw + accYaw, accRoll, 'YXZ')
             );

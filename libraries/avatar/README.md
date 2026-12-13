@@ -4,7 +4,7 @@ Standalone local humanoid embodiment and stereo-safe planar mirror for [A-Frame 
 
 - **Classic browser script:** `libraries/avatar/avatar.js` (no bundler, no vendor dependencies, no other globals beyond `AFRAME` / `THREE`).
 - **Zero networking:** loading an avatar never joins a room or makes presence/identity requests.
-- **Asset support:** plain humanoid glTF/GLB (e.g. Eris v6), VRM 1.0 (`VRMC_vrm` + `VRMC_node_constraint`), VRM 0.x (`VRM`), and an articulated built-in robot fallback for missing or non-humanoid assets.
+- **Asset support:** plain humanoid glTF/GLB (e.g. Eris v6), VRM 1.0 (`VRMC_vrm` + `VRMC_node_constraint`), VRM 0.x (`VRM`), and a floating robot head for missing or non-humanoid assets.
 
 ## Minimal example
 
@@ -55,7 +55,7 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 | `trackHands` | `string` | `'auto'` | `'auto'` (WebXR tracked controllers), `'always'` (always solve arms to `#left`/`#right`), or `'never'` (idle pose). |
 | `idleAnimation` | `boolean` | `true` | Subtle breathing and relaxed desktop arm pose when hands are not tracked. |
 | `walkCycle` | `boolean` | `true` | Procedural leg stride and arm swing driven by `#rig` movement. |
-| `headOffset` | `vec3` | `0 0 0.04` | Rig-local offset applied to avatar root relative to camera. |
+| `headOffset` | `vec3` | `0 0 0.20` | Body offset relative to the eyes (positive Z behind gaze); guests follow the camera exactly. |
 
 **Methods** (`rigEl.components['aw-avatar']`):
 - `load(url)` — load a new GLB/VRM URL (cancels stale in-flight loads and disposes the previous model).
@@ -103,4 +103,4 @@ Fixtures are not committed to this repository. To verify visual quality locally 
 1. **Plain GLB (Eris v6):** Load Eris v6 in front of `aw-mirror`. Confirm natural relaxed desktop idle pose (not T-pose), feet grounded on `y = 0`, full head/hair/blindfold visible in the mirror, and zero head clipping in first-person view.
 2. **VRM 1.0 fixture:** Load a public VRM 1.0 sample (such as pixiv `three-vrm`'s `VRM1_Constraint_Twist_Sample.vrm`). Confirm `format: 'vrm1'`, automatic facing alignment, `VRMC_node_constraint` sleeve/forearm deformation, and first-person head triangle splitting.
 3. **VRM 0.x fixture:** Load a standard VRM 0.x humanoid (e.g. a VRoid Studio export). Confirm `format: 'vrm0'`, `-Z` facing preserved, and `firstPerson.meshAnnotations` respected.
-4. **Fallback & WebXR:** Point `src` at a missing URL or a non-humanoid GLB prop (e.g. a crate) and confirm `aw-avatar-fallback` fires and the robot renders cleanly. In WebXR (or with `trackHands: always`), raise hands and crouch to verify elbow pole solving, knee bending, stereo mirror depth, and zero presence/identity network requests in DevTools.
+4. **Fallback & WebXR:** Point `src` at a missing URL or a non-humanoid GLB prop (e.g. a crate) and confirm `aw-avatar-fallback` fires and only a floating head appears in the mirror and nothing appears under the camera. Switch back to a humanoid. In WebXR (or with `trackHands: always`), raise hands and crouch to verify elbow pole solving, knee bending, stereo mirror depth, and zero presence/identity network requests in DevTools.

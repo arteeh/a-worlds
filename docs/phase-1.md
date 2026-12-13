@@ -35,3 +35,9 @@ On Bedrock, Chromium via Playwright (software rendering), with IWER emulating a 
 - Served local preview files through Playwright routes for two separate HTTPS test origins. Saved Hub in Greenhouse, renamed it, reloaded, placed and rotated a personal portal via the component APIs, and cancelled navigation via the site event. Followed the ordinary fallback link to Hub. Its saved list was empty. Back restored Greenhouse with its own list; forgetting the entry worked. No presence, identity or telemetry requests observed.
 
 Still to verify on physical hardware: controller targeting and wrist angles, mirror stereo and performance, touch input, walking through a portal on uneven ground, and VR re-entry after cross-site navigation. This is not a report on the deployed sites.
+
+## Follow-up · 13 December 2026
+
+Using production site files on two isolated HTTPS test origins with presence disabled, entered immersive VR in Greenhouse, rotated and confirmed an Only me portal to Hub, entered VR there, used Back, then entered VR in Greenhouse again. The saved target remained and the navigation lock cleared. These were explicit re-entries, not a continuous WebXR session.
+
+The fitting room also loaded a private VRM 1.0 probe of Eris v6: 52 bones, 1.60 m calibrated eye height, both emulated controllers tracking and reflected, no face in the camera. Requests went to the fixture and A-Frame hosts only. Separate two-client tests rendered that VRM via both consented transfer methods. Touch emulation on both sites exercised the joystick and a menu tap. These checks do not replace the physical headset pass above.

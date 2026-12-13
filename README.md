@@ -46,6 +46,7 @@ This is how we'd like to travel back from Greenhouse: bring your own doorway rat
 | --- | --- |
 | [libraries/](libraries/) | One folder per library. Start with [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
 | [examples/solo/](examples/solo/) · [tools/preview/](tools/preview/) | Try the mirror or run the two example sites locally without joining a room. See the [test plan](docs/phase-1.md). |
+| [examples/directory/](examples/directory/) · [live reader](https://arteeh.com/directory/) | Browse sites from one or more independent lists. [Publish a manifest](docs/manifest.md). |
 | [extension/](extension/) | The original scene injection experiment. The future personal client will be optional. |
 | [docs/](docs/) | [Guides](docs/guides/), [browser research](docs/browsers.md) and device test plans. |
 | [hub](https://github.com/arteeh/hub) · [greenhouse](https://github.com/arteeh/greenhouse) | Independent example sites, linked here as Git submodules. |

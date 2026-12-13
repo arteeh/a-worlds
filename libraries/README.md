@@ -8,6 +8,7 @@ Phase 1 prototypes for A-Frame 1.8.0. Load A-Frame first and include just the cl
 | [avatar/avatar.js](avatar/) | Player rig · `aw-avatar`, separate entity · `aw-mirror` | Embody a local visitor without joining a room. |
 | [menu/menu.js](menu/) | Scene · `aw-menu` | Show available features and manage this origin’s saved destinations. |
 | [portals/portals.js](portals/) | Scene · `aw-portals` | Preview a personal portal and travel deliberately. |
+| [directory/directory.js](directory/) | Plain web page | Read optional [site manifests](../docs/manifest.md) and directories. |
 
 ## Connecting components
 

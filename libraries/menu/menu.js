@@ -2225,23 +2225,34 @@
     },
 
     _renderHeader: function (ctx) {
-      fillRoundRect(ctx, 26, 20, 156, 48, 12, COLORS.accentSoft, 'rgba(56, 189, 248, 0.35)', 1.5);
-      ctx.fillStyle = '#7dd3fc';
-      ctx.font = '700 20px ' + FONT_SANS;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('A-WORLDS', 26 + 78, 45);
-
       var panels = this.getPanels();
-      var tabX = 198;
-      var maxTabsRight = 924;
-      for (var i = 0; i < panels.length; i++) {
+      // Keep every installed feature reachable, even when sites add their own.
+      var perPage = 5;
+      var paged = panels.length > perPage;
+      var active = panels.findIndex(panel => panel.id === this._activePanelId);
+      var start = Math.floor(Math.max(0, active) / perPage) * perPage;
+      var end = Math.min(start + perPage, panels.length);
+      var tabX = panels.length <= 4 ? 198 : 26;
+      if (panels.length <= 4) {
+        fillRoundRect(ctx, 26, 20, 156, 48, 12, COLORS.accentSoft, 'rgba(56, 189, 248, 0.35)', 1.5);
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = '700 20px ' + FONT_SANS;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('A-WORLDS', 26 + 78, 45);
+      }
+      var available = (paged ? 810 : 924) - tabX;
+      var tabW = Math.min(196, Math.floor((available + 10) / (end - start)) - 10);
+      if (paged) {
+        this._drawButton(ctx, 'main', {
+          id: 'btn-cycle-tabs', x: 820, y: 20, w: 104, h: 48, radius: 12,
+          label: end === panels.length ? 'First' : 'More',
+          fontSize: 21, variant: 'ghost', action: 'select-panel',
+          payload: panels[end % panels.length].id
+        });
+      }
+      for (var i = start; i < end; i++) {
         var panel = panels[i];
-        ctx.font = '600 21px ' + FONT_SANS;
-        var tabW = Math.min(220, Math.max(134, measureTextWidth(ctx, panel.title) + 40));
-        if (tabX + tabW > maxTabsRight) {
-          break;
-        }
         var isActive = panel.id === this._activePanelId;
         this._drawButton(ctx, 'main', {
           id: 'tab-' + panel.id,
@@ -2690,7 +2701,7 @@
             id: 'custom-btn-' + (item.id || j),
             x: 28,
             y: rowY + 8,
-            w: 360,
+            w: 968,
             h: 58,
             label: item.label || 'Action',
             fontSize: 22,

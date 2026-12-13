@@ -882,3 +882,22 @@ test('menu alone does not offer dead placement buttons', () => {
   h.comp.open();
   assert.equal(h.comp._regions.main.some(r => r.action === 'place-portal'), false);
 });
+
+test('all installed tabs remain reachable without overlapping Close', () => {
+  const {comp} = createHarness();
+  comp.open();
+  for (let i = 1; i < 13; i++) {
+    comp.registerPanel({id:'extra-' + i, title:'Very long feature name ' + i});
+  }
+  const seen = new Set();
+  for (let page = 0; page < 3; page++) {
+    const regions = comp._regions.main;
+    for (const r of regions.filter(r => r.id.startsWith('tab-'))) {
+      assert.ok(r.x + r.w <= 810);
+      seen.add(r.payload);
+    }
+    comp._handleRegionAction(regions.find(r => r.id === 'btn-cycle-tabs'));
+  }
+  assert.equal(seen.size, 13);
+  assert.equal(comp._activePanelId, 'saved-sites');
+});

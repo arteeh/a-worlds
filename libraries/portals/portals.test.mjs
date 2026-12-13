@@ -985,4 +985,55 @@ describe('aw-portals Phase 1 standalone library', () => {
     assert.equal(over.ok, false);
     assert.equal(over.code, "max-portals");
   });
+  it('supports optional audience adapter and remote portals without consuming local maxPortals quota', () => {
+    env.comp.remove();
+    env = createMockEnv({ maxPortals: 1, maxRemotePortals: 3 });
+
+    // Without adapter, anyone-here stays rejected
+    assert.equal(env.comp.startPlacement({ url: 'https://arteeh.com/', audience: 'anyone-here' }).code, 'unsupported-audience');
+
+    // With adapter, anyone-here is allowed while friends stays rejected
+    env.comp.setAudienceAdapter({ allowAnyoneHere: true, resolveDefaultAudience: () => 'anyone-here' });
+    assert.equal(env.comp.startPlacement({ url: 'https://arteeh.com/', audience: 'friends' }).code, 'unsupported-audience');
+
+    // Remote portals do not consume local maxPortals quota
+    const r1 = env.comp.upsertRemotePortal({
+      ownerId: 'peer-1',
+      ownerLabel: 'Peer 1',
+      remoteId: 'p1',
+      url: 'https://greenhouse.arteeh.com/',
+      title: 'Greenhouse',
+      position: { x: -2, y: 0, z: -4 },
+      rotationY: 0,
+      ttl: 120
+    });
+    const r2 = env.comp.upsertRemotePortal({
+      ownerId: 'peer-2',
+      ownerLabel: 'Peer 2',
+      remoteId: 'p2',
+      url: 'https://arteeh.com/',
+      title: 'Hub',
+      position: { x: 2, y: 0, z: -4 },
+      rotationY: 0,
+      ttl: 120
+    });
+    assert.equal(r1.ok, true);
+    assert.equal(r2.ok, true);
+    assert.equal(env.comp.getRemotePortals().length, 2);
+
+    // Local user can still place their 1 local portal
+    const local = env.comp.placePortal({ url: 'https://arteeh.com/local', position: { x: 0, y: 0, z: -3 } });
+    assert.equal(local.ok, true);
+    assert.equal(env.comp.getLocalPortals().length, 1);
+
+    // Hiding remote portals locally leaves local portal intact
+    env.comp.setRemotePortalsHidden(true);
+    assert.equal(env.comp.openConfirm(r1.portal.id, 'click'), false);
+    assert.equal(env.comp.openConfirm(local.portal.id, 'click'), true);
+    env.comp.closeConfirm();
+
+    // Clearing adapter restores Phase 1 Only me restriction
+    env.comp.setAudienceAdapter(null);
+    assert.equal(env.comp.startPlacement({ url: 'https://arteeh.com/', audience: 'anyone-here' }).code, 'unsupported-audience');
+  });
 });

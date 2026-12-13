@@ -40,9 +40,11 @@ Shared locomotion and input component (`aw-controls`) for A-Worlds player rigs. 
 | Input | Behavior |
 | --- | --- |
 | Keyboard `WASD` / Arrow keys | Camera-relative horizontal movement (`Shift` multiplies by `runMultiplier`). Ignored when typing in editable fields or holding modifier keys (`Ctrl`/`Meta`/`Alt`). |
-| Touch `#joy` (`#knob`) | On-screen circular thumbstick (preserves existing Hub/Greenhouse `#joy` markup and late `DOMContentLoaded` binding). |
+| Keyboard `Space` | Single jump when grounded (ignores held repeats, airborne presses, focused editable fields, modifiers, and open menus; calls `preventDefault()` when consumed to avoid page scroll). |
+| Touch `#joy` (`#knob`) | On-screen circular thumbstick (preserves existing Hub/Greenhouse `#joy` markup and late `DOMContentLoaded` binding). Touch jumping is disabled initially (no mobile jump button is added). |
 | Left VR controller thumbstick | Camera-relative locomotion with radial deadzone (`thumbstickmoved`, with WebXR `axismove` fallback). |
 | Right VR controller thumbstick | Head-relative snap turn (`snapAngle` degrees around world head XZ, latched until release below `snapRelease`). |
+| Right VR controller `A` button | Single jump when grounded (`abuttondown` / `abuttonup`; ignores repeats, airborne presses, and open menus). |
 | Left VR controller `Y` button | Emits bubbling `aw-menu-toggle` from `#rig` (stays active while suspended so `Y` can also close the menu). |
 
 Controller discovery auto-detects `#left`/`#right`, `#left-hand`/`#right-hand`, or entities with standard A-Frame controller components (`laser-controls`, `hand-controls`, etc.) matching `hand: left` / `hand: right`.
@@ -59,6 +61,9 @@ Controller discovery auto-detects `#left`/`#right`, `#left-hand`/`#right-hand`, 
 | `snapAngle` | `number` | `30` | Degrees turned per snap. |
 | `snapThreshold` | `number` | `0.75` | Horizontal stick magnitude required to trigger a snap. |
 | `snapRelease` | `number` | `0.3` | Stick magnitude below which the snap latch resets. |
+| `jump` | `boolean` | `true` | Enable jumping with desktop `Space` and VR right-controller `A`. |
+| `jumpSpeed` | `number` | `4.5` | Initial upward takeoff speed in meters per second. |
+| `gravity` | `number` | `12` | Downward gravitational acceleration in meters per second squared (frame-rate independent). |
 | `leftHand` | `string` | `""` | Optional selector override for the left controller entity. |
 | `rightHand` | `string` | `""` | Optional selector override for the right controller entity. |
 | `camera` | `string` | `""` | Optional selector override for the camera entity (defaults to `sceneEl.camera`). |
@@ -73,11 +78,14 @@ Controller discovery auto-detects `#left`/`#right`, `#left-hand`/`#right-hand`, 
 
 Access the component instance via `const controls = document.querySelector('#rig').components['aw-controls'];`.
 
-- **`controls.constrain(from, to)`** *(overridable)*: Called with world-space `THREE.Vector3` foot positions under the visitor's head (`from` = previous valid position, `to` = proposed position). Return the constrained world-space `THREE.Vector3` (adjusting `x`, `y`, `z` as needed), or `null`/`undefined` to reject movement. Defaults to `this.applyBounds(to)`.
+- **`controls.constrain(from, to)`** *(overridable)*: Called with world-space `THREE.Vector3` foot positions on the ground surface under the visitor's head (`from` = previous valid ground position, `to` = proposed ground position). While jumping, `from.y` and `to.y` stay at the tracked floor height so navmesh step checks and boundaries continue working while airborne, and the returned `y` sets the landing floor height. Return `null`/`undefined` to reject horizontal movement. Defaults to `this.applyBounds(to)`.
+- **`controls.groundHeight`** *(optional overridable `(point) => y`)*: Optional floor height sampler. When set, any finite return value overrides the floor `y` returned by `constrain()`.
 - **`controls.applyBounds(point, out)`**: Applies the configured schema bounds (`circle` / `box` / `none`) to `point` into optional `out` (`THREE.Vector3`) and returns it.
+- **`controls.jump()`**: Queues one jump when grounded, active, and `jump` is enabled; returns `true` if queued or `false` if ignored.
+- **`controls.isGrounded()`**: Returns `true` when standing on the floor and ready to jump.
 - **`controls.snapTurnBy(degrees)`**: Rotates `#rig` around the visitor's world head XZ position (`+` turns left/CCW, `-` turns right/CW).
-- **`controls.setSuspended(suspended)` / `controls.isSuspended()`**: Suspend or resume locomotion and snap turning (automatically driven by `aw-menu-change`).
-- **`controls.resetInputs()`**: Clears held keys, thumbstick values, snap latch, and touch joystick state/transform.
+- **`controls.setSuspended(suspended)` / `controls.isSuspended()`**: Suspend or resume locomotion, jumping, and snap turning (automatically driven by `aw-menu-change` and `aw-portal-confirm-change`).
+- **`controls.resetInputs()`**: Clears held keys, thumbstick values, snap/jump latches, queued jumps, and touch joystick state/transform.
 - **`controls.rebind()`**: Re-discovers controllers and `#joy` if added dynamically.
 
 ## Site-defined navigation examples

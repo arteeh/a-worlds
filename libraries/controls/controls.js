@@ -1,10 +1,10 @@
 /* A-Worlds shared locomotion and input controls (A-Frame 1.8.0 classic script).
  *
  * Registers the `aw-controls` component for a player rig (`#rig`):
- * - Desktop keyboard (WASD / Arrow keys, Shift to run)
- * - Touch joystick (`#joy` with `#knob`)
- * - Tracked VR controllers (left thumbstick move, right thumbstick head-relative snap turn, left Y menu toggle)
- * - Generic demo bounds (`circle` / `box`) and site-overridable `component.constrain(from, to)`
+ * - Desktop keyboard (WASD / Arrow keys, Shift to run, Space to jump)
+ * - Touch joystick (`#joy` with `#knob`, touch jumping disabled)
+ * - Tracked VR controllers (left thumbstick move, right thumbstick head-relative snap turn, right A jump, left Y menu toggle)
+ * - Generic demo bounds (`circle` / `box`), site-overridable `component.constrain(from, to)`, and optional `component.groundHeight(point)`
  * - Scene DOM events: emits `aw-menu-toggle`, listens for `aw-menu-change` (`{ open: boolean }`)
  */
 (function (root) {
@@ -31,6 +31,8 @@
 
   const MAX_DT_MS = 100;
   const EPSILON = 1e-6;
+  const DEFAULT_JUMP_SPEED = 4.5;
+  const DEFAULT_GRAVITY = 12;
 
   function clamp(value, min, max) {
     return value < min ? min : (value > max ? max : value);
@@ -45,6 +47,10 @@
     if (target.isContentEditable) return true;
     const tag = target.tagName;
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  }
+
+  function isSpaceKey(e) {
+    return Boolean(e) && (e.code === 'Space' || (!e.code && (e.key === ' ' || e.key === 'Spacebar')));
   }
 
   function getHandFromEntity(el) {
@@ -127,6 +133,9 @@
       snapAngle: { type: 'number', default: 30 },
       snapThreshold: { type: 'number', default: 0.75 },
       snapRelease: { type: 'number', default: 0.3 },
+      jump: { type: 'boolean', default: true },
+      jumpSpeed: { type: 'number', default: DEFAULT_JUMP_SPEED },
+      gravity: { type: 'number', default: DEFAULT_GRAVITY },
       leftHand: { type: 'string', default: '' },
       rightHand: { type: 'string', default: '' },
       camera: { type: 'string', default: '' },
@@ -146,6 +155,12 @@
 
       this._paused = false;
       this._snapLatched = false;
+      this._grounded = true;
+      this._jumpVelocity = 0;
+      this._jumpQueued = false;
+      this._groundY = null;
+      this._spaceDown = false;
+      this._aButtonDown = false;
       this._leftEl = null;
       this._rightEl = null;
       this._leftUsesThumbstick = false;
@@ -184,6 +199,8 @@
 
       this._onRightThumbstick = this._onRightThumbstick.bind(this);
       this._onRightAxisMove = this._onRightAxisMove.bind(this);
+      this._onRightAButtonDown = this._onRightAButtonDown.bind(this);
+      this._onRightAButtonUp = this._onRightAButtonUp.bind(this);
       this._onRightDisconnect = this._onRightDisconnect.bind(this);
 
       this._onJoyPointerDown = this._onJoyPointerDown.bind(this);
@@ -230,6 +247,9 @@
       if (oldData.snapTurn !== undefined && oldData.snapTurn !== this.data.snapTurn && !this.data.snapTurn) {
         this._snapLatched = false;
       }
+      if (oldData.jump !== undefined && oldData.jump !== this.data.jump && !this.data.jump) {
+        this._jumpQueued = false;
+      }
       if (oldData.leftHand !== this.data.leftHand || oldData.rightHand !== this.data.rightHand) {
         this._bindControllers();
       }
@@ -258,6 +278,11 @@
 
     remove() {
       this.resetInputs();
+      this._grounded = true;
+      this._jumpVelocity = 0;
+      this._jumpQueued = false;
+      this._groundY = null;
+      this._hasLastPos = false;
       this._unbindControllers();
       this._unbindJoystick();
 
@@ -290,12 +315,18 @@
 
     /**
      * Site-overridable navigation constraint.
-     * Receives world-space THREE.Vector3 foot positions (`from`, `to`) and returns the
-     * constrained world-space point (or null/undefined to reject movement).
+     * Receives world-space THREE.Vector3 foot positions (`from`, `to`) on the ground surface
+     * and returns the constrained world-space point (or null/undefined to reject movement).
      */
     constrain(from, to) {
       return this.applyBounds(to, this._boundsOut);
     },
+
+    /**
+     * Optional site-overridable floor height sampler `(point) => y`.
+     * When set, finite return values override the floor height returned by `constrain()`.
+     */
+    groundHeight: null,
 
     /**
      * Apply the built-in schema bounds (`circle` / `box` / `none`) to a world-space point.
@@ -350,7 +381,28 @@
       this.stick.x = 0;
       this.stick.y = 0;
       this._snapLatched = false;
+      this._spaceDown = false;
+      this._aButtonDown = false;
+      this._jumpQueued = false;
       this._resetJoystick();
+    },
+
+    /**
+     * Request a single jump when grounded and active.
+     * Returns true if a jump was queued, false if ignored (airborne, suspended, or disabled).
+     */
+    jump() {
+      if (this.isSuspended() || !this.data.jump) return false;
+      if (!this._grounded || this._jumpQueued) return false;
+      const jumpSpeed = Number.isFinite(this.data.jumpSpeed) ? this.data.jumpSpeed : 0;
+      const gravity = Number.isFinite(this.data.gravity) ? this.data.gravity : 0;
+      if (!(jumpSpeed > 0) || !(gravity > 0)) return false;
+      this._jumpQueued = true;
+      return true;
+    },
+
+    isGrounded() {
+      return Boolean(this._grounded && !this._jumpQueued);
     },
 
     rebind() {
@@ -402,7 +454,24 @@
 
       rig.updateMatrixWorld(true);
       camera.getWorldPosition(this._head);
-      this._currFoot.set(this._head.x, rig.position.y, this._head.z);
+
+      const rigTeleported = this._hasLastPos && (
+        Math.abs(rig.position.x - this._lastRigPos.x) > EPSILON ||
+        Math.abs(rig.position.y - this._lastRigPos.y) > EPSILON ||
+        Math.abs(rig.position.z - this._lastRigPos.z) > EPSILON
+      );
+
+      if (!this._hasLastPos || !Number.isFinite(this._groundY)) {
+        this._groundY = rig.position.y;
+      } else if (rigTeleported) {
+        this._grounded = true;
+        this._jumpVelocity = 0;
+        this._jumpQueued = false;
+        this._groundY = rig.position.y;
+      }
+
+      const rigMovedExternally = !this._hasLastPos || rigTeleported;
+      this._currFoot.set(this._head.x, this._groundY, this._head.z);
 
       let dx = 0;
       let dz = 0;
@@ -415,38 +484,77 @@
         dz = (this._forward.z * input.z + this._forward.x * input.x) * dist;
       }
 
-      const rigMovedExternally = !this._hasLastPos ||
-        Math.abs(rig.position.x - this._lastRigPos.x) > EPSILON ||
-        Math.abs(rig.position.y - this._lastRigPos.y) > EPSILON ||
-        Math.abs(rig.position.z - this._lastRigPos.z) > EPSILON;
-
       if (rigMovedExternally) {
         this._from.copy(this._currFoot);
       } else {
         this._from.copy(this._lastFoot);
       }
-      this._to.set(this._currFoot.x + dx, this._currFoot.y, this._currFoot.z + dz);
+      this._to.set(this._currFoot.x + dx, this._groundY, this._currFoot.z + dz);
 
       const footChanged =
         Math.abs(this._to.x - this._from.x) > EPSILON ||
         Math.abs(this._to.y - this._from.y) > EPSILON ||
         Math.abs(this._to.z - this._from.z) > EPSILON;
 
-      if (!footChanged && !rigMovedExternally && !this._boundsDirty) return;
+      const jumping = !this._grounded || this._jumpQueued;
+      if (!footChanged && !rigMovedExternally && !this._boundsDirty && !jumping) return;
       this._boundsDirty = false;
 
       const constrained = this.constrain(this._from, this._to);
       const target = isFiniteVec3(constrained) ? constrained : this._from;
       const tx = target.x;
-      const ty = target.y;
+      let groundY = target.y;
       const tz = target.z;
 
+      if (typeof this.groundHeight === 'function') {
+        let sampledY = NaN;
+        try {
+          sampledY = this.groundHeight(target);
+        } catch (_err) {
+          sampledY = NaN;
+        }
+        if (Number.isFinite(sampledY)) {
+          groundY = sampledY;
+        }
+      }
+
+      let nextRigY = groundY;
+      let tookOff = false;
+      if (this._jumpQueued) {
+        this._jumpQueued = false;
+        const jumpSpeed = Number.isFinite(this.data.jumpSpeed) ? this.data.jumpSpeed : 0;
+        const gravity = Number.isFinite(this.data.gravity) ? this.data.gravity : 0;
+        if (this.data.jump && jumpSpeed > 0 && gravity > 0 && this._grounded) {
+          this._grounded = false;
+          this._jumpVelocity = jumpSpeed;
+          tookOff = true;
+        }
+      }
+
+      if (!this._grounded) {
+        const gravity = Number.isFinite(this.data.gravity) && this.data.gravity > 0
+          ? this.data.gravity
+          : DEFAULT_GRAVITY;
+        const startY = tookOff ? Math.max(rig.position.y, groundY) : rig.position.y;
+        const nextY = startY + this._jumpVelocity * stepSec - 0.5 * gravity * stepSec * stepSec;
+        const nextV = this._jumpVelocity - gravity * stepSec;
+        if (nextY <= groundY || (nextV <= 0 && nextY <= groundY + EPSILON)) {
+          nextRigY = groundY;
+          this._jumpVelocity = 0;
+          this._grounded = true;
+        } else {
+          nextRigY = nextY;
+          this._jumpVelocity = nextV;
+        }
+      }
+
       rig.position.x += tx - this._currFoot.x;
-      rig.position.y += ty - this._currFoot.y;
+      rig.position.y = nextRigY;
       rig.position.z += tz - this._currFoot.z;
       rig.updateMatrixWorld(true);
 
-      this._lastFoot.set(tx, ty, tz);
+      this._groundY = groundY;
+      this._lastFoot.set(tx, groundY, tz);
       this._lastRigPos.copy(rig.position);
       this._hasLastPos = true;
     },
@@ -539,11 +647,22 @@
     _onKeyDown(e) {
       if (this.isSuspended()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (isEditableTarget(e.target)) return;
+      if (isEditableTarget(e.target) || (root.document && isEditableTarget(root.document.activeElement))) return;
+      if (isSpaceKey(e)) {
+        if (!this.data.jump || e.defaultPrevented) return;
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (e.repeat || this._spaceDown) return;
+        this._spaceDown = true;
+        this.jump();
+        return;
+      }
       this.keys.add(e.code);
     },
 
     _onKeyUp(e) {
+      if (isSpaceKey(e)) {
+        this._spaceDown = false;
+      }
       this.keys.delete(e.code);
     },
 
@@ -634,8 +753,20 @@
       this._handleSnapAxis(axes.x);
     },
 
+    _onRightAButtonDown() {
+      if (this.isSuspended() || !this.data.jump) return;
+      if (this._aButtonDown) return;
+      this._aButtonDown = true;
+      this.jump();
+    },
+
+    _onRightAButtonUp() {
+      this._aButtonDown = false;
+    },
+
     _onRightDisconnect() {
       this._snapLatched = false;
+      this._aButtonDown = false;
       this._rightUsesThumbstick = false;
     },
 
@@ -662,6 +793,8 @@
         if (this._rightEl && typeof this._rightEl.addEventListener === 'function') {
           this._rightEl.addEventListener('thumbstickmoved', this._onRightThumbstick);
           this._rightEl.addEventListener('axismove', this._onRightAxisMove);
+          this._rightEl.addEventListener('abuttondown', this._onRightAButtonDown);
+          this._rightEl.addEventListener('abuttonup', this._onRightAButtonUp);
           this._rightEl.addEventListener('controllerdisconnected', this._onRightDisconnect);
         }
       }
@@ -684,11 +817,14 @@
       if (this._rightEl && typeof this._rightEl.removeEventListener === 'function') {
         this._rightEl.removeEventListener('thumbstickmoved', this._onRightThumbstick);
         this._rightEl.removeEventListener('axismove', this._onRightAxisMove);
+        this._rightEl.removeEventListener('abuttondown', this._onRightAButtonDown);
+        this._rightEl.removeEventListener('abuttonup', this._onRightAButtonUp);
         this._rightEl.removeEventListener('controllerdisconnected', this._onRightDisconnect);
       }
       this._rightEl = null;
       this._rightUsesThumbstick = false;
       this._snapLatched = false;
+      this._aButtonDown = false;
     },
 
     _unbindControllers() {

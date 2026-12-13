@@ -731,3 +731,244 @@ test('dynamic update() changes enabled, snapTurn, bounds, and constrain edge cas
   h.component.tick(500, 100);
   approx(h.rigObj.position.y, 1.5, 1e-5, 'in-place constrain + applyBounds works');
 });
+test('desktop Space jumps once per grounded press, prevents scroll, and ignores repeats/airborne/editable/menu', () => {
+  const h = createHarness({ data: { speed: 4, jumpSpeed: 4.5, gravity: 12 } });
+  assert.equal(h.component.isGrounded(), true);
+
+  // Focused editable targets and modifiers are ignored without preventDefault
+  const inputEv = new MockEvent('keydown', { code: 'Space', target: { tagName: 'INPUT' } });
+  h.win.dispatchEvent(inputEv);
+  assert.equal(inputEv.defaultPrevented, false, 'INPUT space not prevented');
+  assert.equal(h.component.isGrounded(), true);
+
+  h.doc.activeElement = { tagName: 'TEXTAREA' };
+  const activeEv = new MockEvent('keydown', { code: 'Space' });
+  h.win.dispatchEvent(activeEv);
+  assert.equal(activeEv.defaultPrevented, false, 'activeElement TEXTAREA space not prevented');
+  assert.equal(h.component.isGrounded(), true);
+  h.doc.activeElement = null;
+
+  const ctrlEv = new MockEvent('keydown', { code: 'Space', ctrlKey: true });
+  h.win.dispatchEvent(ctrlEv);
+  assert.equal(ctrlEv.defaultPrevented, false, 'Ctrl+Space not prevented');
+
+  // Open menu ignores Space without preventDefault
+  h.sceneEl.dispatchEvent(new MockEvent('aw-menu-change', { detail: { open: true } }));
+  const menuEv = new MockEvent('keydown', { code: 'Space' });
+  h.win.dispatchEvent(menuEv);
+  assert.equal(menuEv.defaultPrevented, false, 'menu-open Space not prevented');
+  assert.equal(h.component.isGrounded(), true);
+  h.sceneEl.dispatchEvent(new MockEvent('aw-menu-change', { detail: { open: false } }));
+
+  // Grounded Space press consumes event (no page scroll) and launches
+  const jumpEv = new MockEvent('keydown', { code: 'Space' });
+  h.win.dispatchEvent(jumpEv);
+  assert.equal(jumpEv.defaultPrevented, true, 'consumed Space calls preventDefault');
+  assert.equal(h.component.isGrounded(), false);
+
+  h.component.tick(100, 100); // t=0.1s: y = 0.45 - 0.06 = 0.39
+  approx(h.rigObj.position.y, 0.39, 1e-5, 'takeoff height at 0.1s');
+
+  // Held key repeat while airborne prevents scroll and does not re-jump
+  const repeatEv = new MockEvent('keydown', { code: 'Space', repeat: true });
+  h.win.dispatchEvent(repeatEv);
+  assert.equal(repeatEv.defaultPrevented, true, 'held Space repeat still prevents scroll');
+
+  // Release and press Space again mid-air: ignored (no double jump), still prevents scroll
+  h.win.dispatchEvent(new MockEvent('keyup', { code: 'Space' }));
+  const airEv = new MockEvent('keydown', { code: 'Space' });
+  h.win.dispatchEvent(airEv);
+  assert.equal(airEv.defaultPrevented, true, 'airborne Space prevents scroll');
+
+  // Keep holding Space through landing (t=0.75s total -> 7 more steps of 100ms reaches 0.8s)
+  for (let i = 2; i <= 8; i++) {
+    h.component.tick(i * 100, 100);
+  }
+  approx(h.rigObj.position.y, 0, 1e-5, 'landed cleanly at y=0');
+  assert.equal(h.component.isGrounded(), true);
+
+  // Repeat while still holding Space after landing must NOT bunny-hop
+  h.win.dispatchEvent(new MockEvent('keydown', { code: 'Space', repeat: true }));
+  h.win.dispatchEvent(new MockEvent('keydown', { code: 'Space' })); // latched until keyup
+  h.component.tick(900, 100);
+  approx(h.rigObj.position.y, 0, 1e-5, 'held Space after landing does not re-jump');
+
+  // Release and press Shift+Space -> second jump works while running
+  h.win.dispatchEvent(new MockEvent('keyup', { code: 'Space' }));
+  h.win.dispatchEvent(new MockEvent('keydown', { code: 'ShiftLeft' }));
+  h.win.dispatchEvent(new MockEvent('keydown', { code: 'KeyW' }));
+  const runJumpEv = new MockEvent('keydown', { code: 'Space', shiftKey: true });
+  h.win.dispatchEvent(runJumpEv);
+  assert.equal(runJumpEv.defaultPrevented, true);
+  h.component.tick(1000, 100);
+  approx(h.rigObj.position.y, 0.39, 1e-5, 'Shift+Space jumps');
+  assert.ok(h.rigObj.position.z < -0.5, 'moves horizontally while jumping');
+});
+
+test('VR right-controller A jumps independently of keyboard, respects menus/disconnect, and touch stays disabled', () => {
+  const h = createHarness({ data: { jumpSpeed: 4.5, gravity: 12 } });
+
+  // Left controller abuttondown is ignored (only right controller A jumps)
+  h.leftEl.dispatchEvent(new MockEvent('abuttondown'));
+  h.component.tick(50, 50);
+  approx(h.rigObj.position.y, 0, 1e-6, 'left controller A ignored');
+
+  // Portal confirm open suspends right-controller A
+  h.sceneEl.dispatchEvent(new MockEvent('aw-portal-confirm-change', { detail: { open: true } }));
+  h.rightEl.dispatchEvent(new MockEvent('abuttondown'));
+  h.rightEl.dispatchEvent(new MockEvent('abuttonup'));
+  h.component.tick(100, 50);
+  approx(h.rigObj.position.y, 0, 1e-6, 'confirm-open ignores right A');
+  h.sceneEl.dispatchEvent(new MockEvent('aw-portal-confirm-change', { detail: { open: false } }));
+
+  // Touch joystick double-tap does NOT trigger a jump
+  for (let tap = 0; tap < 2; tap++) {
+    h.joyPad.dispatchEvent(new MockEvent('pointerdown', { pointerId: tap + 1, clientX: 80, clientY: 260 }));
+    h.joyPad.dispatchEvent(new MockEvent('pointerup', { pointerId: tap + 1 }));
+  }
+  h.component.tick(150, 50);
+  approx(h.rigObj.position.y, 0, 1e-6, 'touch joystick double-tap does not jump');
+
+  // Right controller A jumps once per press
+  h.rightEl.dispatchEvent(new MockEvent('abuttondown'));
+  h.component.tick(200, 100);
+  approx(h.rigObj.position.y, 0.39, 1e-5, 'right A launches jump');
+
+  // Airborne release + re-press ignored
+  h.rightEl.dispatchEvent(new MockEvent('abuttonup'));
+  h.rightEl.dispatchEvent(new MockEvent('abuttondown'));
+  for (let i = 3; i <= 9; i++) {
+    h.component.tick(i * 100, 100);
+  }
+  approx(h.rigObj.position.y, 0, 1e-5, 'landed after right A jump');
+  assert.equal(h.component.isGrounded(), true);
+
+  // Latched until abuttonup or controllerdisconnected
+  h.rightEl.dispatchEvent(new MockEvent('abuttondown'));
+  h.component.tick(1000, 100);
+  approx(h.rigObj.position.y, 0, 1e-5, 'held A remains latched after landing');
+
+  // Disconnect clears A latch so reconnected press jumps
+  h.rightEl.dispatchEvent(new MockEvent('controllerdisconnected'));
+  h.rightEl.dispatchEvent(new MockEvent('abuttondown'));
+  h.component.tick(1100, 100);
+  approx(h.rigObj.position.y, 0.39, 1e-5, 'disconnect clears A latch');
+});
+
+test('jump gravity is frame-rate independent across fixed and variable timesteps', () => {
+  function runJump(stepListMs) {
+    const h = createHarness({ data: { jumpSpeed: 4.5, gravity: 12 } });
+    h.win.dispatchEvent(new MockEvent('keydown', { code: 'Space' }));
+    let t = 0;
+    let maxY = 0;
+    let landedAt = null;
+    for (const dt of stepListMs) {
+      t += dt;
+      h.component.tick(t, dt);
+      if (h.rigObj.position.y > maxY) maxY = h.rigObj.position.y;
+      if (landedAt === null && h.component.isGrounded()) landedAt = t;
+    }
+    return { maxY, landedAt, finalY: h.rigObj.position.y };
+  }
+
+  // Analytical apex: v^2/(2g) = 20.25/24 = 0.84375m at t=375ms; land at t=750ms
+  const r120 = runJump(Array(96).fill(1000 / 120));
+  const r60 = runJump(Array(48).fill(1000 / 60));
+  const r20 = runJump(Array(18).fill(50));
+  const rVar = runJump([15, 35, 25, 50, 10, 40, 20, 30, 50, 50, 50, 25, 50, 50, 50, 50, 50, 50, 50, 50]);
+
+  approx(r120.maxY, 0.84375, 1e-4, '120fps apex');
+  approx(r60.maxY, 0.84375, 1e-3, '60fps apex');
+  approx(r20.maxY, 0.84, 5e-3, '20fps apex');
+  approx(rVar.maxY, 0.84375, 1e-4, 'variable dt hits exact apex at t=375ms');
+  approx(r120.landedAt, 750, 1, '120fps landing time');
+  approx(r60.landedAt, 750, 1, '60fps landing time');
+  approx(r20.landedAt, 750, 1, '20fps landing time');
+  approx(rVar.landedAt, 750, 1, 'variable dt landing time');
+  approx(rVar.finalY, 0, 1e-6, 'rests on floor after landing');
+});
+
+test('jumping works with Hub circle bounds, Greenhouse navmesh slopes, groundHeight, spawn reset, and VR headset height', () => {
+  // 1. Hub-like circle bounds + VR headset height + mid-air snap turn
+  const hub = createHarness({
+    rigPosition: [0, 0, 9.4],
+    headLocal: [0.25, 1.72, -0.15],
+    data: { speed: 4, bounds: 'circle', boundsRadius: 9.55, jumpSpeed: 4.5, gravity: 12 }
+  });
+  hub.win.dispatchEvent(new MockEvent('keydown', { code: 'KeyS' })); // push outside +Z radius
+  hub.rightEl.dispatchEvent(new MockEvent('abuttondown'));
+  hub.component.tick(100, 100);
+  const headWorld1 = hub.camera.getWorldPosition(new Vector3());
+  assert.ok(Math.hypot(headWorld1.x, headWorld1.z) <= 9.55 + 1e-4, 'circle bounds enforced mid-air');
+  approx(headWorld1.y, 0.39 + 1.72, 1e-5, 'headset height preserved during jump');
+
+  // Snap turn mid-air does not cancel jump or alter world head height
+  hub.component.snapTurnBy(30);
+  hub.component.tick(200, 100);
+  const headWorld2 = hub.camera.getWorldPosition(new Vector3());
+  approx(headWorld2.y, 0.66 + 1.72, 1e-5, 'jump continues smoothly after mid-air snap turn');
+
+  // External spawn/reset mid-jump cancels velocity and grounds cleanly
+  hub.rigObj.position.set(0, 0, 7.5);
+  hub.win.dispatchEvent(new MockEvent('keyup', { code: 'KeyS' }));
+  hub.component.tick(300, 100);
+  approx(hub.rigObj.position.y, 0, 1e-6, 'spawn/reset lands immediately');
+  assert.equal(hub.component.isGrounded(), true);
+
+  // 2. Greenhouse-like navmesh constrain(from, to): receives ground Y (not airborne Y) and lands on slopes
+  const gh = createHarness({
+    rigPosition: [8, 0.25, 4],
+    data: { speed: 2, jumpSpeed: 4.5, gravity: 12 }
+  });
+  const MAX_STEP = 0.65;
+  const slopeY = (z) => 0.25 + (4 - z) * 0.25; // rises as visitor moves -Z (forward)
+  const constrainFromYs = [];
+  gh.component.constrain = (from, to) => {
+    constrainFromYs.push(from.y);
+    if (to.x < 7 || to.x > 10) return null; // navmesh edge
+    const nextY = slopeY(to.z);
+    if (Math.abs(nextY - from.y) > MAX_STEP) return null;
+    return new Vector3(to.x, nextY, to.z);
+  };
+
+  gh.win.dispatchEvent(new MockEvent('keydown', { code: 'KeyW' })); // move toward -Z (uphill)
+  gh.win.dispatchEvent(new MockEvent('keydown', { code: 'Space' }));
+  for (let i = 1; i <= 10; i++) {
+    gh.component.tick(i * 100, 100);
+  }
+  assert.equal(gh.component.isGrounded(), true, 'landed on rising slope');
+  approx(gh.rigObj.position.y, slopeY(gh.rigObj.position.z), 1e-5, 'landed at exact uphill terrain height');
+  assert.ok(gh.rigObj.position.y > 0.55, 'climbed slope while jumping');
+  // Every constrain call received ground Y (never the ~1.1m airborne height)
+  for (const fy of constrainFromYs) {
+    assert.ok(fy <= slopeY(gh.rigObj.position.z) + 1e-4, `constrain from.y (${fy}) stayed on ground`);
+  }
+
+  // Jumping downhill falls all the way to the lower floor
+  gh.win.dispatchEvent(new MockEvent('keyup', { code: 'KeyW' }));
+  gh.win.dispatchEvent(new MockEvent('keyup', { code: 'Space' }));
+  gh.win.dispatchEvent(new MockEvent('keydown', { code: 'KeyS' })); // downhill (+Z)
+  gh.win.dispatchEvent(new MockEvent('keydown', { code: 'Space' }));
+  for (let i = 11; i <= 25; i++) {
+    gh.component.tick(i * 100, 100);
+  }
+  assert.equal(gh.component.isGrounded(), true, 'landed on lower slope');
+  approx(gh.rigObj.position.y, slopeY(gh.rigObj.position.z), 1e-5, 'landed at exact downhill terrain height');
+
+  // 3. Optional groundHeight(point) hook works with built-in bounds and jump: false disables new jumps
+  const flat = createHarness({ data: { bounds: 'circle', boundsRadius: 10, jumpSpeed: 4.5, gravity: 12 } });
+  flat.component.groundHeight = (pt) => 0.4 + pt.x * 0.1;
+  flat.win.dispatchEvent(new MockEvent('keydown', { code: 'Space' }));
+  for (let i = 1; i <= 10; i++) flat.component.tick(i * 100, 100);
+  approx(flat.rigObj.position.y, 0.4, 1e-5, 'groundHeight sets landing floor');
+
+  const prev = { ...flat.component.data };
+  flat.component.data.jump = false;
+  flat.component.update(prev);
+  flat.win.dispatchEvent(new MockEvent('keyup', { code: 'Space' }));
+  const disabledEv = new MockEvent('keydown', { code: 'Space' });
+  flat.win.dispatchEvent(disabledEv);
+  assert.equal(disabledEv.defaultPrevented, false, 'jump:false does not consume Space');
+  flat.component.tick(1100, 100);
+  approx(flat.rigObj.position.y, 0.4, 1e-5, 'jump:false blocks jumping');
+});

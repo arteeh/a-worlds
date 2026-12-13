@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A-Worlds Handoff Demo Site</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070d1a'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2338bdf8' stroke-width='2.5'/%3E%3C/svg%3E">
+  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+  <script src="../../libraries/controls/controls.js"></script>
+  <script src="../../libraries/avatar/avatar.js"></script>
+  <script src="../../libraries/menu/menu.js"></script>
+  <script src="../../libraries/portals/portals.js"></script>
+  <script src="../../libraries/handoff/handoff.js"></script>
+  <style>
+    body { margin: 0; background: #070d1a; color: #f8fafc; font-family: system-ui, sans-serif; }
+    #hud {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      z-index: 20;
+      max-width: 440px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #hud input {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: #09101f;
+      color: #f8fafc;
+      font-size: 12px;
+      box-sizing: border-box;
+    }
+    #hud .row { display: flex; gap: 6px; flex-wrap: wrap; }
+    #hud button {
+      padding: 7px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: #1e293b;
+      color: #f8fafc;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    #hud button.primary { background: #0284c7; border-color: #38bdf8; }
+    #hud pre {
+      margin: 0;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: #09101f;
+      font-size: 11px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div><strong>Handoff Demo</strong> · Origin: <code id="origin-label"></code></div>
+    <label>
+      Picker URL (user-chosen HTTPS picker, or local picker for dev):
+      <input id="picker-url" type="url" value="">
+    </label>
+    <div class="row">
+      <button id="btn-open-picker" class="primary" type="button">Open HTTPS Picker</button>
+      <button id="btn-import-file" type="button">Import Selection File</button>
+      <button id="btn-reset-guest" type="button">Reset to Guest</button>
+    </div>
+    <pre id="status-out">Ready. Click a button to launch the picker or import a selection file. Press M to open the in-scene menu.</pre>
+  </div>
+
+  <a-scene aw-menu aw-portals background="color: #091224" vr-mode-ui="enabled: true">
+    <a-entity light="type: hemisphere; color: #b7d5ff; groundColor: #1f2937; intensity: 0.9"></a-entity>
+    <a-entity light="type: directional; color: #ffe3bc; intensity: 1.4" position="2 4 -2"></a-entity>
+
+    <a-plane id="floor" class="aw-hit" rotation="-90 0 0" width="18" height="18" color="#172338"></a-plane>
+    <a-entity id="mirror" position="0 1.2 -2.2" aw-mirror="width: 1.5; height: 2.2"></a-entity>
+    <a-entity aw-spawn position="0 0 1.8"></a-entity>
+
+    <a-entity id="rig" position="0 0 1.8" aw-controls="bounds: circle; boundsRadius: 8" aw-avatar="">
+      <a-camera id="camera" position="0 1.6 0" wasd-controls="enabled: false"></a-camera>
+      <a-entity id="left" laser-controls="hand: left" raycaster="objects: .aw-hit"></a-entity>
+      <a-entity id="right" laser-controls="hand: right" raycaster="objects: .aw-hit"></a-entity>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    (function () {
+      'use strict';
+      var params = new URLSearchParams(location.search);
+      var allowLocalhost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+      var originLabel = document.getElementById('origin-label');
+      var pickerInput = document.getElementById('picker-url');
+      var statusOut = document.getElementById('status-out');
+      var scene = document.querySelector('a-scene');
+      var rig = document.getElementById('rig');
+
+      originLabel.textContent = location.origin;
+      pickerInput.value = params.get('picker') || new URL('./index.html', location.href).href;
+
+      function show(label, payload) {
+        statusOut.textContent = label + '\n' + JSON.stringify(payload, null, 2);
+      }
+
+      document.getElementById('btn-open-picker').addEventListener('click', function () {
+        statusOut.textContent = 'Waiting for user selection in picker window…';
+        window.AWorldsHandoff.openPicker(pickerInput.value, {
+          allowLocalhost: allowLocalhost,
+          scene: scene
+        }).then(function (res) {
+          show('Picker result (' + res.status + ')', res);
+        });
+      });
+
+      document.getElementById('btn-import-file').addEventListener('click', function () {
+        window.AWorldsHandoff.importSelectionFromInput({
+          allowLocalhost: allowLocalhost,
+          scene: scene
+        }).then(function (res) {
+          show('File import (' + res.status + ')', res);
+        });
+      });
+
+      document.getElementById('btn-reset-guest').addEventListener('click', function () {
+        if (window.AWorldsClient && typeof window.AWorldsClient.reset === 'function') {
+          window.AWorldsClient.reset();
+        } else {
+          rig.setAttribute('aw-avatar', 'src', '');
+          rig.setAttribute('aw-controls', 'speed', 3.2);
+          rig.setAttribute('aw-controls', 'snapAngle', 30);
+        }
+        show('Reset to guest defaults', { avatar: 'robot', speed: 3.2, snapAngle: 30 });
+      });
+    })();
+  </script>
+</body>
+</html>

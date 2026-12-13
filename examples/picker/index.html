@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A-Worlds Picker — Extension-Free Handoff</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070d1a'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2338bdf8' stroke-width='2.5'/%3E%3C/svg%3E">
+  <meta name="description" content="Optional self-hosted HTTPS picker that returns one explicitly approved avatar, comfort or destination selection to a verified origin.">
+  <meta name="referrer" content="no-referrer">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="picker-app">
+    <header>
+      <h1>A-Worlds Picker</h1>
+      <p>Self-hosted, cookie-free selection handoff. Everything stored here stays in this origin's local storage and is never sent automatically.</p>
+    </header>
+
+    <section id="recipient-banner" class="banner standalone" aria-live="polite">
+      <div id="status-badge" class="badge">Standalone mode</div>
+      <div id="recipient-origin" class="recipient-origin">No requesting site attached</div>
+      <p id="recipient-meta" class="recipient-meta"></p>
+    </section>
+
+    <p id="feedback" class="feedback" role="status" aria-live="polite"></p>
+
+    <section class="card">
+      <h2>1. Avatar (optional)</h2>
+      <p class="hint">Select one HTTPS .glb or .vrm avatar URL to share, or leave blank to keep the guest robot.</p>
+      <label>
+        Avatar to share
+        <select id="select-avatar"></select>
+      </label>
+      <details>
+        <summary>Manage local avatars on this picker</summary>
+        <div class="row" style="margin-top:10px">
+          <input id="new-avatar-name" type="text" maxlength="48" placeholder="Name (e.g. Eris v6)">
+          <input id="new-avatar-url" type="url" maxlength="2048" placeholder="https://example.com/eris.glb">
+        </div>
+        <div style="margin-top:8px">
+          <button id="btn-add-avatar" type="button">Add avatar</button>
+        </div>
+        <ul id="avatar-list" class="saved-list"></ul>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>2. Comfort settings (optional)</h2>
+      <label class="inline">
+        <input id="include-prefs" type="checkbox" checked>
+        Include movement speed and snap-turn angle
+      </label>
+      <div class="row">
+        <label>
+          Move speed: <strong id="pref-speed-value">3.2 m/s</strong>
+          <input id="pref-speed" type="range" min="1" max="5" step="0.1" value="3.2">
+        </label>
+        <label>
+          Snap turn angle
+          <select id="pref-snap">
+            <option value="15">15°</option>
+            <option value="30" selected>30°</option>
+            <option value="45">45°</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. One destination to add to saved sites (optional)</h2>
+      <p class="hint">Only adds the single chosen bookmark to the site's saved-sites menu. Never auto-places a portal or shares your full list.</p>
+      <label>
+        Destination to share
+        <select id="select-destination"></select>
+      </label>
+      <details>
+        <summary>Manage local saved destinations on this picker</summary>
+        <div class="row" style="margin-top:10px">
+          <input id="new-dest-name" type="text" maxlength="48" placeholder="Name (e.g. Greenhouse)">
+          <input id="new-dest-url" type="url" maxlength="2048" placeholder="https://greenhouse.arteeh.com/">
+        </div>
+        <div style="margin-top:8px">
+          <button id="btn-add-dest" type="button">Add destination</button>
+        </div>
+        <ul id="dest-list" class="saved-list"></ul>
+      </details>
+    </section>
+
+    <section id="handoff-actions" class="actions" hidden>
+      <button id="btn-approve" class="primary" type="button" disabled>Approve &amp; send</button>
+      <button id="btn-cancel" type="button" disabled>Cancel</button>
+    </section>
+
+    <section class="card">
+      <h2>Manual file fallback (no pop-ups required)</h2>
+      <p class="hint">Export only the currently chosen single selection to a JSON file, or import a selection file into this picker.</p>
+      <div class="actions">
+        <button id="btn-export" type="button">Export selection (.json)</button>
+        <label class="file-label">
+          Import selection (.json)
+          <input id="file-import" type="file" accept="application/json,.json">
+        </label>
+        <button id="btn-clear" class="danger" type="button">Clear picker local data</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="picker.js"></script>
+</body>
+</html>

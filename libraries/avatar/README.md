@@ -75,7 +75,7 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 | `height` | `number` | `2.2` | Mirror surface height in meters. |
 | `resolution` | `int` | `1024` | Horizontal render-target resolution (`128`–`2048`). |
 | `tint` | `color` | `#eef4fa` | Subtle reflection tint. |
-| `clipBias` | `number` | `0.003` | Oblique near-plane clip bias to avoid coplanar z-fighting. |
+| `clipBias` | `number` | `0` | Oblique near-plane clip bias to avoid coplanar z-fighting. |
 | `frame` | `boolean` | `true` | Renders an architectural frame and opaque back panel. |
 | `frameColor` | `color` | `#1f2937` | Frame and back panel color. |
 | `frameWidth` | `number` | `0.06` | Frame border thickness in meters. |

@@ -1,6 +1,6 @@
 # Libraries
 
-Independent prototypes for A-Frame 1.8.0. Load A-Frame first and include just the classic scripts a site needs. No package manager, extension or account required. The [orbital fitting room](../examples/solo/) shows how the first four work together.
+Independent prototypes for A-Frame 1.8.0. Load A-Frame first and include just the classic scripts a site needs. No package manager, extension or account required. The [orbital fitting room](../examples/solo/) shows how the first five work together.
 
 | Script | Attach to | Responsibility |
 | --- | --- | --- |
@@ -8,6 +8,7 @@ Independent prototypes for A-Frame 1.8.0. Load A-Frame first and include just th
 | [avatar/avatar.js](avatar/) | Player rig · `aw-avatar`, separate entity · `aw-mirror` | Embody a local visitor without joining a room. |
 | [menu/menu.js](menu/) | Scene · `aw-menu` | Show available features and manage this origin’s saved destinations. |
 | [portals/portals.js](portals/) | Scene · `aw-portals` | Preview a personal portal and travel deliberately. |
+| [orbit/orbit.js](orbit/) | Sky and planet entities | Procedural stars and ringed planet, no skybox download. |
 | [directory/directory.js](directory/) | Plain web page | Read optional [site manifests](../docs/manifest.md) and directories. |
 | [client/client.js](client/) | Document | Receive one approved avatar, preference set or bookmark. |
 | [handoff/handoff.js](handoff/) | Document | Optional user-initiated [picker](../examples/picker/) or JSON transfer. |
@@ -40,7 +41,7 @@ From the repository root, run `node --test libraries/*/*.test.mjs`, then use the
 
 For sites with a room server, load [presence](presence/) with the site-specific room and signaling URL. This is separate from controls and the local avatar. Choose any combination:
 
-- [Spatial voice and safety](voice/) — **People**. Listening and microphone capture start off. Hold V or the left controller X to talk after enabling the mic.
+- [Spatial voice and safety](voice/) — **People**. Hear others starts on; the microphone starts off. Choose Push-to-talk and hold V or left X to speak.
 - [Avatar sharing](sharing/) — **Avatars**. Other people see a robot unless the sender offers a model and the receiver accepts it. Only use assets you trust and may share.
 - [Shared portals](shared-portals/) — **Portals**. Choose **Anyone here** or **Friends** for the next placement only. The saved-site list never travels with the portal.
 - [Identity](identity/) — anonymous by default. Verify fingerprints, request a friendship and accept keys in the extension. Friends-only delivery requires both approvals.

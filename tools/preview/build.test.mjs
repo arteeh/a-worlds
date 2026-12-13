@@ -58,7 +58,7 @@ test('buildPreview generates standalone Hub and Greenhouse previews without pres
       assert.match(html, /id="right"[^>]*laser-controls="hand: right"[^>]*raycaster="objects: \.aw-hit"/, `${label} right hand`);
       assert.match(html, /id="joy"/, `${label} touch joystick`);
 
-      for (const lib of ['controls', 'avatar', 'menu', 'portals']) {
+      for (const lib of ['controls', 'avatar', 'menu', 'portals', 'orbit']) {
         const expectedRel = path.relative(siteDir, path.join(REPO_ROOT, 'libraries', lib, `${lib}.js`)).split(path.sep).join('/');
         assert.ok(html.includes(`<script src="${expectedRel}"></script>`), `${label} includes ${expectedRel}`);
       }

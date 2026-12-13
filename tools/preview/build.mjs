@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..');
 const DEFAULT_AFRAME = 'https://aframe.io/releases/1.8.0/aframe.min.js';
-const LIBRARIES = ['controls', 'avatar', 'menu', 'portals'];
+const LIBRARIES = ['controls', 'avatar', 'menu', 'portals', 'orbit'];
 
 function toPosix(p) {
   return p.split(path.sep).join('/');

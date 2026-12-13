@@ -144,7 +144,8 @@ function buildSite(name, src, dest, { outDir, aframeOpt, avatarDest }) {
   html = replaceOnce(html,
     /<script src="https:\/\/aframe\.io\/releases\/1\.8\.0\/aframe\.min\.js"><\/script>/,
     () => `<script src="${aframe}"></script>\n${libraryScriptTags(dest)}`, 'A-Frame');
-  html = html.replace(/^[ \t]*<script src="js\/aw\/[^"]+"><\/script>\r?\n/gm, '');
+  html = html.replace(/^[ \t]*<script src="js\/aw\/[^"]+"[^>]*><\/script>\r?\n/gm, '');
+  html = html.replace(/^[ \t]*<link rel="a-worlds"[^>]*>\r?\n/gm, '');
   if (avatarDest) {
     html = replaceOnce(html, /\baw-avatar(?=>)/, () => resolveAvatarAttr(avatarDest, dest), 'avatar');
   }

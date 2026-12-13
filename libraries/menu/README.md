@@ -4,9 +4,10 @@ Standalone in-scene 3D menu and per-origin saved-sites library for A-Frame.
 
 The built-in **Place portal** button appears only with `aw-portals` on the same scene. Without it, saved sites and custom panels still work.
 
-- Renders inside the 3D scene on canvas-textured planes (no DOM modal required in VR).
-- Supports **XR laser rays** (`.aw-hit`), **desktop pointer/touch** (self-contained canvas raycasting), **physical keyboard/paste**, and an **in-scene virtual keyboard** for adding and renaming destinations in XR.
-- Shows panels for **installed features only** (`Saved sites` plus any site or feature panels registered via `registerPanel`), with responsive viewport scaling on desktop and mobile portrait and 1:1 physical sizing in XR.
+- Renders inside the 3D scene on canvas-textured planes above scenery (`depthTest: false`, `renderOrder >= 900`), with no second DOM modal.
+- Outside immersive VR, pins 1:1 to the active camera (including pitch) on every frame with responsive portrait/landscape fitting, suspends `look-controls`, `wasd-controls`, pointer lock, and canvas click-through/scroll while open, and restores prior controls on close, removal, or XR transitions.
+- Inside immersive VR, places horizontally in comfortable world space at 1:1 physical scale for **XR laser rays** (`.aw-hit`).
+- Shows category tabs for **installed features only** (`Saved sites` plus panels registered via `registerPanel`), with `<` and `>` overflow arrows (disabled at ends) and continuous vertical scrolling via mouse wheel, touch/pointer drag, XR trigger drag, and keyboard (`ArrowUp`/`ArrowDown`/`PageUp`/`PageDown`/`Home`/`End`, `ArrowLeft`/`ArrowRight` for tabs), clipping both drawing and hit targets below the fixed header.
 - Strictly validates and persists **HTTPS** destinations per origin with graceful in-memory fallback when `localStorage` is unavailable or full.
 
 ## Dependencies and tested versions
@@ -100,8 +101,8 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 
 ### Lifecycle and visibility
 
-- `open(): boolean` — Opens the menu horizontally in front of the active camera, adds `.aw-hit` and refreshes scene raycasters, and emits `aw-menu-change` `{ open: true }`.
-- `close(): boolean` — Hides the menu and virtual keyboard, removes `.aw-hit`, refreshes raycasters, and emits `aw-menu-change` `{ open: false }`.
+- `open(): boolean` — Opens the menu (camera-pinned 1:1 outside VR with flat-screen look/pointer-lock/movement capture; horizontal world-space at 1:1 scale in VR), adds `.aw-hit` and refreshes scene raycasters, and emits `aw-menu-change` `{ open: true }`.
+- `close(): boolean` — Hides the menu and virtual keyboard, restores previously enabled flat-screen controls and `touch-action`, removes `.aw-hit`, refreshes raycasters, and emits `aw-menu-change` `{ open: false }`.
 - `toggle(): boolean` — Toggles open/closed state and returns `isOpen`.
 - `isOpen: boolean` — Current open state.
 - `storageAvailable: boolean` — Whether `localStorage` is currently writable for this origin.
@@ -118,7 +119,7 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 ### Custom site panels
 
 - `registerPanel(panelDef): boolean` — Registers or updates an author panel:
-  - `id: string` (unique, cannot overwrite `'saved-sites'` or `'comfort'`)
+  - `id: string` (unique, cannot overwrite `'saved-sites'`)
   - `title: string`
   - `order?: number`
   - `items?: PanelItem[]` or `getItems?: (menu) => PanelItem[]`

@@ -141,20 +141,31 @@ class MockElement extends MockEventTarget {
 }
 
 function createMockCanvasContext() {
-  return {
-    clearRect() {},
-    beginPath() {},
+  let pendingRect = null;
+  const ctx = {
+    drawnTexts: [],
+    clips: [],
+    clearRect() {
+      ctx.drawnTexts = [];
+      ctx.clips = [];
+    },
+    save() {},
+    restore() {},
+    beginPath() { pendingRect = null; },
+    rect(x, y, w, h) { pendingRect = { x, y, w, h }; },
+    clip() { if (pendingRect) ctx.clips.push(pendingRect); },
     moveTo() {},
     lineTo() {},
     quadraticCurveTo() {},
     closePath() {},
     fill() {},
     stroke() {},
-    fillText() {},
+    fillText(text, x, y) { ctx.drawnTexts.push({ text: String(text), x, y }); },
     measureText(str) {
       return { width: String(str).length * 9 };
     }
   };
+  return ctx;
 }
 
 class MockCanvas extends MockElement {
@@ -185,6 +196,10 @@ class MockCustomEvent {
   }
   stopPropagation() {
     this.propagationStopped = true;
+  }
+  stopImmediatePropagation() {
+    this.propagationStopped = true;
+    this.immediatePropagationStopped = true;
   }
 }
 
@@ -256,9 +271,15 @@ function createHarness(options = {}) {
   };
 
   const body = new MockElement('body');
+  let pointerLockExitCount = 0;
   const document = {
     title: options.documentTitle ?? 'Greenhouse',
     body,
+    pointerLockElement: options.pointerLockElement || null,
+    exitPointerLock() {
+      pointerLockExitCount += 1;
+      document.pointerLockElement = null;
+    },
     createElement(tag) {
       if (tag.toLowerCase() === 'canvas') return new MockCanvas();
       return new MockElement(tag);
@@ -365,6 +386,30 @@ function createHarness(options = {}) {
     scene.appendChild(rig);
   }
 
+  let cameraEl = null;
+  if (options.lookControls !== undefined || options.wasdControls !== undefined) {
+    cameraEl = new MockElement('a-camera');
+    if (options.lookControls !== undefined) {
+      const enabled = options.lookControls !== false;
+      cameraEl.setAttribute('look-controls', { enabled });
+      cameraEl.components['look-controls'] = {
+        data: { enabled },
+        mouseDown: Boolean(options.lookMouseDown),
+        touchStarted: Boolean(options.lookTouchStarted)
+      };
+    }
+    if (options.wasdControls !== undefined) {
+      const enabled = options.wasdControls !== false;
+      cameraEl.setAttribute('wasd-controls', { enabled });
+      cameraEl.components['wasd-controls'] = {
+        data: { enabled },
+        keys: options.wasdKeys ? Object.assign({}, options.wasdKeys) : {}
+      };
+    }
+    scene.appendChild(cameraEl);
+    scene.camera.el = cameraEl;
+  }
+
   // Instantiate component using A-Frame defaults merged with options.schemaData
   const data = {};
   for (const [k, spec] of Object.entries(def.schema)) {
@@ -429,6 +474,8 @@ function createHarness(options = {}) {
     disposed,
     addedGlobals,
     camState,
+    cameraEl,
+    getPointerLockExitCount: () => pointerLockExitCount,
     getRaycasterRefreshCount: () => raycasterRefreshCount,
     setStorageMode: (m) => { storageConfig = m; },
     setInVr: (v) => { inVrMode = v; },
@@ -776,23 +823,57 @@ test('scales responsively for desktop 1024x768, mobile portrait, and 1:1 in XR',
   assert.ok(mScale > 0.7 && mScale < 1.0, `Expected portrait width fit scale, got ${mScale}`);
 });
 
-test('positions menu horizontally in front of camera and tears down cleanly on remove()', () => {
+test('pins menu 1:1 to camera including pitch outside VR, places horizontally in VR, and tears down cleanly', () => {
   const h = createHarness({
     camPos: { x: 2, y: 1.7, z: -3 },
     camDir: { x: 0.7071, y: -0.5, z: 0.7071 } // pitched down, facing +X/+Z
   });
   h.comp.open();
 
-  const pos = h.comp._rootEl.getAttribute('position');
-  const rot = h.comp._rootEl.getAttribute('rotation');
-  // Horizontal distance should equal schema distance (1.5)
-  const dx = pos.x - 2;
-  const dz = pos.z - (-3);
-  assert.ok(Math.abs(Math.hypot(dx, dz) - 1.5) < 1e-4);
-  assert.ok(Math.abs(pos.y - 1.65) < 1e-4);
-  // Facing camera from (+X, +Z) means yaw = -135 deg
-  assert.ok(Math.abs(rot.y - (-135)) < 1e-2);
-  assert.equal(rot.x, 0);
+  // Flat-screen: pinned 1:1 to camera along full 3D forward vector including pitch
+  const flatPos = h.comp._rootEl.getAttribute('position');
+  const flatRot = h.comp._rootEl.getAttribute('rotation');
+  const dirLen = Math.hypot(0.7071, -0.5, 0.7071);
+  assert.ok(Math.abs(Math.hypot(flatPos.x - 2, flatPos.y - 1.7, flatPos.z - (-3)) - 1.5) < 1e-3);
+  assert.ok(flatPos.y < 1.7 - 0.5, 'menu follows downward camera pitch');
+  assert.ok(flatRot.x < -25 && flatRot.x > -32, `expected downward pitch, got ${flatRot.x}`);
+  assert.ok(Math.abs(flatRot.y - (-135)) < 0.1);
+  assert.equal(h.comp._mainMeshBundle.mesh.material.depthTest, false);
+  assert.equal(h.comp._mainMeshBundle.mesh.material.depthWrite, false);
+  assert.ok(h.comp._mainMeshBundle.mesh.renderOrder >= 900);
+  assert.equal(h.comp._mainMeshBundle.mesh.frustumCulled, false);
+  assert.equal(h.comp._backEl.getAttribute('visible'), false);
+
+  // Moving/pitching camera updates pose on every tick() outside VR
+  h.camState.pos = { x: 5, y: 2.0, z: 1 };
+  h.camState.dir = { x: 0, y: 0.7071, z: -0.7071 }; // looking up 45 deg
+  h.comp.tick();
+  const movedPos = h.comp._rootEl.getAttribute('position');
+  const movedRot = h.comp._rootEl.getAttribute('rotation');
+  assert.ok(Math.abs(movedRot.x - 45) < 0.2, `expected +45 pitch, got ${movedRot.x}`);
+  assert.ok(movedPos.y > 2.9, 'menu moved upward along camera view');
+
+  // Entering VR switches to comfortable horizontal world-space placement at 1:1 scale
+  h.camState.pos = { x: 2, y: 1.7, z: -3 };
+  h.camState.dir = { x: 0.7071, y: -0.5, z: 0.7071 };
+  h.setInVr(true);
+  h.scene.dispatchEvent(new MockCustomEvent('enter-vr'));
+  const vrPos = h.comp._rootEl.getAttribute('position');
+  const vrRot = h.comp._rootEl.getAttribute('rotation');
+  assert.ok(Math.abs(Math.hypot(vrPos.x - 2, vrPos.z - (-3)) - 1.5) < 1e-4);
+  assert.ok(Math.abs(vrPos.y - 1.65) < 1e-4);
+  assert.ok(Math.abs(vrRot.y - (-135)) < 1e-2);
+  assert.equal(vrRot.x, 0);
+  assert.equal(h.comp._rootEl.getAttribute('scale').x, 1);
+  assert.equal(h.comp._backEl.getAttribute('visible'), true);
+
+  // In VR, moving camera does NOT drag the world-space menu on tick()
+  h.camState.pos = { x: 9, y: 1.7, z: 9 };
+  h.comp.tick();
+  assert.deepEqual(plain(h.comp._rootEl.getAttribute('position')), plain(vrPos));
+
+  // Verify dirLen used for sanity
+  assert.ok(dirLen > 1);
 
   const closeEvents = [];
   h.scene.addEventListener('aw-menu-change', (e) => closeEvents.push(e.detail));
@@ -804,24 +885,95 @@ test('positions menu horizontally in front of camera and tears down cleanly on r
   assert.equal(h.scene.children.filter((c) => c.hasAttribute('data-aw-menu-root')).length, 0);
   assert.equal(h.windowTarget.listenerCount('keydown'), 0);
   assert.equal(h.windowTarget.listenerCount('paste'), 0);
+  assert.equal(h.windowTarget.listenerCount('blur'), 0);
   assert.equal(h.scene.canvas.listenerCount('pointerdown'), 0);
+  assert.equal(h.scene.canvas.listenerCount('wheel'), 0);
+  assert.equal(h.scene.canvas.listenerCount('touchmove'), 0);
   assert.equal(h.disposed.textures, 2);
   assert.equal(h.disposed.materials, 3);
   assert.equal(h.disposed.geometries, 3);
 });
 
-test('supports pagination, clipboard paste, and custom panel links', () => {
+test('suspends look/wasd/pointer-lock and blocks canvas click-through while open, restoring on close and VR transitions', () => {
+  const h = createHarness({
+    lookControls: true,
+    lookMouseDown: true,
+    lookTouchStarted: true,
+    wasdControls: true,
+    wasdKeys: { KeyW: true },
+    pointerLockElement: { tagName: 'CANVAS' }
+  });
+
+  // Open on flat-screen: suspends look-controls, wasd-controls, exits pointer lock, sets touchAction
+  h.comp.open();
+  assert.equal(h.getPointerLockExitCount(), 1);
+  assert.equal(h.document.pointerLockElement, null);
+  assert.equal(h.cameraEl.components['look-controls'].data.enabled, false);
+  assert.equal(h.cameraEl.components['look-controls'].mouseDown, false);
+  assert.equal(h.cameraEl.components['look-controls'].touchStarted, false);
+  assert.equal(h.cameraEl.components['wasd-controls'].data.enabled, false);
+  assert.deepEqual(plain(h.cameraEl.components['wasd-controls'].keys), {});
+  assert.equal(h.scene.canvas.style.touchAction, 'none');
+
+  // Canvas mouse/touch/pointer events are captured and blocked (no click-through even outside panel)
+  for (const type of ['mousedown', 'touchmove', 'click', 'pointerdown']) {
+    const evt = new MockCustomEvent(type);
+    evt.clientX = 5;
+    evt.clientY = 5;
+    h.scene.canvas.dispatchEvent(evt);
+    assert.equal(evt.propagationStopped, true, `${type} should stopPropagation`);
+    assert.equal(evt.defaultPrevented, true, `${type} should preventDefault`);
+  }
+
+  // Enter VR while open: restores flat-screen look/wasd controls & touchAction
+  h.setInVr(true);
+  h.scene.dispatchEvent(new MockCustomEvent('enter-vr'));
+  assert.equal(h.cameraEl.components['look-controls'].data.enabled, true);
+  assert.equal(h.cameraEl.components['wasd-controls'].data.enabled, true);
+  assert.equal(h.scene.canvas.style.touchAction, '');
+
+  // Exit VR while still open: re-suspends flat-screen controls
+  h.setInVr(false);
+  h.scene.dispatchEvent(new MockCustomEvent('exit-vr'));
+  assert.equal(h.cameraEl.components['look-controls'].data.enabled, false);
+  assert.equal(h.cameraEl.components['wasd-controls'].data.enabled, false);
+  assert.equal(h.scene.canvas.style.touchAction, 'none');
+
+  // Close restores previous controls
+  h.comp.close();
+  assert.equal(h.cameraEl.components['look-controls'].data.enabled, true);
+  assert.equal(h.cameraEl.components['wasd-controls'].data.enabled, true);
+  assert.equal(h.scene.canvas.style.touchAction, '');
+
+  // Initially disabled controls stay disabled after close
+  const hDisabled = createHarness({ lookControls: false, wasdControls: false });
+  hDisabled.comp.open();
+  hDisabled.comp.close();
+  assert.equal(hDisabled.cameraEl.components['look-controls'].data.enabled, false);
+  assert.equal(hDisabled.cameraEl.components['wasd-controls'].data.enabled, false);
+});
+
+test('supports scrolling long lists, clipboard paste, and custom panel links without pagination controls', () => {
   const h = createHarness();
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 1; i <= 10; i++) {
     h.comp.addSite(`https://site${i}.example.com/`, `Site ${i}`);
   }
   h.comp.open();
 
-  // Page 1 shows sites 1..4, Next moves to page 2 showing site 5
-  assert.ok(h.comp._regions.main.some((r) => r.id === 'btn-sites-next'));
-  h.xrClickRegion('main', 'btn-sites-next');
-  const site5 = h.comp.getSites()[4];
-  assert.ok(!h.comp._regions.main.some((r) => r.id === `rename-${site5.id}`));
+  // No page controls (Prev/Next) exist; scrolling reveals later sites
+  assert.equal(h.comp._regions.main.some((r) => r.id === 'btn-sites-next' || r.id === 'btn-sites-prev'), false);
+  const site10 = h.comp.getSites()[9];
+  assert.equal(h.comp._regions.main.some((r) => r.id === `place-${site10.id}`), false);
+
+  // Wheel scroll down brings site 10 into view and prevents default page scroll
+  const wheelEvt = new MockCustomEvent('wheel');
+  wheelEvt.deltaY = 900;
+  h.scene.canvas.dispatchEvent(wheelEvt);
+  assert.equal(wheelEvt.defaultPrevented, true);
+  assert.ok(h.comp._scrollY > 0);
+  assert.ok(h.comp._regions.main.some((r) => r.id === `place-${site10.id}`));
+
+  h.comp._scrollTo(0);
   h.xrClickRegion('main', 'btn-open-add');
   const pasteEvt = new MockCustomEvent('paste');
   pasteEvt.clipboardData = { getData: () => 'https://observatory.example/' };
@@ -829,19 +981,25 @@ test('supports pagination, clipboard paste, and custom panel links', () => {
   const enterEvt = new MockCustomEvent('keydown');
   enterEvt.key = 'Enter';
   h.windowTarget.dispatchEvent(enterEvt);
-  assert.equal(h.comp.getSites()[5].title, 'observatory.example');
+  assert.equal(h.comp.getSites()[10].title, 'observatory.example');
 
-  // Custom panel link Save & Place portal
+  // Custom panel: no redundant title heading, no pagination buttons, link Save & Place portal work
   const placed = [];
   h.scene.addEventListener('aw-portal-place', (e) => placed.push(plain(e.detail)));
   h.comp.registerPanel({
     id: 'featured',
     title: 'Featured',
     items: [
+      { type: 'heading', text: 'Featured' }, // redundant heading matching tab title
       { type: 'link', id: 'hub', label: 'Hub', url: 'https://arteeh.com/' }
     ]
   });
   h.comp.selectPanel('featured');
+  // Redundant heading matching tab title is only drawn once (in the tab bar, not again in body)
+  const featuredTexts = h.comp._mainCanvas._ctx.drawnTexts.filter((t) => t.text === 'Featured');
+  assert.equal(featuredTexts.length, 1, 'panel title should only appear in header tab');
+  assert.ok(featuredTexts[0].y < 88);
+
   h.xrClickRegion('main', 'custom-link-save-hub');
   assert.ok(h.comp.getSites().some((s) => s.url === 'https://arteeh.com/'));
   h.xrClickRegion('main', 'custom-link-place-hub');
@@ -874,23 +1032,161 @@ test('menu alone does not offer dead placement buttons', () => {
   assert.equal(h.comp._regions.main.some(r => r.action === 'place-portal'), false);
 });
 
-test('all installed tabs remain reachable without overlapping Close', () => {
+test('overflow tabs use < and > arrows with obvious disabled ends and keep selected tab visible', () => {
   const {comp} = createHarness();
   comp.open();
-  for (let i = 1; i < 13; i++) {
-    comp.registerPanel({id:'extra-' + i, title:'Very long feature name ' + i});
+
+  // With <= 5 tabs, no overflow arrows or More/First button appear
+  for (let i = 1; i <= 4; i++) {
+    comp.registerPanel({id: 'p-' + i, title: 'Tab ' + i});
   }
+  assert.equal(comp._regions.main.some((r) => r.id === 'btn-cycle-tabs'), false);
+  assert.equal(comp._regions.main.some((r) => r.id === 'btn-tabs-prev' || r.id === 'btn-tabs-next'), false);
+
+  // Add more panels to trigger overflow (total 13 tabs)
+  for (let i = 5; i < 13; i++) {
+    comp.registerPanel({id: 'p-' + i, title: 'Very long feature name ' + i});
+  }
+
+  // At start: < is disabled, > is enabled
+  const prevStart = comp._regions.main.find((r) => r.id === 'btn-tabs-prev');
+  const nextStart = comp._regions.main.find((r) => r.id === 'btn-tabs-next');
+  assert.ok(prevStart && prevStart.disabled === true, '< should be disabled at start');
+  assert.ok(nextStart && nextStart.disabled === false, '> should be enabled at start');
+
+  // Step through all tabs with > without overlapping Close (x=940) or > (x=882)
   const seen = new Set();
-  for (let page = 0; page < 3; page++) {
+  for (let step = 0; step < 12; step++) {
     const regions = comp._regions.main;
-    for (const r of regions.filter(r => r.id.startsWith('tab-'))) {
-      assert.ok(r.x + r.w <= 810);
+    for (const r of regions.filter((x) => x.id.startsWith('tab-'))) {
+      assert.ok(r.x >= 80 && r.x + r.w <= 874, `tab bounds ${r.x}..${r.x + r.w} should stay between < and >`);
       seen.add(r.payload);
     }
-    comp._handleRegionAction(regions.find(r => r.id === 'btn-cycle-tabs'));
+    const nextBtn = regions.find((r) => r.id === 'btn-tabs-next');
+    if (nextBtn.disabled) break;
+    comp._handleRegionAction(nextBtn);
   }
   assert.equal(seen.size, 13);
-  assert.equal(comp._activePanelId, 'saved-sites');
+
+  // At far end: > is disabled, < is enabled
+  const prevEnd = comp._regions.main.find((r) => r.id === 'btn-tabs-prev');
+  const nextEnd = comp._regions.main.find((r) => r.id === 'btn-tabs-next');
+  assert.equal(prevEnd.disabled, false);
+  assert.equal(nextEnd.disabled, true);
+
+  // Selecting an off-window tab brings it into view
+  comp.selectPanel('saved-sites');
+  assert.ok(comp._regions.main.some((r) => r.id === 'tab-saved-sites'));
+  comp.selectPanel('p-12');
+  assert.ok(comp._regions.main.some((r) => r.id === 'tab-p-12'));
+});
+
+test('scrolls custom panels via touch/pointer drag, XR trigger drag, and keyboard while clipping strictly below header', () => {
+  // Narrow portrait phone viewport with long custom panel (16 buttons)
+  const h = createHarness({ viewport: { width: 390, height: 844 } });
+  const clicked = [];
+  const items = [];
+  for (let i = 0; i < 16; i++) {
+    items.push({
+      type: 'button',
+      id: 'row-' + i,
+      label: 'Item ' + i,
+      onClick: () => clicked.push(i)
+    });
+  }
+  h.comp.registerPanel({ id: 'long', title: 'Long List', items });
+  h.comp.open();
+  h.comp.selectPanel('long');
+
+  // Canvas clip rect is strictly below header (y = 90..684)
+  assert.ok(h.comp._mainCanvas._ctx.clips.some((c) => c.y === 90 && c.y + c.h === 684));
+  // Every content hit target is clipped within [90, 684]
+  for (const r of h.comp._regions.main.filter((x) => x.id.startsWith('custom-btn-'))) {
+    assert.ok(r.y >= 90 && r.y + r.h <= 684, `content hit target ${r.id} out of bounds: ${r.y}..${r.y + r.h}`);
+  }
+
+  // Touch/pointer drag scrolls content without activating row
+  const mesh = h.comp._mainMeshBundle.mesh;
+  let currentUv = { x: 0.5, y: 0.5 }; // canvas y = 350 (inside content)
+  h.setNextRaycastHit(() => ({ object: mesh, uv: currentUv }));
+
+  const down = new MockCustomEvent('pointerdown');
+  down.button = 0; down.pointerId = 7; down.clientX = 200; down.clientY = 500;
+  h.scene.canvas.dispatchEvent(down);
+
+  currentUv = { x: 0.5, y: 0.8 }; // moved UP in canvas (y = 140, delta = +210px scroll down)
+  const move = new MockCustomEvent('pointermove');
+  move.pointerId = 7; move.clientX = 200; move.clientY = 300;
+  h.scene.canvas.dispatchEvent(move);
+  assert.equal(move.defaultPrevented, true);
+  assert.equal(move.propagationStopped, true);
+  assert.ok(h.comp._scrollY > 150, `expected drag scroll, got ${h.comp._scrollY}`);
+
+  const up = new MockCustomEvent('pointerup');
+  up.button = 0; up.pointerId = 7; up.clientX = 200; up.clientY = 300;
+  h.scene.canvas.dispatchEvent(up);
+  assert.deepEqual(clicked, [], 'dragging must not activate any row');
+
+  // After scrolling, content hit targets are still strictly clipped below header y=90
+  for (const r of h.comp._regions.main.filter((x) => x.id.startsWith('custom-btn-'))) {
+    assert.ok(r.y >= 90 && r.y + r.h <= 684, `scrolled hit target ${r.id} leaked: ${r.y}..${r.y + r.h}`);
+  }
+
+  // Tapping a visible row still activates it
+  const visibleRow = h.comp._regions.main.find((r) => r.id.startsWith('custom-btn-'));
+  h.setNextRaycastHit(null);
+  h.desktopClickRegion('main', visibleRow.id, 0);
+  assert.equal(clicked.length, 1);
+
+  // Keyboard scrolling (ArrowDown/PageDown/Home/End) and tab switching (ArrowLeft/ArrowRight)
+  const endEvt = new MockCustomEvent('keydown');
+  endEvt.key = 'End';
+  h.windowTarget.dispatchEvent(endEvt);
+  assert.equal(endEvt.defaultPrevented, true);
+  assert.equal(h.comp._scrollY, h.comp._maxScrollY);
+  assert.ok(h.comp._regions.main.some((r) => r.id === 'custom-btn-row-15'));
+
+  const homeEvt = new MockCustomEvent('keydown');
+  homeEvt.key = 'Home';
+  h.windowTarget.dispatchEvent(homeEvt);
+  assert.equal(h.comp._scrollY, 0);
+
+  const leftEvt = new MockCustomEvent('keydown');
+  leftEvt.key = 'ArrowLeft';
+  h.windowTarget.dispatchEvent(leftEvt);
+  assert.equal(h.comp._activePanelId, 'saved-sites');
+
+  const rightEvt = new MockCustomEvent('keydown');
+  rightEvt.key = 'ArrowRight';
+  h.windowTarget.dispatchEvent(rightEvt);
+  assert.equal(h.comp._activePanelId, 'long');
+
+  // XR trigger drag scrolls content and suppresses post-drag click
+  h.setInVr(true);
+  h.scene.dispatchEvent(new MockCustomEvent('enter-vr'));
+  let xrUv = { x: 0.5, y: 0.4 }; // canvas y = 420
+  h.leftLaser.components.raycaster.getIntersection = () => ({ uv: xrUv });
+  h.comp._mainEl.dispatchEvent(new MockCustomEvent('raycaster-intersected', { detail: { el: h.leftLaser } }));
+  h.leftLaser.dispatchEvent(new MockCustomEvent('triggerdown'));
+
+  xrUv = { x: 0.5, y: 0.7 }; // canvas y = 210 (dragged up 210px -> scroll down)
+  h.comp.tick();
+  assert.ok(h.comp._scrollY > 150, `expected XR drag scroll, got ${h.comp._scrollY}`);
+
+  h.leftLaser.dispatchEvent(new MockCustomEvent('triggerup'));
+  const clicksBefore = clicked.length;
+  // Subsequent cursor click right after drag release must be suppressed
+  h.comp._mainEl.dispatchEvent(new MockCustomEvent('click', { detail: { intersection: { uv: xrUv } } }));
+  assert.equal(clicked.length, clicksBefore, 'XR trigger drag must not activate row on release');
+
+  // A fresh XR tap (without drag) still activates the row
+  const visibleAfterXr = h.comp._regions.main.find((r) => r.id.startsWith('custom-btn-'));
+  const tapUv = h.regionCenterUv('main', visibleAfterXr.id);
+  xrUv = tapUv;
+  h.leftLaser.dispatchEvent(new MockCustomEvent('triggerdown'));
+  h.leftLaser.dispatchEvent(new MockCustomEvent('triggerup'));
+  h.comp._mainEl.dispatchEvent(new MockCustomEvent('click', { detail: { intersection: { uv: tapUv } } }));
+  assert.equal(clicked.length, clicksBefore + 1, 'normal XR tap should still activate row');
 });
 
 test('uses creator manifest for the current site only and preserves other URLs', async () => {

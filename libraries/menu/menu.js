@@ -20,11 +20,18 @@
   var MAIN_CANVAS_H = 700;
   var KB_CANVAS_W = 1024;
   var KB_CANVAS_H = 380;
-  var SITES_PER_PAGE = 4;
-  var PANEL_ITEMS_PER_PAGE = 6;
+  var MAX_VISIBLE_TABS = 5;
+  var CONTENT_LEFT = 16;
+  var CONTENT_TOP = 90;
+  var CONTENT_WIDTH = MAIN_CANVAS_W - 32;
+  var CONTENT_BOTTOM = MAIN_CANVAS_H - 16;
+  var CONTENT_HEIGHT = CONTENT_BOTTOM - CONTENT_TOP;
   var MAX_URL_LENGTH = 2048;
   var MAX_TITLE_LENGTH = 80;
   var POINTER_TAP_SLOP_PX = 14;
+  var XR_DRAG_SLOP_PX = 18;
+  var SCROLL_KEY_STEP = 90;
+  var SCROLL_WHEEL_LINE_PX = 32;
   var CLICK_DEDUPE_MS = 45;
   var KB_GAP_M = 0.035;
 
@@ -350,6 +357,84 @@
     };
   }
 
+  function computeCameraPinnedPose(camPos, camForward, distance, yShift, fallbackYawRad) {
+    var fx = camForward.x;
+    var fy = camForward.y;
+    var fz = camForward.z;
+    var len = Math.sqrt(fx * fx + fy * fy + fz * fz);
+    if (len < 1e-6) {
+      fx = 0;
+      fy = 0;
+      fz = -1;
+    } else {
+      fx /= len;
+      fy /= len;
+      fz /= len;
+    }
+    var dist = typeof distance === 'number' && isFinite(distance) && distance > 0.2 ? distance : 1.5;
+    var shift = typeof yShift === 'number' && isFinite(yShift) ? yShift : 0;
+    var horiz = Math.sqrt(fx * fx + fz * fz);
+    var pitchRad = Math.atan2(fy, horiz);
+    var yawRad = horiz > 1e-5
+      ? Math.atan2(-fx, -fz)
+      : (typeof fallbackYawRad === 'number' && isFinite(fallbackYawRad) ? fallbackYawRad : 0);
+    var upX = Math.sin(pitchRad) * Math.sin(yawRad);
+    var upY = Math.cos(pitchRad);
+    var upZ = Math.sin(pitchRad) * Math.cos(yawRad);
+    var rad2deg = 180 / Math.PI;
+    return {
+      position: {
+        x: camPos.x + fx * dist + upX * shift,
+        y: camPos.y + fy * dist + upY * shift,
+        z: camPos.z + fz * dist + upZ * shift
+      },
+      rotationDeg: {
+        x: pitchRad * rad2deg,
+        y: yawRad * rad2deg,
+        z: 0
+      },
+      yawRad: yawRad
+    };
+  }
+
+  function clampTabOffset(offset, totalPanels, maxVisible, activeIndex, ensureActive) {
+    var maxOffset = Math.max(0, totalPanels - maxVisible);
+    var next = typeof offset === 'number' && isFinite(offset) ? Math.floor(offset) : 0;
+    if (next < 0) next = 0;
+    if (next > maxOffset) next = maxOffset;
+    if (ensureActive && typeof activeIndex === 'number' && activeIndex >= 0 && activeIndex < totalPanels) {
+      if (activeIndex < next) {
+        next = activeIndex;
+      } else if (activeIndex >= next + maxVisible) {
+        next = activeIndex - maxVisible + 1;
+      }
+      if (next < 0) next = 0;
+      if (next > maxOffset) next = maxOffset;
+    }
+    return next;
+  }
+
+  function clipRegionToRect(region, clipRect) {
+    if (!clipRect) {
+      return region;
+    }
+    var top = Math.max(region.y, clipRect.top);
+    var bottom = Math.min(region.y + region.h, clipRect.bottom);
+    if (bottom <= top) {
+      return null;
+    }
+    return {
+      id: region.id,
+      x: region.x,
+      y: top,
+      w: region.w,
+      h: bottom - top,
+      action: region.action,
+      payload: region.payload,
+      disabled: Boolean(region.disabled)
+    };
+  }
+
   function computeResponsiveFit(opts) {
     // Keep physical 1:1 scale in immersive XR sessions.
     if (opts.inXr) {
@@ -368,7 +453,7 @@
     var visH = 2 * dist * Math.tan((fovDeg * Math.PI) / 360);
     var visW = visH * aspect;
 
-    // Portrait phones get near full width; desktop fills ~82% width / ~78% height.
+    // Portrait phones get near full width; desktop fills ~84% width / ~78% height.
     var widthFill = aspect < 0.85 ? 0.94 : 0.84;
     var heightFill = opts.keyboardActive ? 0.84 : 0.78;
     var kbHeight = opts.width * (KB_CANVAS_H / KB_CANVAS_W);
@@ -380,7 +465,7 @@
     if (!isFinite(scale) || scale <= 0) {
       scale = 1;
     }
-    scale = Math.max(0.55, Math.min(2.4, scale));
+    scale = Math.max(0.25, Math.min(2.4, scale));
 
     // When keyboard is open below the main panel, shift the assembly slightly up
     // so main + keyboard stay vertically centered in the viewport.
@@ -491,8 +576,10 @@
       this.isOpen = false;
       this._mode = 'list'; // 'list' | 'add'
       this._activePanelId = 'saved-sites';
-      this._sitesPage = 0;
-      this._panelPage = 0;
+      this._scrollY = 0;
+      this._maxScrollY = 0;
+      this._tabOffset = 0;
+      this._activeClipRect = null;
       this._confirmForgetId = null;
       this._statusMessage = '';
       this._statusTone = 'info';
@@ -504,6 +591,9 @@
       this._hoveredRegion = { main: null, keyboard: null };
       this._lastXrUv = { main: null, keyboard: null };
       this._activeRaycasters = { main: new Set(), keyboard: new Set() };
+      this._xrRayListeners = new Map();
+      this._xrDrag = null;
+      this._suppressNextXrClickUntil = 0;
       this._regions = { main: [], keyboard: [] };
       this._customPanels = [];
       this._lastActivation = { time: 0, regionId: null, source: null };
@@ -514,6 +604,11 @@
       this._hudButton = null;
       this._inXr = false;
       this._basePose = null;
+      this._lastFlatYawRad = 0;
+      this._controlsSuspended = false;
+      this._suspendedLookControls = [];
+      this._suspendedWasdControls = [];
+      this._savedTouchAction = null;
 
       // Storage (per-origin localStorage with graceful in-memory fallback)
       this._storage = createSafeStorage(global, this.data.storageKey);
@@ -527,6 +622,7 @@
       this._onKeyDown = this._onKeyDown.bind(this);
       this._onPaste = this._onPaste.bind(this);
       this._onResize = this._onResize.bind(this);
+      this._onWindowBlur = this._onWindowBlur.bind(this);
       this._onRenderStart = this._onRenderStart.bind(this);
       this._onEnterVr = this._onEnterVr.bind(this);
       this._onExitVr = this._onExitVr.bind(this);
@@ -534,10 +630,14 @@
       this._onPointerMove = this._onPointerMove.bind(this);
       this._onPointerUp = this._onPointerUp.bind(this);
       this._onPointerCancel = this._onPointerCancel.bind(this);
+      this._onWheel = this._onWheel.bind(this);
+      this._onCanvasInputBlock = this._onCanvasInputBlock.bind(this);
       this._onHudButtonClick = this._onHudButtonClick.bind(this);
       this._onMainRayEnter = this._makeRayEnterHandler('main');
       this._onMainRayLeave = this._makeRayLeaveHandler('main');
       this._onMainXrClick = this._makeXrClickHandler('main');
+      this._onMainXrMouseDown = this._onMainXrMouseDown.bind(this);
+      this._onMainXrMouseUp = this._onMainXrMouseUp.bind(this);
       this._onKbRayEnter = this._makeRayEnterHandler('keyboard');
       this._onKbRayLeave = this._makeRayLeaveHandler('keyboard');
       this._onKbXrClick = this._makeXrClickHandler('keyboard');
@@ -556,6 +656,7 @@
         global.addEventListener('keydown', this._onKeyDown);
         global.addEventListener('paste', this._onPaste);
         global.addEventListener('resize', this._onResize);
+        global.addEventListener('blur', this._onWindowBlur);
       }
 
       if (this.el.canvas) {
@@ -584,7 +685,7 @@
         this._updatePlaneDimensions();
       }
       if (this.isOpen) {
-        this._applyResponsiveFit();
+        this._syncLayoutForMode();
       }
       this._markDirty(true, true);
     },
@@ -592,6 +693,9 @@
     tick: function () {
       if (!this.isOpen) {
         return;
+      }
+      if (!this._isInXr()) {
+        this._syncFlatScreenPose();
       }
       this._pollActiveRaycaster('main', this._mainEl, MAIN_CANVAS_W, MAIN_CANVAS_H);
       if (this._isKeyboardActive()) {
@@ -608,6 +712,9 @@
     remove: function () {
       if (this.isOpen) {
         this.close();
+      } else {
+        this._restoreFlatScreenControls();
+        this._clearXrRayListeners();
       }
 
       this.el.removeEventListener('aw-menu-toggle', this._onMenuToggleEvent);
@@ -619,6 +726,7 @@
         global.removeEventListener('keydown', this._onKeyDown);
         global.removeEventListener('paste', this._onPaste);
         global.removeEventListener('resize', this._onResize);
+        global.removeEventListener('blur', this._onWindowBlur);
       }
 
       this._detachCanvasListeners();
@@ -632,19 +740,28 @@
 
     open: function () {
       if (this.isOpen) {
-        this._positionInFrontOfCamera();
+        this._syncPoseForMode();
         this._markDirty(true, true);
         return true;
       }
       this.isOpen = true;
       this._confirmForgetId = null;
+      this._pointerDown = null;
+      this._xrDrag = null;
       this._ensureValidActivePanel();
-      this._positionInFrontOfCamera();
+      this._ensureActiveTabVisible();
+      if (!this._isInXr()) {
+        this._suspendFlatScreenControls();
+      }
+      this._syncKeyboardVisibility();
+      this._positionKeyboardRelative();
+      if (this._backEl) {
+        this._backEl.setAttribute('visible', this._isInXr());
+      }
+      this._syncPoseForMode();
       if (this._rootEl) {
         this._rootEl.setAttribute('visible', true);
       }
-      this._syncKeyboardVisibility();
-      this._applyResponsiveFit();
       this._updateHitTargets();
       this._updateHudButtonState();
       this._markDirty(true, true);
@@ -664,9 +781,14 @@
       this._confirmForgetId = null;
       this._hoveredRegion.main = null;
       this._hoveredRegion.keyboard = null;
+      this._clearXrRayListeners();
       this._activeRaycasters.main.clear();
       this._activeRaycasters.keyboard.clear();
       this._pointerDown = null;
+      this._xrDrag = null;
+      this._suppressNextXrClickUntil = 0;
+
+      this._restoreFlatScreenControls();
 
       if (this._rootEl) {
         this._rootEl.setAttribute('visible', false);
@@ -708,7 +830,6 @@
       };
       this._sites.push(site);
       this._persistSites();
-      this._clampSitesPage();
       this._markDirty(true, false);
       if (this.isOpen) {
         this._renderMain();
@@ -758,7 +879,6 @@
         this._confirmForgetId = null;
       }
       this._persistSites();
-      this._clampSitesPage();
       this._markDirty(true, false);
       if (this.isOpen) {
         this._renderMain();
@@ -874,6 +994,7 @@
       this._customPanels.sort(function (a, b) {
         return a.order - b.order;
       });
+      this._ensureActiveTabVisible();
       this._markDirty(true, false);
       if (this.isOpen) {
         this._renderMain();
@@ -895,6 +1016,7 @@
       }
       this._customPanels.splice(idx, 1);
       this._ensureValidActivePanel();
+      this._ensureActiveTabVisible();
       this._markDirty(true, false);
       if (this.isOpen) {
         this._renderMain();
@@ -922,10 +1044,12 @@
         if (panels[i].id === id) {
           this._activePanelId = id;
           this._mode = 'list';
-          this._panelPage = 0;
+          this._scrollY = 0;
+          this._maxScrollY = 0;
           this._confirmForgetId = null;
+          this._ensureActiveTabVisible();
           this._syncKeyboardVisibility();
-          this._applyResponsiveFit();
+          this._syncLayoutForMode();
           this._updateHitTargets();
           this._markDirty(true, false);
           if (this.isOpen) {
@@ -939,9 +1063,10 @@
 
     refresh: function () {
       this._ensureValidActivePanel();
+      this._tabOffset = clampTabOffset(this._tabOffset, this.getPanels().length, MAX_VISIBLE_TABS, -1, false);
       this._markDirty(true, true);
       if (this.isOpen) {
-        this._applyResponsiveFit();
+        this._syncLayoutForMode();
         this._renderMain();
         if (this._isKeyboardActive()) {
           this._renderKeyboard();
@@ -986,7 +1111,8 @@
         this._mainMeshBundle = this._createPanelMesh(
           this._mainCanvas,
           this.data.width,
-          this.data.height
+          this.data.height,
+          900
         );
         this._mainEl.setObject3D('mesh', this._mainMeshBundle.mesh);
 
@@ -994,7 +1120,8 @@
         this._kbMeshBundle = this._createPanelMesh(
           this._kbCanvas,
           this.data.width,
-          kbHeight
+          kbHeight,
+          901
         );
         this._kbEl.setObject3D('mesh', this._kbMeshBundle.mesh);
 
@@ -1019,6 +1146,8 @@
 
       this._mainEl.addEventListener('raycaster-intersected', this._onMainRayEnter);
       this._mainEl.addEventListener('raycaster-intersected-cleared', this._onMainRayLeave);
+      this._mainEl.addEventListener('mousedown', this._onMainXrMouseDown);
+      this._mainEl.addEventListener('mouseup', this._onMainXrMouseUp);
       this._mainEl.addEventListener('click', this._onMainXrClick);
 
       this._kbEl.addEventListener('raycaster-intersected', this._onKbRayEnter);
@@ -1031,7 +1160,7 @@
       this.el.appendChild(this._rootEl);
     },
 
-    _createPanelMesh: function (canvas, width, height) {
+    _createPanelMesh: function (canvas, width, height, renderOrder) {
       var THREE = this._THREE;
       var texture = new THREE.CanvasTexture(canvas);
       if (THREE.SRGBColorSpace !== undefined) {
@@ -1055,7 +1184,8 @@
         side: THREE.FrontSide
       });
       var mesh = new THREE.Mesh(geometry, material);
-      mesh.renderOrder = 900;
+      mesh.renderOrder = typeof renderOrder === 'number' ? renderOrder : 900;
+      mesh.frustumCulled = false;
       return {
         texture: texture,
         geometry: geometry,
@@ -1086,6 +1216,8 @@
       if (this._mainEl) {
         this._mainEl.removeEventListener('raycaster-intersected', this._onMainRayEnter);
         this._mainEl.removeEventListener('raycaster-intersected-cleared', this._onMainRayLeave);
+        this._mainEl.removeEventListener('mousedown', this._onMainXrMouseDown);
+        this._mainEl.removeEventListener('mouseup', this._onMainXrMouseUp);
         this._mainEl.removeEventListener('click', this._onMainXrClick);
       }
       if (this._kbEl) {
@@ -1117,8 +1249,13 @@
       }
       var kbHeight = this.data.width * (KB_CANVAS_H / KB_CANVAS_W);
       var yOffset = -(this.data.height / 2 + kbHeight / 2 + KB_GAP_M);
-      this._kbEl.setAttribute('position', '0 ' + yOffset.toFixed(4) + ' 0.055');
-      this._kbEl.setAttribute('rotation', '-14 0 0');
+      if (this._isInXr()) {
+        this._kbEl.setAttribute('position', '0 ' + yOffset.toFixed(4) + ' 0.055');
+        this._kbEl.setAttribute('rotation', '-14 0 0');
+      } else {
+        this._kbEl.setAttribute('position', '0 ' + yOffset.toFixed(4) + ' 0');
+        this._kbEl.setAttribute('rotation', '0 0 0');
+      }
     },
 
     _updatePlaneDimensions: function () {
@@ -1169,13 +1306,10 @@
       return 1.333;
     },
 
-    _applyResponsiveFit: function () {
-      if (!this._rootEl || !this._basePose) {
-        return;
-      }
+    _computeCurrentFit: function () {
       var camera = this.el && this.el.camera;
       var fovDeg = camera && typeof camera.fov === 'number' ? camera.fov : 80;
-      var fit = computeResponsiveFit({
+      return computeResponsiveFit({
         inXr: this._isInXr(),
         distance: this.data.distance,
         fovDeg: fovDeg,
@@ -1184,12 +1318,126 @@
         height: this.data.height,
         keyboardActive: this._isKeyboardActive()
       });
+    },
+
+    _applyResponsiveFit: function () {
+      if (!this._rootEl) {
+        return;
+      }
+      if (!this._isInXr()) {
+        this._syncFlatScreenPose();
+        return;
+      }
+      if (!this._basePose) {
+        return;
+      }
+      var fit = this._computeCurrentFit();
       this._rootEl.setAttribute('scale', { x: fit.scale, y: fit.scale, z: fit.scale });
       this._rootEl.setAttribute('position', {
         x: this._basePose.position.x,
         y: this._basePose.position.y + fit.yShift,
         z: this._basePose.position.z
       });
+    },
+
+    _syncPoseForMode: function () {
+      if (this._isInXr()) {
+        this._positionInFrontOfCamera();
+      } else {
+        this._syncFlatScreenPose();
+      }
+    },
+
+    _syncLayoutForMode: function () {
+      if (this._isInXr()) {
+        this._applyResponsiveFit();
+      } else {
+        this._syncFlatScreenPose();
+      }
+    },
+
+    _syncFlatScreenPose: function () {
+      if (!this._rootEl) {
+        return;
+      }
+      var THREE = this._THREE;
+      var camera = this.el && this.el.camera;
+      var fit = this._computeCurrentFit();
+      var dist = typeof this.data.distance === 'number' && isFinite(this.data.distance) && this.data.distance > 0.2
+        ? this.data.distance
+        : 1.5;
+
+      var camPos = { x: 0, y: 1.6, z: 0 };
+      var camForward = { x: 0, y: 0, z: -1 };
+      var camQuat = null;
+
+      if (camera && THREE && typeof THREE.Vector3 === 'function') {
+        var posVec = new THREE.Vector3();
+        var dirVec = new THREE.Vector3();
+        if (typeof camera.updateMatrixWorld === 'function') {
+          camera.updateMatrixWorld(true);
+        }
+        if (typeof camera.getWorldPosition === 'function') {
+          camera.getWorldPosition(posVec);
+          camPos = { x: posVec.x, y: posVec.y, z: posVec.z };
+        }
+        if (typeof camera.getWorldQuaternion === 'function' && typeof THREE.Quaternion === 'function') {
+          camQuat = new THREE.Quaternion();
+          camera.getWorldQuaternion(camQuat);
+        }
+        if (typeof camera.getWorldDirection === 'function') {
+          camera.getWorldDirection(dirVec);
+          camForward = { x: dirVec.x, y: dirVec.y, z: dirVec.z };
+        }
+      }
+
+      var pos;
+      var rotDeg;
+      if (camQuat && THREE && typeof THREE.Vector3 === 'function' && typeof THREE.Euler === 'function') {
+        var fwdVec = new THREE.Vector3(0, 0, -1).applyQuaternion(camQuat);
+        var upVec = new THREE.Vector3(0, 1, 0).applyQuaternion(camQuat);
+        pos = {
+          x: camPos.x + fwdVec.x * dist + upVec.x * fit.yShift,
+          y: camPos.y + fwdVec.y * dist + upVec.y * fit.yShift,
+          z: camPos.z + fwdVec.z * dist + upVec.z * fit.yShift
+        };
+        var euler = new THREE.Euler(0, 0, 0, 'YXZ').setFromQuaternion(camQuat, 'YXZ');
+        var rad2deg = 180 / Math.PI;
+        rotDeg = {
+          x: euler.x * rad2deg,
+          y: euler.y * rad2deg,
+          z: euler.z * rad2deg
+        };
+        this._lastFlatYawRad = euler.y;
+      } else {
+        var pinned = computeCameraPinnedPose(camPos, camForward, dist, fit.yShift, this._lastFlatYawRad);
+        pos = pinned.position;
+        rotDeg = pinned.rotationDeg;
+        this._lastFlatYawRad = pinned.yawRad;
+      }
+
+      this._basePose = { position: pos, rotationDeg: rotDeg };
+      this._rootEl.setAttribute('position', pos);
+      this._rootEl.setAttribute('rotation', rotDeg);
+      this._rootEl.setAttribute('scale', { x: fit.scale, y: fit.scale, z: fit.scale });
+
+      if (this._rootEl.object3D) {
+        if (this._rootEl.object3D.position && typeof this._rootEl.object3D.position.set === 'function') {
+          this._rootEl.object3D.position.set(pos.x, pos.y, pos.z);
+        }
+        if (camQuat && this._rootEl.object3D.quaternion && typeof this._rootEl.object3D.quaternion.copy === 'function') {
+          this._rootEl.object3D.quaternion.copy(camQuat);
+        } else if (this._rootEl.object3D.rotation && typeof this._rootEl.object3D.rotation.set === 'function') {
+          var deg2rad = Math.PI / 180;
+          this._rootEl.object3D.rotation.set(rotDeg.x * deg2rad, rotDeg.y * deg2rad, rotDeg.z * deg2rad, 'YXZ');
+        }
+        if (this._rootEl.object3D.scale && typeof this._rootEl.object3D.scale.set === 'function') {
+          this._rootEl.object3D.scale.set(fit.scale, fit.scale, fit.scale);
+        }
+        if (typeof this._rootEl.object3D.updateMatrixWorld === 'function') {
+          this._rootEl.object3D.updateMatrixWorld(true);
+        }
+      }
     },
 
     _positionInFrontOfCamera: function () {
@@ -1221,7 +1469,172 @@
       this._basePose = pose;
       this._rootEl.setAttribute('position', pose.position);
       this._rootEl.setAttribute('rotation', { x: 0, y: pose.rotationYDeg, z: 0 });
+      this._rootEl.setAttribute('scale', { x: 1, y: 1, z: 1 });
+      if (this._rootEl.object3D) {
+        if (this._rootEl.object3D.position && typeof this._rootEl.object3D.position.set === 'function') {
+          this._rootEl.object3D.position.set(pose.position.x, pose.position.y, pose.position.z);
+        }
+        if (this._rootEl.object3D.rotation && typeof this._rootEl.object3D.rotation.set === 'function') {
+          this._rootEl.object3D.rotation.set(0, pose.rotationYRad, 0, 'YXZ');
+        }
+        if (this._rootEl.object3D.scale && typeof this._rootEl.object3D.scale.set === 'function') {
+          this._rootEl.object3D.scale.set(1, 1, 1);
+        }
+        if (typeof this._rootEl.object3D.updateMatrixWorld === 'function') {
+          this._rootEl.object3D.updateMatrixWorld(true);
+        }
+      }
       this._applyResponsiveFit();
+    },
+
+    // -------------------------------------------------------------------------
+    // Flat-screen look, pointer-lock & movement capture
+    // -------------------------------------------------------------------------
+
+    _collectControlEntities: function (componentName) {
+      var found = [];
+      var seen = new Set();
+      function add(el) {
+        if (!el || seen.has(el)) return;
+        var hasComp = Boolean(el.components && el.components[componentName]);
+        var hasAttr = typeof el.hasAttribute === 'function' && el.hasAttribute(componentName);
+        if (hasComp || hasAttr) {
+          seen.add(el);
+          found.push(el);
+        }
+      }
+      if (this.el && this.el.camera && this.el.camera.el) {
+        add(this.el.camera.el);
+      }
+      if (this.el && typeof this.el.querySelectorAll === 'function') {
+        var list = this.el.querySelectorAll('[' + componentName + ']');
+        for (var i = 0; i < list.length; i++) {
+          add(list[i]);
+        }
+      }
+      return found;
+    },
+
+    _isControlComponentEnabled: function (el, componentName) {
+      var comp = el && el.components && el.components[componentName];
+      if (comp && comp.data && typeof comp.data.enabled === 'boolean') {
+        return comp.data.enabled;
+      }
+      if (el && typeof el.getAttribute === 'function') {
+        var attr = el.getAttribute(componentName);
+        if (attr && typeof attr === 'object' && typeof attr.enabled === 'boolean') {
+          return attr.enabled;
+        }
+        if (typeof attr === 'string' && /enabled\s*:\s*false/i.test(attr)) {
+          return false;
+        }
+      }
+      return true;
+    },
+
+    _suspendFlatScreenControls: function () {
+      if (this._controlsSuspended) {
+        return;
+      }
+      this._controlsSuspended = true;
+      this._suspendedLookControls = [];
+      this._suspendedWasdControls = [];
+
+      var doc = global.document;
+      if (doc && doc.pointerLockElement && typeof doc.exitPointerLock === 'function') {
+        try {
+          doc.exitPointerLock();
+        } catch (err) {
+          // Ignore pointer lock exit errors in headless/sandboxed environments.
+        }
+      }
+
+      var lookEls = this._collectControlEntities('look-controls');
+      for (var i = 0; i < lookEls.length; i++) {
+        var el = lookEls[i];
+        if (!this._isControlComponentEnabled(el, 'look-controls')) {
+          continue;
+        }
+        this._suspendedLookControls.push(el);
+        var lc = el.components && el.components['look-controls'];
+        if (lc) {
+          if ('mouseDown' in lc) lc.mouseDown = false;
+          if ('touchStarted' in lc) lc.touchStarted = false;
+        }
+        if (typeof el.setAttribute === 'function') {
+          el.setAttribute('look-controls', 'enabled', false);
+        }
+        if (lc && lc.data) {
+          lc.data.enabled = false;
+        }
+      }
+
+      var wasdEls = this._collectControlEntities('wasd-controls');
+      for (var j = 0; j < wasdEls.length; j++) {
+        var wel = wasdEls[j];
+        if (!this._isControlComponentEnabled(wel, 'wasd-controls')) {
+          continue;
+        }
+        this._suspendedWasdControls.push(wel);
+        var wc = wel.components && wel.components['wasd-controls'];
+        if (wc && wc.keys && typeof wc.keys === 'object') {
+          var keyNames = Object.keys(wc.keys);
+          for (var k = 0; k < keyNames.length; k++) {
+            delete wc.keys[keyNames[k]];
+          }
+        }
+        if (typeof wel.setAttribute === 'function') {
+          wel.setAttribute('wasd-controls', 'enabled', false);
+        }
+        if (wc && wc.data) {
+          wc.data.enabled = false;
+        }
+      }
+
+      if (this._canvas && this._canvas.style) {
+        this._savedTouchAction = this._canvas.style.touchAction || '';
+        this._canvas.style.touchAction = 'none';
+      }
+    },
+
+    _restoreFlatScreenControls: function () {
+      if (!this._controlsSuspended) {
+        return;
+      }
+      this._controlsSuspended = false;
+
+      for (var i = 0; i < this._suspendedLookControls.length; i++) {
+        var el = this._suspendedLookControls[i];
+        var lc = el && el.components && el.components['look-controls'];
+        if (lc) {
+          if ('mouseDown' in lc) lc.mouseDown = false;
+          if ('touchStarted' in lc) lc.touchStarted = false;
+        }
+        if (el && typeof el.setAttribute === 'function') {
+          el.setAttribute('look-controls', 'enabled', true);
+        }
+        if (lc && lc.data) {
+          lc.data.enabled = true;
+        }
+      }
+      this._suspendedLookControls = [];
+
+      for (var j = 0; j < this._suspendedWasdControls.length; j++) {
+        var wel = this._suspendedWasdControls[j];
+        var wc = wel && wel.components && wel.components['wasd-controls'];
+        if (wel && typeof wel.setAttribute === 'function') {
+          wel.setAttribute('wasd-controls', 'enabled', true);
+        }
+        if (wc && wc.data) {
+          wc.data.enabled = true;
+        }
+      }
+      this._suspendedWasdControls = [];
+
+      if (this._canvas && this._canvas.style && this._savedTouchAction !== null) {
+        this._canvas.style.touchAction = this._savedTouchAction;
+      }
+      this._savedTouchAction = null;
     },
 
     // -------------------------------------------------------------------------
@@ -1371,24 +1784,45 @@
 
     _onResize: function () {
       if (this.isOpen) {
-        this._applyResponsiveFit();
+        this._syncLayoutForMode();
       }
+    },
+
+    _onWindowBlur: function () {
+      this._pointerDown = null;
+      this._xrDrag = null;
     },
 
     _onEnterVr: function () {
       this._inXr = true;
+      this._pointerDown = null;
+      this._xrDrag = null;
+      this._lastActivation = { time: 0, regionId: null, source: null };
+      this._restoreFlatScreenControls();
       this._resetCanvasCursor();
       this._updateHudButtonState();
       if (this.isOpen) {
-        this._applyResponsiveFit();
+        this._positionKeyboardRelative();
+        if (this._backEl) {
+          this._backEl.setAttribute('visible', true);
+        }
+        this._positionInFrontOfCamera();
       }
     },
 
     _onExitVr: function () {
       this._inXr = false;
+      this._xrDrag = null;
+      this._lastActivation = { time: 0, regionId: null, source: null };
+      this._clearXrRayListeners();
       this._updateHudButtonState();
       if (this.isOpen) {
-        this._applyResponsiveFit();
+        this._suspendFlatScreenControls();
+        this._positionKeyboardRelative();
+        if (this._backEl) {
+          this._backEl.setAttribute('visible', false);
+        }
+        this._syncFlatScreenPose();
       }
     },
 
@@ -1411,10 +1845,24 @@
       }
       this._detachCanvasListeners();
       this._canvas = canvas;
+      var passiveFalseCapture = { capture: true, passive: false };
       canvas.addEventListener('pointerdown', this._onPointerDown, true);
-      canvas.addEventListener('pointermove', this._onPointerMove);
+      canvas.addEventListener('pointermove', this._onPointerMove, true);
       canvas.addEventListener('pointerup', this._onPointerUp, true);
       canvas.addEventListener('pointercancel', this._onPointerCancel, true);
+      canvas.addEventListener('wheel', this._onWheel, passiveFalseCapture);
+      canvas.addEventListener('mousedown', this._onCanvasInputBlock, true);
+      canvas.addEventListener('mousemove', this._onCanvasInputBlock, true);
+      canvas.addEventListener('mouseup', this._onCanvasInputBlock, true);
+      canvas.addEventListener('click', this._onCanvasInputBlock, true);
+      canvas.addEventListener('touchstart', this._onCanvasInputBlock, passiveFalseCapture);
+      canvas.addEventListener('touchmove', this._onCanvasInputBlock, passiveFalseCapture);
+      canvas.addEventListener('touchend', this._onCanvasInputBlock, passiveFalseCapture);
+      canvas.addEventListener('touchcancel', this._onCanvasInputBlock, passiveFalseCapture);
+      if (this._controlsSuspended && canvas.style) {
+        this._savedTouchAction = canvas.style.touchAction || '';
+        canvas.style.touchAction = 'none';
+      }
     },
 
     _detachCanvasListeners: function () {
@@ -1422,10 +1870,23 @@
         return;
       }
       this._resetCanvasCursor();
+      if (this._savedTouchAction !== null && this._canvas.style) {
+        this._canvas.style.touchAction = this._savedTouchAction;
+        this._savedTouchAction = null;
+      }
       this._canvas.removeEventListener('pointerdown', this._onPointerDown, true);
-      this._canvas.removeEventListener('pointermove', this._onPointerMove);
+      this._canvas.removeEventListener('pointermove', this._onPointerMove, true);
       this._canvas.removeEventListener('pointerup', this._onPointerUp, true);
       this._canvas.removeEventListener('pointercancel', this._onPointerCancel, true);
+      this._canvas.removeEventListener('wheel', this._onWheel, true);
+      this._canvas.removeEventListener('mousedown', this._onCanvasInputBlock, true);
+      this._canvas.removeEventListener('mousemove', this._onCanvasInputBlock, true);
+      this._canvas.removeEventListener('mouseup', this._onCanvasInputBlock, true);
+      this._canvas.removeEventListener('click', this._onCanvasInputBlock, true);
+      this._canvas.removeEventListener('touchstart', this._onCanvasInputBlock, true);
+      this._canvas.removeEventListener('touchmove', this._onCanvasInputBlock, true);
+      this._canvas.removeEventListener('touchend', this._onCanvasInputBlock, true);
+      this._canvas.removeEventListener('touchcancel', this._onCanvasInputBlock, true);
       this._canvas = null;
     },
 
@@ -1435,11 +1896,51 @@
       }
     },
 
+    _onCanvasInputBlock: function (evt) {
+      if (!this.isOpen || this._isInXr() || !evt) {
+        return;
+      }
+      if (evt.stopImmediatePropagation) {
+        evt.stopImmediatePropagation();
+      } else if (evt.stopPropagation) {
+        evt.stopPropagation();
+      }
+      if (evt.preventDefault) {
+        evt.preventDefault();
+      }
+    },
+
+    _onWheel: function (evt) {
+      if (!this.isOpen || this._isInXr() || !evt) {
+        return;
+      }
+      if (evt.stopImmediatePropagation) {
+        evt.stopImmediatePropagation();
+      } else if (evt.stopPropagation) {
+        evt.stopPropagation();
+      }
+      if (evt.preventDefault) {
+        evt.preventDefault();
+      }
+      var delta = typeof evt.deltaY === 'number' && isFinite(evt.deltaY) ? evt.deltaY : 0;
+      if (evt.deltaMode === 1) {
+        delta *= SCROLL_WHEEL_LINE_PX;
+      } else if (evt.deltaMode === 2) {
+        delta *= CONTENT_HEIGHT;
+      }
+      if (delta !== 0) {
+        this._scrollBy(delta);
+      }
+    },
+
     _raycastDesktopPointer: function (clientX, clientY) {
       var THREE = this._THREE;
       var camera = this.el && this.el.camera;
       if (!THREE || !camera || !this._canvas || !this.isOpen) {
         return null;
+      }
+      if (this._rootEl && this._rootEl.object3D && typeof this._rootEl.object3D.updateMatrixWorld === 'function') {
+        this._rootEl.object3D.updateMatrixWorld(true);
       }
       var rect = this._canvas.getBoundingClientRect();
       if (!rect || rect.width <= 0 || rect.height <= 0) {
@@ -1477,6 +1978,12 @@
       if (!this.isOpen || this._isInXr()) {
         return;
       }
+      if (evt.stopPropagation) {
+        evt.stopPropagation();
+      }
+      if (evt.preventDefault) {
+        evt.preventDefault();
+      }
       if (typeof evt.button === 'number' && evt.button !== 0) {
         return;
       }
@@ -1485,29 +1992,72 @@
         this._pointerDown = null;
         return;
       }
+      var pt = hit.target === 'main'
+        ? uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H)
+        : uvToCanvasPoint(hit.uv, KB_CANVAS_W, KB_CANVAS_H);
       var region = this._regionAtUv(hit.target, hit.uv);
       this._pointerDown = {
         pointerId: evt.pointerId,
         clientX: evt.clientX,
         clientY: evt.clientY,
+        lastClientY: evt.clientY,
+        lastCanvasY: pt.y,
         target: hit.target,
         uv: { x: hit.uv.x, y: hit.uv.y },
-        regionId: region ? region.id : null
+        regionId: region ? region.id : null,
+        inContent: hit.target === 'main' && pt.y >= CONTENT_TOP && pt.y <= CONTENT_BOTTOM,
+        dragging: false
       };
       this._setHover(hit.target, region ? region.id : null);
-      if (evt.stopPropagation) {
-        evt.stopPropagation();
-      }
-      if (region && evt.preventDefault) {
-        evt.preventDefault();
-      }
     },
 
     _onPointerMove: function (evt) {
       if (!this.isOpen || this._isInXr()) {
         return;
       }
+      if (evt.stopPropagation) {
+        evt.stopPropagation();
+      }
+      if (evt.preventDefault) {
+        evt.preventDefault();
+      }
       var hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
+
+      if (this._pointerDown) {
+        var down = this._pointerDown;
+        if (down.pointerId === undefined || evt.pointerId === undefined || down.pointerId === evt.pointerId) {
+          var dx = evt.clientX - down.clientX;
+          var dy = evt.clientY - down.clientY;
+          if (!down.dragging && Math.sqrt(dx * dx + dy * dy) > POINTER_TAP_SLOP_PX) {
+            down.dragging = true;
+            this._setHover('main', null);
+            this._setHover('keyboard', null);
+            this._resetCanvasCursor();
+          }
+          if (down.dragging && down.inContent) {
+            var deltaCanvasY = 0;
+            if (hit && hit.target === 'main') {
+              var nextPt = uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H);
+              var uvDelta = down.lastCanvasY - nextPt.y;
+              if (Math.abs(uvDelta) > 0.01) {
+                deltaCanvasY = uvDelta;
+                down.lastCanvasY = nextPt.y;
+              }
+            }
+            if (deltaCanvasY === 0 && typeof evt.clientY === 'number' && evt.clientY !== down.lastClientY) {
+              var rect = this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
+              var scaleY = rect && rect.height > 0 ? (MAIN_CANVAS_H / (rect.height * 0.78)) : 1;
+              deltaCanvasY = (down.lastClientY - evt.clientY) * scaleY;
+            }
+            down.lastClientY = evt.clientY;
+            if (deltaCanvasY !== 0) {
+              this._scrollBy(deltaCanvasY);
+            }
+            return;
+          }
+        }
+      }
+
       if (!hit) {
         this._setHover('main', null);
         this._setHover('keyboard', null);
@@ -1524,8 +2074,17 @@
     },
 
     _onPointerUp: function (evt) {
-      if (!this.isOpen || this._isInXr() || !this._pointerDown) {
+      if (!this.isOpen || this._isInXr()) {
         this._pointerDown = null;
+        return;
+      }
+      if (evt.stopPropagation) {
+        evt.stopPropagation();
+      }
+      if (evt.preventDefault) {
+        evt.preventDefault();
+      }
+      if (!this._pointerDown) {
         return;
       }
       var down = this._pointerDown;
@@ -1535,24 +2094,134 @@
       }
       var dx = evt.clientX - down.clientX;
       var dy = evt.clientY - down.clientY;
-      if (Math.sqrt(dx * dx + dy * dy) > POINTER_TAP_SLOP_PX) {
+      if (down.dragging || Math.sqrt(dx * dx + dy * dy) > POINTER_TAP_SLOP_PX) {
         return;
       }
 
       var hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
       var target = hit ? hit.target : down.target;
       var uv = hit ? hit.uv : down.uv;
-      var activated = this._activateAtUv(target, uv, 'pointer');
-      if (activated && evt.stopPropagation) {
-        evt.stopPropagation();
-      }
-      if (activated && evt.preventDefault) {
-        evt.preventDefault();
-      }
+      this._activateAtUv(target, uv, 'pointer');
     },
 
-    _onPointerCancel: function () {
+    _onPointerCancel: function (evt) {
+      if (this.isOpen && !this._isInXr() && evt && evt.stopPropagation) {
+        evt.stopPropagation();
+      }
       this._pointerDown = null;
+    },
+
+    _attachXrRayListener: function (rcEl) {
+      if (!rcEl || typeof rcEl.addEventListener !== 'function' || this._xrRayListeners.has(rcEl)) {
+        return;
+      }
+      var self = this;
+      var onDown = function () {
+        self._startXrDrag(rcEl, null);
+      };
+      var onUp = function () {
+        self._endXrDrag(rcEl);
+      };
+      rcEl.addEventListener('triggerdown', onDown);
+      rcEl.addEventListener('triggerup', onUp);
+      this._xrRayListeners.set(rcEl, { onDown: onDown, onUp: onUp });
+    },
+
+    _detachXrRayListener: function (rcEl) {
+      var entry = this._xrRayListeners.get(rcEl);
+      if (!entry) {
+        return;
+      }
+      if (rcEl && typeof rcEl.removeEventListener === 'function') {
+        rcEl.removeEventListener('triggerdown', entry.onDown);
+        rcEl.removeEventListener('triggerup', entry.onUp);
+      }
+      this._xrRayListeners.delete(rcEl);
+    },
+
+    _clearXrRayListeners: function () {
+      this._xrRayListeners.forEach(function (entry, rcEl) {
+        if (rcEl && typeof rcEl.removeEventListener === 'function') {
+          rcEl.removeEventListener('triggerdown', entry.onDown);
+          rcEl.removeEventListener('triggerup', entry.onUp);
+        }
+      });
+      this._xrRayListeners.clear();
+    },
+
+    _getXrMainUv: function (preferredRcEl, fallbackUv) {
+      if (fallbackUv) {
+        return fallbackUv;
+      }
+      if (preferredRcEl && preferredRcEl.components && preferredRcEl.components.raycaster &&
+          typeof preferredRcEl.components.raycaster.getIntersection === 'function') {
+        var direct = preferredRcEl.components.raycaster.getIntersection(this._mainEl);
+        if (direct && direct.uv) {
+          return direct.uv;
+        }
+      }
+      var found = null;
+      var mainEl = this._mainEl;
+      this._activeRaycasters.main.forEach(function (rcEl) {
+        if (!found && rcEl && rcEl.components && rcEl.components.raycaster &&
+            typeof rcEl.components.raycaster.getIntersection === 'function') {
+          var inter = rcEl.components.raycaster.getIntersection(mainEl);
+          if (inter && inter.uv) {
+            found = inter.uv;
+          }
+        }
+      });
+      return found || this._lastXrUv.main;
+    },
+
+    _startXrDrag: function (rcEl, evtUv) {
+      if (!this.isOpen) {
+        return;
+      }
+      if (this._xrDrag && (!rcEl || this._xrDrag.rcEl === rcEl)) {
+        return;
+      }
+      this._suppressNextXrClickUntil = 0;
+      var uv = this._getXrMainUv(rcEl, evtUv);
+      if (!uv) {
+        return;
+      }
+      var pt = uvToCanvasPoint(uv, MAIN_CANVAS_W, MAIN_CANVAS_H);
+      this._xrDrag = {
+        rcEl: rcEl || null,
+        startCanvasX: pt.x,
+        startCanvasY: pt.y,
+        lastCanvasY: pt.y,
+        inContent: pt.y >= CONTENT_TOP && pt.y <= CONTENT_BOTTOM,
+        dragging: false
+      };
+    },
+
+    _endXrDrag: function (rcEl) {
+      if (!this._xrDrag) {
+        return;
+      }
+      if (rcEl && this._xrDrag.rcEl && this._xrDrag.rcEl !== rcEl) {
+        return;
+      }
+      if (this._xrDrag.dragging) {
+        this._suppressNextXrClickUntil = Date.now() + 250;
+      }
+      this._xrDrag = null;
+    },
+
+    _onMainXrMouseDown: function (evt) {
+      if (!this.isOpen) {
+        return;
+      }
+      var rcEl = evt && evt.detail && (evt.detail.cursorEl || evt.detail.el);
+      var uv = evt && evt.detail && evt.detail.intersection && evt.detail.intersection.uv;
+      this._startXrDrag(rcEl, uv);
+    },
+
+    _onMainXrMouseUp: function (evt) {
+      var rcEl = evt && evt.detail && (evt.detail.cursorEl || evt.detail.el);
+      this._endXrDrag(rcEl);
     },
 
     _makeRayEnterHandler: function (target) {
@@ -1561,6 +2230,9 @@
         var rcEl = evt && evt.detail && evt.detail.el;
         if (rcEl) {
           self._activeRaycasters[target].add(rcEl);
+          if (target === 'main') {
+            self._attachXrRayListener(rcEl);
+          }
         }
       };
     },
@@ -1571,6 +2243,12 @@
         var rcEl = evt && evt.detail && evt.detail.el;
         if (rcEl) {
           self._activeRaycasters[target].delete(rcEl);
+          if (target === 'main') {
+            self._detachXrRayListener(rcEl);
+            if (self._xrDrag && (!self._xrDrag.rcEl || self._xrDrag.rcEl === rcEl)) {
+              self._endXrDrag(rcEl);
+            }
+          }
         }
         if (self._activeRaycasters[target].size === 0) {
           self._setHover(target, null);
@@ -1582,6 +2260,14 @@
       var self = this;
       return function (evt) {
         if (!self.isOpen) {
+          return;
+        }
+        if (target === 'main' && self._suppressNextXrClickUntil > Date.now()) {
+          self._suppressNextXrClickUntil = 0;
+          return;
+        }
+        if (target === 'main' && self._xrDrag && self._xrDrag.dragging) {
+          self._xrDrag = null;
           return;
         }
         var uv = evt && evt.detail && evt.detail.intersection && evt.detail.intersection.uv;
@@ -1612,24 +2298,53 @@
         return;
       }
       var foundUv = null;
-      set.forEach(function (rcEl) {
-        if (foundUv) {
-          return;
+      var activeDragRc = target === 'main' && this._xrDrag ? this._xrDrag.rcEl : null;
+      if (activeDragRc && activeDragRc.components && activeDragRc.components.raycaster &&
+          typeof activeDragRc.components.raycaster.getIntersection === 'function') {
+        var dragInter = activeDragRc.components.raycaster.getIntersection(planeEl);
+        if (dragInter && dragInter.uv) {
+          foundUv = dragInter.uv;
         }
-        var rc = rcEl && rcEl.components && rcEl.components.raycaster;
-        if (rc && typeof rc.getIntersection === 'function') {
-          var inter = rc.getIntersection(planeEl);
-          if (inter && inter.uv) {
-            foundUv = inter.uv;
+      }
+      if (!foundUv) {
+        set.forEach(function (rcEl) {
+          if (foundUv) {
+            return;
           }
-        }
-      });
+          var rc = rcEl && rcEl.components && rcEl.components.raycaster;
+          if (rc && typeof rc.getIntersection === 'function') {
+            var inter = rc.getIntersection(planeEl);
+            if (inter && inter.uv) {
+              foundUv = inter.uv;
+            }
+          }
+        });
+      }
       if (!foundUv) {
         this._setHover(target, null);
         return;
       }
       this._lastXrUv[target] = { x: foundUv.x, y: foundUv.y };
       var pt = uvToCanvasPoint(foundUv, width, height);
+
+      if (target === 'main' && this._xrDrag) {
+        var drag = this._xrDrag;
+        var dx = pt.x - drag.startCanvasX;
+        var dy = pt.y - drag.startCanvasY;
+        if (!drag.dragging && Math.sqrt(dx * dx + dy * dy) > XR_DRAG_SLOP_PX) {
+          drag.dragging = true;
+          this._setHover('main', null);
+        }
+        if (drag.dragging && drag.inContent) {
+          var deltaY = drag.lastCanvasY - pt.y;
+          drag.lastCanvasY = pt.y;
+          if (Math.abs(deltaY) > 0.01) {
+            this._scrollBy(deltaY);
+          }
+          return;
+        }
+      }
+
       var region = hitTestRegions(this._regions[target], pt.x, pt.y);
       this._setHover(target, region ? region.id : null);
     },
@@ -1687,6 +2402,58 @@
       if (this.isOpen && key === 'Escape') {
         evt.preventDefault();
         this.close();
+        return;
+      }
+
+      if (this.isOpen) {
+        if (key === 'ArrowDown') {
+          evt.preventDefault();
+          this._scrollBy(SCROLL_KEY_STEP);
+          return;
+        }
+        if (key === 'ArrowUp') {
+          evt.preventDefault();
+          this._scrollBy(-SCROLL_KEY_STEP);
+          return;
+        }
+        if (key === 'PageDown') {
+          evt.preventDefault();
+          this._scrollBy(Math.floor(CONTENT_HEIGHT * 0.85));
+          return;
+        }
+        if (key === 'PageUp') {
+          evt.preventDefault();
+          this._scrollBy(-Math.floor(CONTENT_HEIGHT * 0.85));
+          return;
+        }
+        if (key === 'Home') {
+          evt.preventDefault();
+          this._scrollTo(0);
+          return;
+        }
+        if (key === 'End') {
+          evt.preventDefault();
+          this._scrollTo(this._maxScrollY);
+          return;
+        }
+        if (key === 'ArrowLeft' || key === 'ArrowRight') {
+          var panels = this.getPanels();
+          if (panels.length > 1) {
+            var curIdx = -1;
+            for (var pi = 0; pi < panels.length; pi++) {
+              if (panels[pi].id === this._activePanelId) {
+                curIdx = pi;
+                break;
+              }
+            }
+            var step = key === 'ArrowRight' ? 1 : -1;
+            var nextIdx = Math.max(0, Math.min(panels.length - 1, curIdx + step));
+            if (nextIdx !== curIdx && nextIdx >= 0) {
+              evt.preventDefault();
+              this.selectPanel(panels[nextIdx].id);
+            }
+          }
+        }
       }
     },
 
@@ -1762,6 +2529,14 @@
         this.selectPanel(payload);
         return;
       }
+      if (action === 'tabs-prev') {
+        this._shiftTabs(-1);
+        return;
+      }
+      if (action === 'tabs-next') {
+        this._shiftTabs(1);
+        return;
+      }
       if (action === 'save-current') {
         this._confirmForgetId = null;
         this.addCurrentPage();
@@ -1770,12 +2545,14 @@
       if (action === 'open-add') {
         this._confirmForgetId = null;
         this._mode = 'add';
+        this._scrollY = 0;
+        this._maxScrollY = 0;
         this._formUrl = '';
         this._formError = '';
         this._focusedField = 'url';
         this._keyboardVisible = true;
         this._syncKeyboardVisibility();
-        this._applyResponsiveFit();
+        this._syncLayoutForMode();
         this._updateHitTargets();
         this._markDirty(true, true);
         this._renderMain();
@@ -1803,21 +2580,7 @@
         }
         return;
       }
-      if (action === 'sites-prev') {
-        this._sitesPage = Math.max(0, this._sitesPage - 1);
-        this._confirmForgetId = null;
-        this._markDirty(true, false);
-        this._renderMain();
-        return;
-      }
-      if (action === 'sites-next') {
-        var maxPage = Math.max(0, Math.ceil(this._sites.length / SITES_PER_PAGE) - 1);
-        this._sitesPage = Math.min(maxPage, this._sitesPage + 1);
-        this._confirmForgetId = null;
-        this._markDirty(true, false);
-        this._renderMain();
-        return;
-      }
+
       if (action === 'focus-field') {
         this._focusedField = payload;
         this._markDirty(true, false);
@@ -1871,18 +2634,7 @@
         this._submitForm();
         return;
       }
-      if (action === 'panel-prev') {
-        this._panelPage = Math.max(0, this._panelPage - 1);
-        this._markDirty(true, false);
-        this._renderMain();
-        return;
-      }
-      if (action === 'panel-next') {
-        this._panelPage += 1;
-        this._markDirty(true, false);
-        this._renderMain();
-        return;
-      }
+
       if (action === 'custom-button') {
         if (payload && typeof payload.onClick === 'function') {
           payload.onClick(this);
@@ -1985,7 +2737,6 @@
         var added = this.addSite(check.url, check.defaultTitle);
         if (added) {
           this._setStatus('Saved ' + added.title, 'success');
-          this._sitesPage = Math.max(0, Math.ceil(this._sites.length / SITES_PER_PAGE) - 1);
         }
         this._cancelForm();
         return;
@@ -2047,10 +2798,66 @@
       this.storageAvailable = this._storage.isAvailable();
     },
 
-    _clampSitesPage: function () {
-      var maxPage = Math.max(0, Math.ceil(this._sites.length / SITES_PER_PAGE) - 1);
-      if (this._sitesPage > maxPage) {
-        this._sitesPage = maxPage;
+    _ensureActiveTabVisible: function () {
+      var panels = this.getPanels();
+      var activeIdx = -1;
+      for (var i = 0; i < panels.length; i++) {
+        if (panels[i].id === this._activePanelId) {
+          activeIdx = i;
+          break;
+        }
+      }
+      this._tabOffset = clampTabOffset(this._tabOffset, panels.length, MAX_VISIBLE_TABS, activeIdx, true);
+    },
+
+    _shiftTabs: function (delta) {
+      var panels = this.getPanels();
+      var next = clampTabOffset(this._tabOffset + delta, panels.length, MAX_VISIBLE_TABS, -1, false);
+      if (next === this._tabOffset) {
+        return;
+      }
+      this._tabOffset = next;
+      this._markDirty(true, false);
+      if (this.isOpen) {
+        this._renderMain();
+      }
+    },
+
+    _scrollBy: function (deltaPx) {
+      if (typeof deltaPx !== 'number' || !isFinite(deltaPx) || deltaPx === 0) {
+        return;
+      }
+      this._scrollTo(this._scrollY + deltaPx);
+    },
+
+    _scrollTo: function (nextY) {
+      var clamped = Math.max(0, Math.min(this._maxScrollY, nextY));
+      if (Math.abs(clamped - this._scrollY) < 0.01) {
+        return;
+      }
+      this._scrollY = clamped;
+      this._markDirty(true, false);
+      if (this.isOpen) {
+        this._renderMain();
+      }
+    },
+
+    _beginContentClip: function (ctx) {
+      this._activeClipRect = { top: CONTENT_TOP, bottom: CONTENT_BOTTOM };
+      if (typeof ctx.save === 'function') {
+        ctx.save();
+      }
+      if (typeof ctx.beginPath === 'function' && typeof ctx.rect === 'function' && typeof ctx.clip === 'function') {
+        ctx.beginPath();
+        ctx.rect(CONTENT_LEFT, CONTENT_TOP, CONTENT_WIDTH, CONTENT_HEIGHT);
+        ctx.clip();
+      }
+    },
+
+    _endContentClip: function (ctx) {
+      this._activeClipRect = null;
+      if (typeof ctx.restore === 'function') {
+        ctx.restore();
       }
     },
 
@@ -2087,7 +2894,12 @@
     // -------------------------------------------------------------------------
 
     _addRegion: function (target, region) {
-      this._regions[target].push(region);
+      var clipped = target === 'main' && this._activeClipRect
+        ? clipRegionToRect(region, this._activeClipRect)
+        : region;
+      if (clipped) {
+        this._regions[target].push(clipped);
+      }
     },
 
     _drawButton: function (ctx, target, opts) {
@@ -2113,8 +2925,9 @@
       }
 
       if (opts.disabled) {
-        fill = 'rgba(30, 41, 59, 0.45)';
-        textColor = COLORS.dim;
+        fill = 'rgba(15, 23, 42, 0.42)';
+        textColor = 'rgba(100, 116, 139, 0.45)';
+        stroke = 'rgba(148, 163, 184, 0.12)';
       }
 
       fillRoundRect(
@@ -2188,31 +3001,55 @@
 
     _renderHeader: function (ctx) {
       var panels = this.getPanels();
-      // Keep every installed feature reachable, even when sites add their own.
-      var perPage = 5;
-      var paged = panels.length > perPage;
-      var active = panels.findIndex(panel => panel.id === this._activePanelId);
-      var start = Math.floor(Math.max(0, active) / perPage) * perPage;
-      var end = Math.min(start + perPage, panels.length);
-      var tabX = panels.length <= 4 ? 198 : 26;
-      if (panels.length <= 4) {
-        fillRoundRect(ctx, 26, 20, 156, 48, 12, COLORS.accentSoft, 'rgba(56, 189, 248, 0.35)', 1.5);
-        ctx.fillStyle = '#7dd3fc';
-        ctx.font = '700 20px ' + FONT_SANS;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('A-WORLDS', 26 + 78, 45);
-      }
-      var available = (paged ? 810 : 924) - tabX;
-      var tabW = Math.min(196, Math.floor((available + 10) / (end - start)) - 10);
-      if (paged) {
+      var overflow = panels.length > MAX_VISIBLE_TABS;
+      var maxOffset = Math.max(0, panels.length - MAX_VISIBLE_TABS);
+      this._tabOffset = clampTabOffset(this._tabOffset, panels.length, MAX_VISIBLE_TABS, -1, false);
+
+      var start = overflow ? this._tabOffset : 0;
+      var visibleCount = overflow ? MAX_VISIBLE_TABS : panels.length;
+      var end = Math.min(start + visibleCount, panels.length);
+
+      var tabX = overflow ? 80 : 26;
+      var tabGap = overflow ? 8 : 10;
+      var stripRight = overflow ? 874 : 928;
+      var available = stripRight - tabX;
+      var tabW = Math.min(200, Math.floor((available + tabGap) / Math.max(1, end - start)) - tabGap);
+
+      if (overflow) {
+        var atStart = this._tabOffset <= 0;
+        var atEnd = this._tabOffset >= maxOffset;
         this._drawButton(ctx, 'main', {
-          id: 'btn-cycle-tabs', x: 820, y: 20, w: 104, h: 48, radius: 12,
-          label: end === panels.length ? 'First' : 'More',
-          fontSize: 21, variant: 'ghost', action: 'select-panel',
-          payload: panels[end % panels.length].id
+          id: 'btn-tabs-prev',
+          x: 26,
+          y: 20,
+          w: 46,
+          h: 48,
+          radius: 12,
+          label: '<',
+          fontSize: 24,
+          fontWeight: '700',
+          variant: 'ghost',
+          stroke: atStart ? null : 'rgba(148, 163, 184, 0.45)',
+          disabled: atStart,
+          action: 'tabs-prev'
+        });
+        this._drawButton(ctx, 'main', {
+          id: 'btn-tabs-next',
+          x: 882,
+          y: 20,
+          w: 46,
+          h: 48,
+          radius: 12,
+          label: '>',
+          fontSize: 24,
+          fontWeight: '700',
+          variant: 'ghost',
+          stroke: atEnd ? null : 'rgba(148, 163, 184, 0.45)',
+          disabled: atEnd,
+          action: 'tabs-next'
         });
       }
+
       for (var i = start; i < end; i++) {
         var panel = panels[i];
         var isActive = panel.id === this._activePanelId;
@@ -2224,12 +3061,12 @@
           h: 48,
           radius: 12,
           label: panel.title,
-          fontSize: 21,
+          fontSize: overflow ? 20 : 21,
           variant: isActive ? 'active' : 'ghost',
           action: 'select-panel',
           payload: panel.id
         });
-        tabX += tabW + 10;
+        tabX += tabW + tabGap;
       }
 
       this._drawButton(ctx, 'main', {
@@ -2247,127 +3084,96 @@
     },
 
     _renderSavedSitesList: function (ctx) {
-      this._drawButton(ctx, 'main', {
-        id: 'btn-save-current',
-        x: 28,
-        y: 106,
-        w: 248,
-        h: 52,
-        label: '+ Save this site',
-        fontSize: 21,
-        variant: 'primary',
-        action: 'save-current'
-      });
-
-      this._drawButton(ctx, 'main', {
-        id: 'btn-open-add',
-        x: 290,
-        y: 106,
-        w: 186,
-        h: 52,
-        label: '+ Add URL',
-        fontSize: 21,
-        variant: 'secondary',
-        action: 'open-add'
-      });
-
-      var totalPages = Math.max(1, Math.ceil(this._sites.length / SITES_PER_PAGE));
-      this._clampSitesPage();
-
-      ctx.fillStyle = COLORS.muted;
-      ctx.font = '500 19px ' + FONT_SANS;
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      var countLabel = this._sites.length + (this._sites.length === 1 ? ' site' : ' sites');
-      ctx.fillText(countLabel, totalPages > 1 ? 746 : 994, 132);
-
-      if (totalPages > 1) {
-        this._drawButton(ctx, 'main', {
-          id: 'btn-sites-prev',
-          x: 764,
-          y: 108,
-          w: 78,
-          h: 48,
-          label: 'Prev',
-          fontSize: 19,
-          variant: 'ghost',
-          disabled: this._sitesPage <= 0,
-          action: 'sites-prev'
-        });
-
-        ctx.fillStyle = COLORS.text;
-        ctx.font = '600 19px ' + FONT_SANS;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText((this._sitesPage + 1) + ' / ' + totalPages, 880, 132);
-
-        this._drawButton(ctx, 'main', {
-          id: 'btn-sites-next',
-          x: 916,
-          y: 108,
-          w: 78,
-          h: 48,
-          label: 'Next',
-          fontSize: 19,
-          variant: 'ghost',
-          disabled: this._sitesPage >= totalPages - 1,
-          action: 'sites-next'
-        });
-      }
-
-      var bannerText = this._statusMessage;
+      var topPad = 14;
+      var actionH = 52;
+      var bannerText = (this._statusTone === 'error' || this._statusTone === 'warn') ? this._statusMessage : '';
       var bannerTone = this._statusTone;
       if (!bannerText && !this.storageAvailable) {
-        bannerText = 'Browser storage unavailable - sites are kept for this session only.';
+        bannerText = 'Session only - storage unavailable.';
         bannerTone = 'warn';
       }
 
-      var listStartY = 176;
+      var listOffset = topPad + actionH + 16;
       if (bannerText) {
-        var bFill = COLORS.accentSoft;
-        var bColor = '#bae6fd';
-        if (bannerTone === 'error') {
-          bFill = COLORS.dangerSoft;
-          bColor = COLORS.dangerText;
-        } else if (bannerTone === 'success') {
-          bFill = COLORS.successSoft;
-          bColor = COLORS.successText;
-        } else if (bannerTone === 'warn') {
-          bFill = COLORS.warnSoft;
-          bColor = COLORS.warnText;
+        listOffset += 46;
+      }
+
+      var cardH = 104;
+      var cardGap = 12;
+      var bottomPad = 16;
+      var totalContentH = this._sites.length === 0
+        ? (listOffset + 140)
+        : (listOffset + this._sites.length * cardH + Math.max(0, this._sites.length - 1) * cardGap + bottomPad);
+
+      this._maxScrollY = Math.max(0, totalContentH - CONTENT_HEIGHT);
+      if (this._scrollY > this._maxScrollY) {
+        this._scrollY = this._maxScrollY;
+      }
+      if (this._scrollY < 0) {
+        this._scrollY = 0;
+      }
+
+      this._beginContentClip(ctx);
+
+      var actionY = CONTENT_TOP + topPad - this._scrollY;
+      if (actionY + actionH > CONTENT_TOP && actionY < CONTENT_BOTTOM) {
+        this._drawButton(ctx, 'main', {
+          id: 'btn-save-current',
+          x: 28,
+          y: actionY,
+          w: 248,
+          h: actionH,
+          label: '+ Save this site',
+          fontSize: 21,
+          variant: 'primary',
+          action: 'save-current'
+        });
+
+        this._drawButton(ctx, 'main', {
+          id: 'btn-open-add',
+          x: 290,
+          y: actionY,
+          w: 186,
+          h: actionH,
+          label: '+ Add URL',
+          fontSize: 21,
+          variant: 'secondary',
+          action: 'open-add'
+        });
+      }
+
+      if (bannerText) {
+        var bannerY = CONTENT_TOP + topPad + actionH + 12 - this._scrollY;
+        if (bannerY + 38 > CONTENT_TOP && bannerY < CONTENT_BOTTOM) {
+          var bFill = bannerTone === 'error' ? COLORS.dangerSoft : COLORS.warnSoft;
+          var bColor = bannerTone === 'error' ? COLORS.dangerText : COLORS.warnText;
+          fillRoundRect(ctx, 28, bannerY, 968, 38, 10, bFill);
+          ctx.fillStyle = bColor;
+          ctx.font = '500 19px ' + FONT_SANS;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, bannerText, 936), 44, bannerY + 19);
         }
-        fillRoundRect(ctx, 28, 170, 968, 38, 10, bFill);
-        ctx.fillStyle = bColor;
-        ctx.font = '500 19px ' + FONT_SANS;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, bannerText, 936), 44, 189);
-        listStartY = 220;
       }
 
       if (this._sites.length === 0) {
-        fillRoundRect(ctx, 28, listStartY + 12, 968, 224, 18, COLORS.card, COLORS.cardBorder, 1.5);
-        ctx.fillStyle = COLORS.text;
-        ctx.font = '600 26px ' + FONT_SANS;
+        var emptyY = CONTENT_TOP + listOffset - this._scrollY;
+        fillRoundRect(ctx, 28, emptyY, 968, 124, 16, COLORS.card, COLORS.cardBorder, 1.5);
+        ctx.fillStyle = COLORS.muted;
+        ctx.font = '600 24px ' + FONT_SANS;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('No saved sites yet', MAIN_CANVAS_W / 2, listStartY + 96);
-
-        ctx.fillStyle = COLORS.muted;
-        ctx.font = '400 21px ' + FONT_SANS;
-        ctx.fillText('Save this site or add an https:// URL.', MAIN_CANVAS_W / 2, listStartY + 142);
+        ctx.fillText('No saved sites', MAIN_CANVAS_W / 2, emptyY + 62);
+        this._endContentClip(ctx);
         return;
       }
 
-      var startIdx = this._sitesPage * SITES_PER_PAGE;
-      var endIdx = Math.min(this._sites.length, startIdx + SITES_PER_PAGE);
-      var cardH = 104;
-      var cardGap = 12;
-
-      for (var i = startIdx; i < endIdx; i++) {
+      for (var i = 0; i < this._sites.length; i++) {
         var site = this._sites[i];
-        var row = i - startIdx;
-        var y = listStartY + row * (cardH + cardGap);
+        var y = CONTENT_TOP + listOffset + i * (cardH + cardGap) - this._scrollY;
+        if (y + cardH <= CONTENT_TOP || y >= CONTENT_BOTTOM) {
+          continue;
+        }
 
         fillRoundRect(ctx, 28, y, 968, cardH, 16, COLORS.card, COLORS.cardBorder, 1.5);
 
@@ -2409,10 +3215,14 @@
           payload: site.id
         });
       }
+
+      this._endContentClip(ctx);
     },
 
     _renderSiteForm: function (ctx) {
-
+      this._maxScrollY = 0;
+      this._scrollY = 0;
+      this._beginContentClip(ctx);
 
       ctx.fillStyle = COLORS.text;
       ctx.font = '700 28px ' + FONT_SANS;
@@ -2484,11 +3294,7 @@
         action: 'toggle-keyboard'
       });
 
-      ctx.fillStyle = COLORS.muted;
-      ctx.font = '400 19px ' + FONT_SANS;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('Use your physical keyboard, paste a URL, or tap the virtual keyboard below.', 28, nextY + 90);
+      this._endContentClip(ctx);
     },
 
     _renderInputBox: function (ctx, opts) {
@@ -2547,74 +3353,74 @@
         }
       }
       if (!panel) {
+        this._maxScrollY = 0;
+        this._scrollY = 0;
         return;
       }
 
-      var items = panel.getItems ? panel.getItems(this) : panel.items;
-      if (!Array.isArray(items)) {
-        items = [];
+      var rawItems = panel.getItems ? panel.getItems(this) : panel.items;
+      if (!Array.isArray(rawItems)) {
+        rawItems = [];
       }
 
-      ctx.fillStyle = COLORS.text;
-      ctx.font = '700 27px ' + FONT_SANS;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(truncateText(ctx, panel.title, 700), 28, 126);
-
-      var totalPages = Math.max(1, Math.ceil(items.length / PANEL_ITEMS_PER_PAGE));
-      if (this._panelPage >= totalPages) {
-        this._panelPage = totalPages - 1;
-      }
-
-      if (totalPages > 1) {
-        this._drawButton(ctx, 'main', {
-          id: 'btn-panel-prev',
-          x: 764,
-          y: 104,
-          w: 78,
-          h: 46,
-          label: 'Prev',
-          fontSize: 19,
-          variant: 'ghost',
-          disabled: this._panelPage <= 0,
-          action: 'panel-prev'
-        });
-        ctx.fillStyle = COLORS.text;
-        ctx.font = '600 19px ' + FONT_SANS;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText((this._panelPage + 1) + ' / ' + totalPages, 880, 127);
-        this._drawButton(ctx, 'main', {
-          id: 'btn-panel-next',
-          x: 916,
-          y: 104,
-          w: 78,
-          h: 46,
-          label: 'Next',
-          fontSize: 19,
-          variant: 'ghost',
-          disabled: this._panelPage >= totalPages - 1,
-          action: 'panel-next'
-        });
-      }
-
-      var start = this._panelPage * PANEL_ITEMS_PER_PAGE;
-      var end = Math.min(items.length, start + PANEL_ITEMS_PER_PAGE);
-      var y = 170;
-      var rowH = 74;
-      var gap = 12;
-
-      for (var j = start; j < end; j++) {
-        var item = items[j];
-        if (!item || typeof item !== 'object') {
+      var titleLower = String(panel.title || '').trim().toLowerCase();
+      var rows = [];
+      var cursorY = 14;
+      for (var idx = 0; idx < rawItems.length; idx++) {
+        var raw = rawItems[idx];
+        if (!raw || typeof raw !== 'object') {
           continue;
         }
-        var rowY = y + (j - start) * (rowH + gap);
-        var type = item.type || 'text';
+        var itemType = raw.type || 'text';
+        // Skip a redundant leading heading that repeats the active tab title.
+        if (rows.length === 0 && itemType === 'heading') {
+          var headingText = String(raw.text || raw.label || '').trim().toLowerCase();
+          if (headingText && headingText === titleLower) {
+            continue;
+          }
+        }
+        var rowH = 68;
+        var gap = 10;
+        if (itemType === 'heading') {
+          rowH = 42;
+          gap = 8;
+        } else if (itemType === 'text') {
+          rowH = 62;
+        } else if (itemType === 'button') {
+          rowH = 62;
+        } else if (itemType === 'link') {
+          rowH = 74;
+        }
+        rows.push({ index: idx, item: raw, type: itemType, offsetY: cursorY, h: rowH });
+        cursorY += rowH + gap;
+      }
+
+      var totalContentH = rows.length > 0 ? (cursorY - 10 + 16) : 0;
+      this._maxScrollY = Math.max(0, totalContentH - CONTENT_HEIGHT);
+      if (this._scrollY > this._maxScrollY) {
+        this._scrollY = this._maxScrollY;
+      }
+      if (this._scrollY < 0) {
+        this._scrollY = 0;
+      }
+
+      this._beginContentClip(ctx);
+
+      for (var r = 0; r < rows.length; r++) {
+        var entry = rows[r];
+        var item = entry.item;
+        var j = entry.index;
+        var type = entry.type;
+        var rowH = entry.h;
+        var rowY = CONTENT_TOP + entry.offsetY - this._scrollY;
+
+        if (rowY + rowH <= CONTENT_TOP || rowY >= CONTENT_BOTTOM) {
+          continue;
+        }
 
         if (type === 'heading') {
           ctx.fillStyle = '#7dd3fc';
-          ctx.font = '700 24px ' + FONT_SANS;
+          ctx.font = '700 22px ' + FONT_SANS;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
           ctx.fillText(truncateText(ctx, item.text || item.label || '', 960), 28, rowY + rowH / 2);
@@ -2629,7 +3435,7 @@
           this._drawButton(ctx, 'main', {
             id: 'custom-btn-' + (item.id || j),
             x: 28,
-            y: rowY + 8,
+            y: rowY + 2,
             w: 968,
             h: 58,
             label: item.label || 'Action',
@@ -2650,7 +3456,7 @@
           this._drawButton(ctx, 'main', {
             id: 'custom-toggle-' + (item.id || j),
             x: 840,
-            y: rowY + 12,
+            y: rowY + 9,
             w: 136,
             h: 50,
             label: item.value ? 'On' : 'Off',
@@ -2698,6 +3504,8 @@
           });
         }
       }
+
+      this._endContentClip(ctx);
     },
 
     // -------------------------------------------------------------------------

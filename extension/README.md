@@ -77,3 +77,12 @@ All messages use `window.postMessage(payload, window.location.origin)` on the **
 for f in extension/*.js extension/lib/*.js; do node --check "$f"; done
 node --test extension/extension.test.mjs
 ```
+
+## Two-site check
+
+1. Load the unpacked extension in a clean Chrome profile. Open Hub and Greenhouse and verify guest robots and unchanged controls.
+2. In Hub's toolbar popup add a trusted, CORS-accessible public humanoid GLB or VRM. Allow avatar and comfort and set snap turn to 45°. Reload. Under **M → Personal**, check the format. Greenhouse should still use the guest robot.
+3. Save Hub in the extension. Approve Greenhouse separately, including **Send site**. In the popup send Hub only. Verify **M → Saved sites** lists Hub and that no portal appears until you place it.
+4. Toggle **Guest** and verify both sites revert. Turn it off, revoke Greenhouse only and reload Hub. Hub should retain the selected model. Site-local bookmarks remain after revocation.
+
+Bedrock Chromium passed this flow using unrelated HTTPS test origins and Eris v6. The test fixture pre-granted Chrome host access only for those two test origins; the actual extension has no required host access. The native optional-permission dialog and physical headset still need device checks. Restrict permission to sites you trust: every page on an approved origin can request the granted data.

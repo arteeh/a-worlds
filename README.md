@@ -10,7 +10,7 @@ A-Worlds is a project to make that experience possible with [A-Frame](https://af
 
 [Visit Hub](https://arteeh.com/) · [Visit Greenhouse](https://greenhouse.arteeh.com/) · [Build a first site](docs/guides/getting-started.md) · [Roadmap](#roadmap)
 
-> **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. The Phase 1 libraries are prototypes, not a released SDK. The personal client and shared portals are still planned.
+> **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. These libraries are prototypes, not a stable SDK. Personal portals and the optional personal client are available; shared portals are still in development.
 
 ## Try it in VR
 
@@ -19,6 +19,12 @@ Our primary target is **Chrome on Windows with SteamVR as the active OpenXR runt
 If entering VR hangs or shows a black screen, try disabling **WebXR Layers** in Chrome and relaunching. See the [tested setup and workaround](docs/browsers.md#steamvr-and-chrome) before changing any flags.
 
 Meta Quest Browser is a candidate for a second target, subject to testing and an extension distribution path. Sites should still work for guests without the extension.
+
+## Bring your settings
+
+- **With Chrome:** [install the unpacked extension](extension/), choose a public avatar URL and approve each site separately. Use the toolbar to adjust comfort or send one bookmark. The site does not get the rest of the list.
+- **Without an extension:** open **M** or **left Y → Personal** on Hub or Greenhouse. Choose the [picker](https://arteeh.com/picker/) or import its selection file. Verify the receiving origin before approving. [Host your own picker](examples/picker/) if you prefer.
+- **Just visiting?** Neither is required. Only use avatars you trust. Your selected model is local; other visitors still see a robot.
 
 ## What should belong to whom?
 
@@ -47,7 +53,7 @@ This is how we'd like to travel back from Greenhouse: bring your own doorway rat
 | [libraries/](libraries/) | One folder per library. Start with [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
 | [examples/solo/](examples/solo/) · [tools/preview/](tools/preview/) | Try the mirror or run the two example sites locally without joining a room. See the [test plan](docs/phase-1.md). |
 | [examples/directory/](examples/directory/) · [live reader](https://arteeh.com/directory/) | Browse sites from one or more independent lists. [Publish a manifest](docs/manifest.md). |
-| [extension/](extension/) | The original scene injection experiment. The future personal client will be optional. |
+| [extension/](extension/) | Optional Chrome client for a wardrobe, movement settings and individual bookmark handoffs. |
 | [docs/](docs/) | [Guides](docs/guides/), [browser research](docs/browsers.md) and device test plans. |
 | [hub](https://github.com/arteeh/hub) · [greenhouse](https://github.com/arteeh/greenhouse) | Independent example sites, linked here as Git submodules. |
 

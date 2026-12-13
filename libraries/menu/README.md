@@ -110,11 +110,10 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 ### Saved sites
 
 - `addSite(url, title?): Site | null` — Validates strict `https://` URL (rejects `http:`, `javascript:`, `data:`, embedded credentials), deduplicates by canonical URL without overwriting existing entries, persists, and returns `{ id, url, title, origin, addedAt }` or `null`.
-- `renameSite(idOrUrl, newTitle): Site | null` — Renames a saved site by `id` or URL.
 - `removeSite(idOrUrl): boolean` / `forgetSite(idOrUrl): boolean` — Removes a saved site by `id` or URL.
 - `getSites(): Site[]` — Returns shallow copies of saved sites.
-- `addCurrentPage(): Site | null` — Saves `window.location.href` and `document.title` when served over `https://`.
-- `placePortal(idOrUrlOrObj): boolean` — Closes the menu first and emits `aw-portal-place` with `{ url, title }`.
+- `addCurrentPage(): Site | null` — Saves `window.location.href` using the linked same-origin manifest name, document title or hostname when served over `https://`.
+- `placePortal(idOrUrlOrObj): boolean` — With shared portals, asks who can see it. Otherwise closes the menu first and emits `aw-portal-place` with `{ url, title }`.
 
 ### Custom site panels
 

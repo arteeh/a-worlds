@@ -446,7 +446,7 @@ test('registers aw-menu classic script without leaking extra browser globals', (
   assert.equal(h.comp.storageAvailable, true);
 });
 
-test('validates HTTPS URLs strictly, deduplicates seeding, renames, and forgets sites', () => {
+test('validates HTTPS URLs strictly, deduplicates seeding, and forgets sites', () => {
   const h = createHarness();
   const { comp } = h;
 
@@ -465,14 +465,9 @@ test('validates HTTPS URLs strictly, deduplicates seeding, renames, and forgets 
   assert.equal(hub.origin, 'https://arteeh.com');
   assert.equal(hub.title, 'Hub');
 
-  // Rename site
-  const renamed = comp.renameSite(hub.id, 'My Home Hub');
-  assert.equal(renamed.title, 'My Home Hub');
-  assert.equal(comp.renameSite(hub.id, '   \u0000\n  '), null);
-
-  // Re-seeding same URL does not duplicate or overwrite user rename
+  assert.equal(comp.renameSite, undefined);
   const seededAgain = comp.addSite('https://arteeh.com/', 'Hub');
-  assert.equal(seededAgain.title, 'My Home Hub');
+  assert.equal(seededAgain.title, 'Hub');
   assert.equal(comp.getSites().length, 1);
 
   // Forget site by URL without trailing slash
@@ -815,7 +810,7 @@ test('positions menu horizontally in front of camera and tears down cleanly on r
   assert.equal(h.disposed.geometries, 3);
 });
 
-test('supports pagination, rename flow, clipboard paste, and custom panel links', () => {
+test('supports pagination, clipboard paste, and custom panel links', () => {
   const h = createHarness();
   for (let i = 1; i <= 5; i++) {
     h.comp.addSite(`https://site${i}.example.com/`, `Site ${i}`);
@@ -826,19 +821,15 @@ test('supports pagination, rename flow, clipboard paste, and custom panel links'
   assert.ok(h.comp._regions.main.some((r) => r.id === 'btn-sites-next'));
   h.xrClickRegion('main', 'btn-sites-next');
   const site5 = h.comp.getSites()[4];
-  assert.ok(h.comp._regions.main.some((r) => r.id === `rename-${site5.id}`));
-
-  // Rename site 5 via UV click + keyboard + Enter
-  h.xrClickRegion('main', `rename-${site5.id}`);
-  assert.equal(h.comp._mode, 'rename');
-  h.xrClickRegion('keyboard', h.comp._regions.keyboard.find((r) => r.action === 'kb-clear').id);
+  assert.ok(!h.comp._regions.main.some((r) => r.id === `rename-${site5.id}`));
+  h.xrClickRegion('main', 'btn-open-add');
   const pasteEvt = new MockCustomEvent('paste');
-  pasteEvt.clipboardData = { getData: () => 'Observatory' };
+  pasteEvt.clipboardData = { getData: () => 'https://observatory.example/' };
   h.windowTarget.dispatchEvent(pasteEvt);
   const enterEvt = new MockCustomEvent('keydown');
   enterEvt.key = 'Enter';
   h.windowTarget.dispatchEvent(enterEvt);
-  assert.equal(h.comp.getSites()[4].title, 'Observatory');
+  assert.equal(h.comp.getSites()[5].title, 'observatory.example');
 
   // Custom panel link Save & Place portal
   const placed = [];
@@ -900,4 +891,24 @@ test('all installed tabs remain reachable without overlapping Close', () => {
   }
   assert.equal(seen.size, 13);
   assert.equal(comp._activePanelId, 'saved-sites');
+});
+
+test('uses creator manifest for the current site only and preserves other URLs', async () => {
+  const h = createHarness();
+  const here = h.sandbox.location.href;
+  h.comp.addSite(here, 'Old name');
+  h.comp.addSite('https://another.example/', 'Garden');
+  h.document.querySelector = () => ({href: here+'world.json'});
+  h.sandbox.AbortSignal = AbortSignal;
+  h.sandbox.fetch = async url => {
+    assert.equal(url, here+'world.json');
+    return new Response(JSON.stringify({manifestVersion:'1.0',name:'Garden',url:here}));
+  };
+  await h.comp._refreshCurrentName();
+  assert.deepEqual(plain(h.comp.getSites().map(s => s.title)), ['Garden','Garden']);
+  assert.equal(h.comp.getSites()[1].url, 'https://another.example/');
+  h.document.title = '';
+  h.document.querySelector = () => null;
+  await h.comp._refreshCurrentName();
+  assert.equal(h.comp.getSites()[0].title, 'greenhouse.arteeh.com');
 });

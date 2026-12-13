@@ -739,11 +739,12 @@ function wireEvents() {
   // Saved sites
   $('form-add-site').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const name = $('saved-name').value;
     const url = $('saved-url').value;
+    const check = validateHttpsUrl(url);
+    if (!check.ok) return showToast(check.error, "error");
+    const name = sanitizeName(check.hostname.slice(0, 48)) || "Saved site";
     const res = await send('aw-ext:add-saved-site', { name, url });
     if (!res.ok) return showToast(res.error, 'error');
-    $('saved-name').value = '';
     $('saved-url').value = '';
     currentState = res.state;
     render();

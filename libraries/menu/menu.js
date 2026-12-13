@@ -489,7 +489,7 @@
     init: function () {
       this._THREE = AFRAME.THREE || global.THREE;
       this.isOpen = false;
-      this._mode = 'list'; // 'list' | 'add' | 'rename'
+      this._mode = 'list'; // 'list' | 'add'
       this._activePanelId = 'saved-sites';
       this._sitesPage = 0;
       this._panelPage = 0;
@@ -498,8 +498,6 @@
       this._statusTone = 'info';
       this._formError = '';
       this._formUrl = '';
-      this._formTitle = '';
-      this._formTargetId = null;
       this._focusedField = 'url';
       this._keyboardVisible = true;
       this._kbShift = false;
@@ -521,6 +519,8 @@
       this._storage = createSafeStorage(global, this.data.storageKey);
       this.storageAvailable = this._storage.isAvailable();
       this._sites = parseStoredSites(this._storage.readJson(this.data.storageKey, []));
+
+      this._refreshCurrentName();
 
       // Bind event handlers
       this._onMenuToggleEvent = this._onMenuToggleEvent.bind(this);
@@ -716,24 +716,36 @@
       return cloneSite(site);
     },
 
-    renameSite: function (idOrUrl, newTitle) {
-      var site = this._findSite(idOrUrl);
-      if (!site) {
-        return null;
-      }
-      var stripped = typeof newTitle === 'string'
-        ? newTitle.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
-        : '';
-      if (!stripped) {
-        return null;
-      }
-      site.title = sanitizeTitle(stripped, '');
+    _refreshCurrentName: async function () {
+      var here = normalizeHttpsUrl(global.location?.href || '', false);
+      if (!here.ok) return;
+      var site = this._findSiteByUrl(here.url);
+      if (!site) return;
+      var name = sanitizeTitle(global.document?.title, here.defaultTitle);
+      // Only request the current site's declared manifest, never saved destinations.
+      try {
+        var link = global.document.querySelector('link[rel~="a-worlds"]');
+        if (link && new URL(link.href).origin === here.origin) {
+          var res = await global.fetch(link.href, {
+            credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+            signal: global.AbortSignal.timeout(3500)
+          });
+          if (res.ok && Number(res.headers.get('Content-Length')) <= 32768) {
+            var json = await res.text();
+            if (json.length <= 32768) {
+              var manifest = JSON.parse(json);
+              if (manifest.manifestVersion === '1.0' && new URL(manifest.url).origin === here.origin) {
+                name = sanitizeTitle(manifest.name, name);
+              }
+            }
+          }
+        }
+      } catch (_) { /* Missing or invalid metadata: use the document title. */ }
+      if (this._findSiteByUrl(here.url) !== site || site.title === name) return;
+      site.title = name;
       this._persistSites();
       this._markDirty(true, false);
-      if (this.isOpen) {
-        this._renderMain();
-      }
-      return cloneSite(site);
+      if (this.isOpen) this._renderMain();
     },
 
     removeSite: function (idOrUrl) {
@@ -766,7 +778,7 @@
       var loc = global.location && typeof global.location.href === 'string' ? global.location.href : '';
       var check = normalizeHttpsUrl(loc, false);
       if (!check.ok) {
-        this._setStatus('Only https:// pages can be saved.', 'error');
+        this._setStatus('Only https:// sites can be saved.', 'error');
         this._markDirty(true, false);
         if (this.isOpen) {
           this._renderMain();
@@ -785,6 +797,7 @@
       var docTitle = global.document && typeof global.document.title === 'string' ? global.document.title : '';
       var added = this.addSite(check.url, docTitle || check.defaultTitle);
       if (added) {
+        this._refreshCurrentName();
         this._setStatus('Saved ' + added.title, 'success');
         this._markDirty(true, false);
         if (this.isOpen) {
@@ -1218,7 +1231,7 @@
     _isKeyboardActive: function () {
       return this.isOpen &&
         this._activePanelId === 'saved-sites' &&
-        (this._mode === 'add' || this._mode === 'rename') &&
+        (this._mode === 'add') &&
         this._keyboardVisible;
     },
 
@@ -1632,7 +1645,7 @@
       var key = evt.key || '';
       var isEditing = this.isOpen &&
         this._activePanelId === 'saved-sites' &&
-        (this._mode === 'add' || this._mode === 'rename');
+        (this._mode === 'add');
 
       if (isEditing) {
         if (evt.ctrlKey || evt.metaKey || evt.altKey) {
@@ -1651,13 +1664,6 @@
         if (key === 'Backspace') {
           evt.preventDefault();
           this._backspaceField();
-          return;
-        }
-        if (key === 'Tab' && this._mode === 'add') {
-          evt.preventDefault();
-          this._focusedField = this._focusedField === 'url' ? 'title' : 'url';
-          this._markDirty(true, false);
-          this._renderMain();
           return;
         }
         if (key.length === 1) {
@@ -1686,7 +1692,7 @@
 
     _onPaste: function (evt) {
       if (!this.isOpen || this._activePanelId !== 'saved-sites' ||
-          (this._mode !== 'add' && this._mode !== 'rename')) {
+          (this._mode !== 'add')) {
         return;
       }
       if (isEditableDomElement(evt.target)) {
@@ -1765,31 +1771,8 @@
         this._confirmForgetId = null;
         this._mode = 'add';
         this._formUrl = '';
-        this._formTitle = '';
-        this._formTargetId = null;
         this._formError = '';
         this._focusedField = 'url';
-        this._keyboardVisible = true;
-        this._syncKeyboardVisibility();
-        this._applyResponsiveFit();
-        this._updateHitTargets();
-        this._markDirty(true, true);
-        this._renderMain();
-        this._renderKeyboard();
-        return;
-      }
-      if (action === 'open-rename') {
-        var siteToRename = this._findSite(payload);
-        if (!siteToRename) {
-          return;
-        }
-        this._confirmForgetId = null;
-        this._mode = 'rename';
-        this._formTargetId = siteToRename.id;
-        this._formUrl = siteToRename.url;
-        this._formTitle = siteToRename.title;
-        this._formError = '';
-        this._focusedField = 'title';
         this._keyboardVisible = true;
         this._syncKeyboardVisibility();
         this._applyResponsiveFit();
@@ -1872,8 +1855,6 @@
       if (action === 'kb-clear') {
         if (this._focusedField === 'url') {
           this._formUrl = '';
-        } else {
-          this._formTitle = '';
         }
         this._formError = '';
         this._markDirty(true, false);
@@ -1954,10 +1935,6 @@
         if (this._formUrl.length + text.length <= MAX_URL_LENGTH) {
           this._formUrl += text;
         }
-      } else {
-        if (this._formTitle.length + text.length <= MAX_TITLE_LENGTH) {
-          this._formTitle += text;
-        }
       }
       if (this._kbShift) {
         this._kbShift = false;
@@ -1974,8 +1951,6 @@
     _backspaceField: function () {
       if (this._focusedField === 'url') {
         this._formUrl = this._formUrl.slice(0, -1);
-      } else {
-        this._formTitle = this._formTitle.slice(0, -1);
       }
       this._formError = '';
       this._markDirty(true, false);
@@ -1985,7 +1960,6 @@
     _cancelForm: function () {
       this._mode = 'list';
       this._formError = '';
-      this._formTargetId = null;
       this._syncKeyboardVisibility();
       this._applyResponsiveFit();
       this._updateHitTargets();
@@ -2008,7 +1982,7 @@
           this._cancelForm();
           return;
         }
-        var added = this.addSite(check.url, this._formTitle || check.defaultTitle);
+        var added = this.addSite(check.url, check.defaultTitle);
         if (added) {
           this._setStatus('Saved ' + added.title, 'success');
           this._sitesPage = Math.max(0, Math.ceil(this._sites.length / SITES_PER_PAGE) - 1);
@@ -2017,20 +1991,6 @@
         return;
       }
 
-      if (this._mode === 'rename') {
-        var trimmed = this._formTitle.trim();
-        if (!trimmed) {
-          this._formError = 'Title cannot be empty.';
-          this._markDirty(true, false);
-          this._renderMain();
-          return;
-        }
-        var updated = this.renameSite(this._formTargetId, trimmed);
-        if (updated) {
-          this._setStatus('Renamed to ' + updated.title, 'success');
-        }
-        this._cancelForm();
-      }
     },
 
     // -------------------------------------------------------------------------
@@ -2293,7 +2253,7 @@
         y: 106,
         w: 248,
         h: 52,
-        label: '+ Save this page',
+        label: '+ Save this site',
         fontSize: 21,
         variant: 'primary',
         action: 'save-current'
@@ -2395,7 +2355,7 @@
 
         ctx.fillStyle = COLORS.muted;
         ctx.font = '400 21px ' + FONT_SANS;
-        ctx.fillText('Save this page or add an https:// URL.', MAIN_CANVAS_W / 2, listStartY + 142);
+        ctx.fillText('Save this site or add an https:// URL.', MAIN_CANVAS_W / 2, listStartY + 142);
         return;
       }
 
@@ -2415,15 +2375,15 @@
         ctx.font = '700 26px ' + FONT_SANS;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, site.title, 470), 48, y + 35);
+        ctx.fillText(truncateText(ctx, site.title, 600), 48, y + 35);
 
         ctx.fillStyle = COLORS.muted;
         ctx.font = '500 20px ' + FONT_MONO;
-        ctx.fillText(truncateText(ctx, formatDisplayUrl(site), 470), 48, y + 72);
+        ctx.fillText(truncateText(ctx, formatDisplayUrl(site), 600), 48, y + 72);
 
         if (this.el.components['aw-portals']) this._drawButton(ctx, 'main', {
           id: 'place-' + site.id,
-          x: 536,
+          x: 662,
           y: y + 23,
           w: 186,
           h: 58,
@@ -2431,19 +2391,6 @@
           fontSize: 21,
           variant: 'primary',
           action: 'place-portal',
-          payload: site.id
-        });
-
-        this._drawButton(ctx, 'main', {
-          id: 'rename-' + site.id,
-          x: 734,
-          y: y + 23,
-          w: 118,
-          h: 58,
-          label: 'Rename',
-          fontSize: 20,
-          variant: 'secondary',
-          action: 'open-rename',
           payload: site.id
         });
 
@@ -2465,16 +2412,16 @@
     },
 
     _renderSiteForm: function (ctx) {
-      var isAdd = this._mode === 'add';
+
 
       ctx.fillStyle = COLORS.text;
       ctx.font = '700 28px ' + FONT_SANS;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(isAdd ? 'Add HTTPS destination' : 'Rename saved site', 28, 126);
+      ctx.fillText('Add site', 28, 126);
 
       var y = 166;
-      if (isAdd) {
+      {
         this._renderInputBox(ctx, {
           id: 'field-url',
           label: 'Destination URL (https://)',
@@ -2489,28 +2436,8 @@
           mono: true
         });
         y += 116;
-      } else {
-        ctx.fillStyle = COLORS.muted;
-        ctx.font = '500 20px ' + FONT_MONO;
-        ctx.fillText(truncateText(ctx, this._formUrl, 960), 28, y + 6);
-        y += 40;
       }
-
-      this._renderInputBox(ctx, {
-        id: 'field-title',
-        label: isAdd ? 'Title (optional)' : 'Site title',
-        value: this._formTitle,
-        placeholder: isAdd ? 'Greenhouse' : 'Enter title',
-        focused: this._focusedField === 'title',
-        x: 28,
-        y: y,
-        w: 968,
-        h: 66,
-        field: 'title',
-        mono: false
-      });
-
-      var nextY = y + 112;
+      var nextY = y;
       if (this._formError) {
         fillRoundRect(ctx, 28, nextY - 6, 968, 42, 10, COLORS.dangerSoft);
         ctx.fillStyle = COLORS.dangerText;
@@ -2527,7 +2454,7 @@
         y: nextY,
         w: 186,
         h: 58,
-        label: isAdd ? 'Save site' : 'Save name',
+        label: 'Save site',
         fontSize: 22,
         variant: 'primary',
         action: 'form-save'

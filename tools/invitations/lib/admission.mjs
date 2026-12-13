@@ -211,8 +211,6 @@ export function createAdmissionGate({
       return { ok: false, code: 'challenge_binding_mismatch', message: 'Challenge does not match target room.' };
     }
 
-    // Verify recipient proof BEFORE consuming the single-use invite token so a
-    // third party holding a forwarded token cannot burn the true recipient's invite.
     const proofResult = verifyAdmissionProof(proof, {
       expectedRecipient: claims.recipient,
       challenge,
@@ -224,8 +222,6 @@ export function createAdmissionGate({
       return proofResult;
     }
 
-    // Atomically consume the challenge first so concurrent retries with the same
-    // challenge cannot race past verification.
     pendingChallenges.delete(challenge.challengeId);
     const chConsume = await replayStore.consumeChallenge(challenge.challengeId, challenge.expiresAt, nowSec);
     if (!chConsume.ok) {

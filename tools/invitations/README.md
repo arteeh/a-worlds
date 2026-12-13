@@ -6,17 +6,16 @@ Opt-in standalone Node CLI and isolated server-side admission middleware for [is
 
 See [docs/invitations.md](../../docs/invitations.md) for the protocol design, threat model, and identity separation from the browser WebCrypto bridge.
 
-## Install and test
+## Install
 
 ```bash
 npm ci --ignore-scripts --prefix server/signalling
 cd tools/invitations
 npm ci --ignore-scripts
-npm test
 npm audit
 ```
 
-Dependencies are intentionally minimal: only pinned `nostr-tools` (`2.26.1`) and its `@noble/*` / `@scure/*` cryptographic primitives. Socket.IO client is a test-only dependency. Tests run completely offline using a loopback mock Nostr relay and local loopback HTTP server—no external relays are contacted.
+Dependencies are intentionally minimal: only pinned `nostr-tools` (`2.26.1`) and its `@noble/*` / `@scure/*` cryptographic primitives. Socket.IO client is a test-only dependency. Room admission runs against a local EasyRTC server—no external relays are contacted.
 
 ## Security constraints
 
@@ -115,7 +114,7 @@ Public apps and rooms continue through `publicAuthenticate` / `publicRoomJoin` u
 From the repository root, install both packages as above. Run:
 
 ```sh
-node --test tools/invitations/room-server.test.mjs
+npm run integration
 ```
 
 This starts an isolated loopback instance of the [actual signalling server](../../server/), generates temporary keys, wraps and unwraps a NIP-17 invitation, tests a forwarded token and verifies the intended recipient gets an EasyRTC **room membership**, not just an HTTP 200. No external relays or headset required.

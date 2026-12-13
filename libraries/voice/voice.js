@@ -1,16 +1,3 @@
-/* A-Worlds spatial voice and local safety library (A-Frame 1.8.0 classic script).
- *
- * Registers the `aw-voice` component on `<a-scene>`:
- * - Defaults Hear others to ON for new visitors (honouring prior explicit mute & autoplay resume)
- * - Unified Microphone selector: Off (default, zero capture on join), On, Push-to-talk
- * - Independent per-peer audio-only RTCPeerConnections signaled via AWorldsRoom `voice` kind
- * - Validated signaling (<= 12 KiB audio-only SDP, trickled ICE, bounded backpressure queue)
- * - Local ICE config reuse from EasyRTC PCs, inheriting `iceTransportPolicy: 'relay'` fail-closed
- * - Spatial Web Audio (HRTF PannerNode + GainNode attenuation)
- * - Push-to-talk (desktop key + held XR controller button) and full track stop on Off/disconnect
- * - Local safety: mute, block (delegated to AWorldsRoom), avatar filter/hiding, personal space
- * - `aw-menu` "People" panel integration via `menu.registerPanel`
- */
 (function (root) {
   'use strict';
 
@@ -69,17 +56,17 @@
   }
 
   function isRelayCandidateString(candidateStr) {
-    if (candidateStr === '') return true; // end-of-candidates empty string
+    if (candidateStr === '') return true;
     return /(?:^|\s)typ\s+relay(?:\s|$)/i.test(candidateStr);
   }
 
   function validateSignal(raw) {
     if (!isPlainObject(raw) || typeof raw.t !== 'string' || !SIGNAL_TYPES[raw.t]) return null;
     const t = raw.t;
-    if (t === 'ready' || t === 'bye') return { t: t };
+    if (t === 'ready' || t === 'bye') return { t };
     if (t === 'offer' || t === 'answer') {
       if (!isValidAudioSdp(raw.sdp)) return null;
-      return { t: t, sdp: raw.sdp };
+      return { t, sdp: raw.sdp };
     }
     if (t === 'ice') {
       if (raw.candidate === null) return { t: 'ice', candidate: null };
@@ -164,12 +151,6 @@
     return null;
   }
 
-  /* Resolve local RTCPeerConnection configuration from EasyRTC.
-   * Inherits `iceTransportPolicy: 'relay'` and fails closed if:
-   * - EasyRTC is present but the peer's PC or its configuration cannot be read
-   * - Relay-only is active (via EasyRTC, room, or schema) without TURN servers
-   * Never exposes or transmits iceServers outside the local RTCPeerConnection.
-   */
   function resolveLocalRtcConfig(peerId, requireRelay) {
     const rtc = getEasyRtcHandle();
     let cfg = null;
@@ -204,14 +185,14 @@
       return {
         ok: true,
         relayOnly: true,
-        rtcConfig: { iceServers: iceServers, iceTransportPolicy: 'relay' }
+        rtcConfig: { iceServers, iceTransportPolicy: 'relay' }
       };
     }
 
     return {
       ok: true,
       relayOnly: false,
-      rtcConfig: { iceServers: iceServers }
+      rtcConfig: { iceServers }
     };
   }
 
@@ -538,10 +519,6 @@
         this._updatePeerGain(peer);
       });
     },
-
-    // -------------------------------------------------------------------------
-    // Public API
-    // -------------------------------------------------------------------------
 
     isVoiceActive: function () {
       return Boolean(this._listenEnabled || this._micEnabled);
@@ -908,7 +885,7 @@
       const peer = this._peers.get(id);
       if (!peer) return null;
       return {
-        id: id,
+        id,
         muted: this.isMuted(id),
         blocked: this.isBlocked(id),
         avatarHidden: this.isAvatarHidden(id),
@@ -921,10 +898,6 @@
         attenuation: peer.attenuation
       };
     },
-
-    // -------------------------------------------------------------------------
-    // Room & Scene Events
-    // -------------------------------------------------------------------------
 
     _getRoom: function () {
       return root.AWorldsRoom || null;
@@ -1104,7 +1077,7 @@
       let peer = this._peers.get(id);
       if (!peer) {
         peer = {
-          id: id,
+          id,
           rig: rig || null,
           pc: null,
           relayOnly: false,
@@ -1138,10 +1111,6 @@
       }
       return peer;
     },
-
-    // -------------------------------------------------------------------------
-    // Safety: Block, Avatar Filtering, Personal Space
-    // -------------------------------------------------------------------------
 
     _applyBlockState: function (id, blocked) {
       const peer = this._peers.get(id);
@@ -1213,10 +1182,6 @@
       }
     },
 
-    // -------------------------------------------------------------------------
-    // Per-peer Audio-only WebRTC Signaling & Media
-    // -------------------------------------------------------------------------
-
     _isPoliteWith: function (peerId) {
       const room = this._getRoom();
       const localId = room && typeof room.localId === 'function' ? String(room.localId() || '') : '';
@@ -1246,7 +1211,7 @@
           this._sendOffer(peer);
         }
       } else {
-        // Verify local ICE policy fail-closed before inviting an offer
+
         const resolved = resolveLocalRtcConfig(peer.id, this._isRoomRelayRequired());
         if (!resolved.ok) {
           this._lastError = 'Voice unavailable (' + resolved.reason + ').';
@@ -1402,7 +1367,7 @@
           return pc.setLocalDescription(offer).then(function () {
             if (peer.pc !== pc || self.isBlocked(peer.id) || !self.isVoiceActive()) return;
             const sdp = (pc.localDescription && pc.localDescription.sdp) || offer.sdp;
-            if (isValidAudioSdp(sdp)) self._sendSignal(peer, { t: 'offer', sdp: sdp });
+            if (isValidAudioSdp(sdp)) self._sendSignal(peer, { t: 'offer', sdp });
           });
         })
         .catch(function () {})
@@ -1457,7 +1422,7 @@
             return pc.setLocalDescription(answer).then(function () {
               if (peer.pc !== pc || self.isBlocked(peer.id) || !self.isVoiceActive()) return;
               const sdp = (pc.localDescription && pc.localDescription.sdp) || answer.sdp;
-              if (isValidAudioSdp(sdp)) self._sendSignal(peer, { t: 'answer', sdp: sdp });
+              if (isValidAudioSdp(sdp)) self._sendSignal(peer, { t: 'answer', sdp });
             });
           })
           .catch(function () {});
@@ -1597,10 +1562,6 @@
       this._audioCtx = null;
     },
 
-    // -------------------------------------------------------------------------
-    // Microphone Helpers
-    // -------------------------------------------------------------------------
-
     _getLiveMicTrack: function () {
       if (!this._localStream || typeof this._localStream.getAudioTracks !== 'function') return null;
       const tracks = this._localStream.getAudioTracks();
@@ -1660,10 +1621,6 @@
         }
       }
     },
-
-    // -------------------------------------------------------------------------
-    // Spatial Web Audio
-    // -------------------------------------------------------------------------
 
     _getOrCreateAudioContext: function () {
       if (!this._audioCtx) {
@@ -1908,10 +1865,6 @@
       peer.remoteStream = null;
     },
 
-    // -------------------------------------------------------------------------
-    // Push-to-Talk Input (Desktop Key + Held XR Controller Button)
-    // -------------------------------------------------------------------------
-
     _bindXrPtt: function () {
       this._unbindXrPtt();
       if (!this.el || typeof this.el.querySelector !== 'function') return;
@@ -1987,10 +1940,6 @@
       if (root.document && root.document.hidden) this.setPttActive(false);
     },
     _onPageHide: function () { this._shutdownVoice(true); },
-
-    // -------------------------------------------------------------------------
-    // aw-menu "People" Panel
-    // -------------------------------------------------------------------------
 
     _getMenu: function () {
       return (this.el && this.el.components && this.el.components['aw-menu']) || null;
@@ -2236,16 +2185,12 @@
       return 'Microphone: Off';
     },
 
-    // -------------------------------------------------------------------------
-    // Events
-    // -------------------------------------------------------------------------
-
     _emit: function (name, detail) {
       if (!this.el) return;
       if (typeof this.el.emit === 'function') {
         this.el.emit(name, detail, true);
       } else if (typeof this.el.dispatchEvent === 'function') {
-        this.el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: detail }));
+        this.el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
       }
     },
 
@@ -2266,7 +2211,7 @@
     },
 
     _emitError: function (code, message) {
-      this._emit('aw-voice-error', { code: code, message: message });
+      this._emit('aw-voice-error', { code, message });
     },
 
     _emitPeerSafety: function (peer) {

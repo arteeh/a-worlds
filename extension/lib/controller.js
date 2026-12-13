@@ -1,10 +1,3 @@
-/**
- * Background service-worker orchestration for the A-Worlds Personal Client.
- * Takes an injected Chrome-compatible `env` adapter so all origin checks,
- * permission boundaries, script registration, serialization, and push flows
- * can be unit-tested in Node.
- */
-
 import {
   buildClientResponse,
   CAPABILITIES,
@@ -56,12 +49,12 @@ import {
 } from './state.js';
 
 export function createController(env) {
-  const revokedTabs = new Map(); // tabId -> Set<exactOrigin>
-  const tabRequests = new Map(); // tabId -> { origin, capabilities }
-  const tabPeers = new Map(); // tabId -> Map<peerId, verifiedPeerInfo>
-  const pendingRequests = new Map(); // `${origin}|${keyId}` -> request
-  const signedChallenges = new Map(); // `${origin}|${challengerPeerId}|${nonce}` -> expiresAt
-  const signRateMap = new Map(); // origin -> number[] timestamps
+  const revokedTabs = new Map();
+  const tabRequests = new Map();
+  const tabPeers = new Map();
+  const pendingRequests = new Map();
+  const signedChallenges = new Map();
+  const signRateMap = new Map();
   const keyStore = env.keyStore || createMemoryKeyStore();
 
   const MAX_PENDING_REQUESTS = 64;
@@ -175,8 +168,6 @@ export function createController(env) {
     return out;
   }
 
-  // Serialize every storage read-modify-write so concurrent history writes,
-  // revocations, and permission reconciliations can never clobber newer state.
   let stateQueue = Promise.resolve();
   function withStateLock(fn) {
     const run = stateQueue.then(fn, fn);
@@ -250,7 +241,7 @@ export function createController(env) {
         await env.scripting.unregisterContentScripts({ ids: [id] });
       }
     } catch {
-      // Ignore if already unregistered.
+
     }
     const pattern = `https://${hostname}/*`;
     try {
@@ -259,7 +250,7 @@ export function createController(env) {
         await env.permissions.remove({ origins: [pattern] });
       }
     } catch {
-      // Ignore permission removal errors when already revoked.
+
     }
     return true;
   }
@@ -276,12 +267,10 @@ export function createController(env) {
           }
         }
       } catch {
-        // Host permission may already have been removed externally.
+
       }
     }
 
-    // Also include tabs we already observed connected on this exact origin,
-    // so external permission removal still pushes guest fallback to live tabs.
     for (const [tabId, info] of tabRequests.entries()) {
       if (info.origin === exactOrigin && !seen.has(tabId)) {
         seen.set(tabId, { id: tabId, url: exactOrigin });
@@ -434,11 +423,6 @@ export function createController(env) {
     }
   }
 
-  /**
-   * Handles messages arriving from content scripts (untrusted webpage boundary).
-   * Enforces exact origin (including port), top frame only, serialized state access,
-   * and NEVER requests browser host permissions.
-   */
   async function handleContentMessage(msg, sender) {
     if (!msg || typeof msg !== 'object') return { ignore: true };
 
@@ -538,7 +522,6 @@ export function createController(env) {
           };
         }
 
-        // Always bind the verified sender origin, never any page-supplied origin.
         const signed = await signChallengeProof({
           keyRecord,
           origin: exactOrigin,
@@ -581,7 +564,6 @@ export function createController(env) {
           return { reply: { requestId: msg.requestId, status: 'invalid', reason: 'invalid-peer-id' } };
         }
 
-        // Cryptographic proof gate: never query state.contacts without verifying a fresh origin-bound proof!
         const verified = await verifyChallengeProof(msg.proof, {
           expectedOrigin: exactOrigin,
           expectedSignerPeerId: msg.peerId,
@@ -727,7 +709,7 @@ export function createController(env) {
         const wasRevoked = revokedTabs.get(tabId)?.has(exactOrigin) === true;
 
         if (!isApproved && !wasRevoked) {
-          // Unapproved origin (including a different port on a granted hostname) stays silent.
+
           return { ignore: true };
         }
 
@@ -776,9 +758,6 @@ export function createController(env) {
     });
   }
 
-  /**
-   * Verifies that an administrative message comes from trusted extension UI (popup), not a tab.
-   */
   function isTrustedPopupSender(sender) {
     if (!sender || typeof sender !== 'object') return false;
     if (sender.tab !== undefined) return false;
@@ -786,9 +765,6 @@ export function createController(env) {
     return true;
   }
 
-  /**
-   * Handles messages from the trusted popup UI.
-   */
   async function handlePopupMessage(msg, sender) {
     if (!isTrustedPopupSender(sender)) {
       return { ok: false, error: 'Unauthorized sender.' };
@@ -854,7 +830,7 @@ export function createController(env) {
               targetTabIds.add(activeTab.id);
             }
           } catch {
-            // Ignore if tab closed.
+
           }
         }
 
@@ -919,7 +895,6 @@ export function createController(env) {
           return res.state;
         });
 
-        // Push revocation to live tabs BEFORE removing host permission.
         await pushRevokeToOrigin(exactOrigin);
 
         if (hostname) {
@@ -1012,7 +987,7 @@ export function createController(env) {
           return next;
         });
         if (!res.ok) return res;
-        // Never broadcast saved sites automatically.
+
         return { ok: true, state: res.state, site: res.site };
       }
 
@@ -1062,8 +1037,6 @@ export function createController(env) {
           return { ok: false, error: 'Active tab origin no longer matches the approved site.' };
         }
 
-        // Build authoritative snapshot including approved avatar + preferences + the single
-        // destination; content.js filters to capabilities the page actually requested.
         const resolved = resolveSelectionForOrigin(state, exactOrigin, CAPABILITIES, {
           destination: { name: site.name, url: site.url }
         });
@@ -1311,11 +1284,6 @@ export function createController(env) {
     }
   }
 
-  /**
-   * Reconciles stored grants and registered runtime content scripts against actual Chrome permissions.
-   * When host permissions are removed externally (e.g. via chrome://extensions), revokes the grants
-   * and pushes guest fallback (`status: 'revoked'`) to any live connected tabs on those origins.
-   */
   async function reconcileScripts() {
     const { state, revokedOrigins, activeHostnames, activeOrigins } = await withStateLock(async () => {
       let current = await loadStateUnlocked();
@@ -1354,12 +1322,10 @@ export function createController(env) {
       await ensureHostScriptRegistered(origin);
     }
 
-    // Push guest fallback to live tabs whose host permissions were removed externally.
     for (const origin of revokedOrigins) {
       await pushRevokeToOrigin(origin);
     }
 
-    // Remove any orphaned aw-host-* content scripts that no longer have an approved grant.
     const registered = await env.scripting.getRegisteredContentScripts();
     const toRemove = [];
     for (const script of registered || []) {

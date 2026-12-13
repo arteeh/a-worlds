@@ -1,66 +1,32 @@
-/**
- * A-Worlds Permissioned Site-to-Client Auto-Adapter (window.AWorldsClient)
- *
- * Standalone classic browser script (no build step, no external dependencies).
- * Implements version 1 of the A-Worlds site-to-client window.postMessage
- * protocol and adapts approved selections to A-Worlds A-Frame components
- * (`aw-avatar`, `aw-controls`, `aw-menu`) without triggering permission prompts
- * or automatic portal placement.
- *
- * Protocol (top window, exact location.origin only):
- *   Site -> Extension:
- *     {
- *       type: 'aw-client:request',
- *       version: 1,
- *       nonce: '<32 lowercase random hex chars>',
- *       capabilities: ['avatar', 'preferences', 'destination']
- *     }
- *
- *   Extension -> Site (reply or pushed grant update / revocation using latest nonce):
- *     {
- *       type: 'aw-client:response',
- *       version: 1,
- *       nonce: '<latest 32 lowercase hex nonce>',
- *       status: 'ok' | 'denied' | 'revoked' | 'incompatible',
- *       selection?: {
- *         avatar?: { url: 'https://...' },
- *         preferences?: { speed?: number, snapAngle?: 15 | 30 | 45 },
- *         destination?: { name: string, url: 'https://...' }
- *       }
- *     }
- *
- *   Extension -> Site (late load announcement):
- *     { type: 'aw-client:ready', version: 1 }
- */
 (function (global) {
   'use strict';
 
-  var PROTOCOL_VERSION = 1;
-  var MSG_REQUEST = 'aw-client:request';
-  var MSG_RESPONSE = 'aw-client:response';
-  var MSG_READY = 'aw-client:ready';
+  const PROTOCOL_VERSION = 1;
+  const MSG_REQUEST = 'aw-client:request';
+  const MSG_RESPONSE = 'aw-client:response';
+  const MSG_READY = 'aw-client:ready';
 
-  var SUPPORTED_CAPABILITIES = Object.freeze(['avatar', 'preferences', 'destination']);
-  var VALID_STATUSES = Object.freeze(['ok', 'denied', 'revoked', 'incompatible']);
+  const SUPPORTED_CAPABILITIES = Object.freeze(['avatar', 'preferences', 'destination']);
+  const VALID_STATUSES = Object.freeze(['ok', 'denied', 'revoked', 'incompatible']);
 
-  var MIN_SPEED = 1;
-  var MAX_SPEED = 5;
-  var VALID_SNAP_ANGLES = Object.freeze([15, 30, 45]);
-  var MIN_NAME_LENGTH = 1;
-  var MAX_NAME_LENGTH = 48;
-  var MAX_URL_LENGTH = 2048;
-  var DEFAULT_TIMEOUT_MS = 1500;
-  var MAX_CONSECUTIVE_READY = 5;
+  const MIN_SPEED = 1;
+  const MAX_SPEED = 5;
+  const VALID_SNAP_ANGLES = Object.freeze([15, 30, 45]);
+  const MIN_NAME_LENGTH = 1;
+  const MAX_NAME_LENGTH = 48;
+  const MAX_URL_LENGTH = 2048;
+  const DEFAULT_TIMEOUT_MS = 1500;
+  const MAX_CONSECUTIVE_READY = 5;
 
-  var NONCE_RE = /^[0-9a-f]{32}$/;
-  var CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
-  var HTTPS_SCHEME_RE = /^https:\/\//i;
+  const NONCE_RE = /^[0-9a-f]{32}$/;
+  const CONTROL_CHAR_RE = /[\p{Cc}]/u;
+  const HTTPS_SCHEME_RE = /^https:\/\//i;
 
   function isPlainObject(value) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       return false;
     }
-    var proto = Object.getPrototypeOf(value);
+    const proto = Object.getPrototypeOf(value);
     if (proto === null || proto === Object.prototype) {
       return true;
     }
@@ -76,15 +42,15 @@
     if (!Array.isArray(input)) {
       return SUPPORTED_CAPABILITIES.slice();
     }
-    var seen = Object.create(null);
-    for (var i = 0; i < input.length; i++) {
-      var cap = input[i];
+    const seen = Object.create(null);
+    for (let i = 0; i < input.length; i++) {
+      const cap = input[i];
       if (typeof cap === 'string' && SUPPORTED_CAPABILITIES.indexOf(cap) !== -1) {
         seen[cap] = true;
       }
     }
-    var out = [];
-    for (var j = 0; j < SUPPORTED_CAPABILITIES.length; j++) {
+    const out = [];
+    for (let j = 0; j < SUPPORTED_CAPABILITIES.length; j++) {
       if (seen[SUPPORTED_CAPABILITIES[j]]) {
         out.push(SUPPORTED_CAPABILITIES[j]);
       }
@@ -102,7 +68,7 @@
     if (CONTROL_CHAR_RE.test(raw)) {
       return { ok: false, reason: 'url-control-chars' };
     }
-    var trimmed = raw.trim();
+    const trimmed = raw.trim();
     if (trimmed.length === 0 || trimmed.length > MAX_URL_LENGTH) {
       return { ok: false, reason: 'url-length' };
     }
@@ -110,15 +76,14 @@
       return { ok: false, reason: 'url-scheme' };
     }
 
-    // Reject any '@' in the authority segment (also catches https://@host and https://:@host).
-    var afterScheme = trimmed.slice(8);
-    var endAuth = afterScheme.search(/[/?#]/);
-    var authority = endAuth === -1 ? afterScheme : afterScheme.slice(0, endAuth);
+    const afterScheme = trimmed.slice(8);
+    const endAuth = afterScheme.search(/[/?#]/);
+    const authority = endAuth === -1 ? afterScheme : afterScheme.slice(0, endAuth);
     if (authority.indexOf('@') !== -1) {
       return { ok: false, reason: 'url-credentials' };
     }
 
-    var parsed;
+    let parsed;
     try {
       parsed = new URL(trimmed);
     } catch (_err) {
@@ -148,7 +113,7 @@
     if (CONTROL_CHAR_RE.test(raw)) {
       return { ok: false, reason: 'name-control-chars' };
     }
-    var trimmed = raw.trim();
+    const trimmed = raw.trim();
     if (trimmed.length < MIN_NAME_LENGTH || trimmed.length > MAX_NAME_LENGTH) {
       return { ok: false, reason: 'name-length' };
     }
@@ -172,29 +137,25 @@
     return { ok: true, value: raw };
   }
 
-  /**
-   * Strictly validate and whitelist a selection object.
-   * Unknown keys (e.g. secrets, contacts, history) are never copied or returned.
-   */
   function validateSelection(input, allowedCapabilities) {
-    var allowedList = allowedCapabilities === undefined
+    const allowedList = allowedCapabilities === undefined
       ? SUPPORTED_CAPABILITIES
       : normalizeCapabilities(allowedCapabilities);
-    var allowed = Object.create(null);
-    for (var i = 0; i < allowedList.length; i++) {
+    const allowed = Object.create(null);
+    for (let i = 0; i < allowedList.length; i++) {
       allowed[allowedList[i]] = true;
     }
 
-    var selection = {};
-    var rejected = [];
+    const selection = {};
+    const rejected = [];
 
     if (!isPlainObject(input)) {
-      return { ok: false, selection: selection, rejected: ['selection'] };
+      return { ok: false, selection, rejected: ['selection'] };
     }
 
-    var keys = Object.keys(input);
-    for (var k = 0; k < keys.length; k++) {
-      var key = keys[k];
+    const keys = Object.keys(input);
+    for (let k = 0; k < keys.length; k++) {
+      const key = keys[k];
       if (key !== 'avatar' && key !== 'preferences' && key !== 'destination') {
         rejected.push(key);
       }
@@ -208,13 +169,13 @@
       } else if (!isPlainObject(input.avatar)) {
         rejected.push('avatar');
       } else {
-        var avKeys = Object.keys(input.avatar);
-        for (var a = 0; a < avKeys.length; a++) {
+        const avKeys = Object.keys(input.avatar);
+        for (let a = 0; a < avKeys.length; a++) {
           if (avKeys[a] !== 'url') {
             rejected.push('avatar.' + avKeys[a]);
           }
         }
-        var avUrl = validateHttpsUrl(input.avatar.url);
+        const avUrl = validateHttpsUrl(input.avatar.url);
         if (avUrl.ok) {
           selection.avatar = { url: avUrl.url };
         } else {
@@ -231,17 +192,17 @@
       } else if (!isPlainObject(input.preferences)) {
         rejected.push('preferences');
       } else {
-        var prefsOut = {};
-        var prefHasValid = false;
-        var prefKeys = Object.keys(input.preferences);
-        for (var p = 0; p < prefKeys.length; p++) {
-          var pKey = prefKeys[p];
+        const prefsOut = {};
+        let prefHasValid = false;
+        const prefKeys = Object.keys(input.preferences);
+        for (let p = 0; p < prefKeys.length; p++) {
+          const pKey = prefKeys[p];
           if (pKey !== 'speed' && pKey !== 'snapAngle') {
             rejected.push('preferences.' + pKey);
           }
         }
         if (hasOwn(input.preferences, 'speed') && input.preferences.speed !== undefined) {
-          var sp = validateSpeed(input.preferences.speed);
+          const sp = validateSpeed(input.preferences.speed);
           if (sp.ok) {
             prefsOut.speed = sp.value;
             prefHasValid = true;
@@ -250,7 +211,7 @@
           }
         }
         if (hasOwn(input.preferences, 'snapAngle') && input.preferences.snapAngle !== undefined) {
-          var sa = validateSnapAngle(input.preferences.snapAngle);
+          const sa = validateSnapAngle(input.preferences.snapAngle);
           if (sa.ok) {
             prefsOut.snapAngle = sa.value;
             prefHasValid = true;
@@ -270,14 +231,14 @@
       } else if (!isPlainObject(input.destination)) {
         rejected.push('destination');
       } else {
-        var destKeys = Object.keys(input.destination);
-        for (var d = 0; d < destKeys.length; d++) {
+        const destKeys = Object.keys(input.destination);
+        for (let d = 0; d < destKeys.length; d++) {
           if (destKeys[d] !== 'name' && destKeys[d] !== 'url') {
             rejected.push('destination.' + destKeys[d]);
           }
         }
-        var dName = validateDestinationName(input.destination.name);
-        var dUrl = validateHttpsUrl(input.destination.url);
+        const dName = validateDestinationName(input.destination.name);
+        const dUrl = validateHttpsUrl(input.destination.url);
         if (!dName.ok) {
           rejected.push('destination.name');
         }
@@ -292,8 +253,8 @@
 
     return {
       ok: rejected.length === 0,
-      selection: selection,
-      rejected: rejected
+      selection,
+      rejected
     };
   }
 
@@ -301,7 +262,7 @@
     if (!win || typeof win.postMessage !== 'function' || typeof win.addEventListener !== 'function') {
       return { ok: false, reason: 'no-window' };
     }
-    var isTop = false;
+    let isTop;
     try {
       isTop = (win === win.top);
     } catch (_err) {
@@ -310,11 +271,11 @@
     if (!isTop) {
       return { ok: false, reason: 'not-top-window' };
     }
-    var origin = win.location && typeof win.location.origin === 'string' ? win.location.origin : '';
+    const origin = win.location && typeof win.location.origin === 'string' ? win.location.origin : '';
     if (!origin || origin === 'null') {
       return { ok: false, reason: 'opaque-origin' };
     }
-    var parsed;
+    let parsed;
     try {
       parsed = new URL(origin);
     } catch (_err) {
@@ -323,19 +284,19 @@
     if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.origin !== origin) {
       return { ok: false, reason: 'unsupported-origin' };
     }
-    return { ok: true, win: win, origin: origin };
+    return { ok: true, win, origin };
   }
 
   function generateNonce(win) {
-    var bytes = new Uint8Array(16);
-    var cryptoObj = (win && win.crypto) || (typeof crypto !== 'undefined' ? crypto : null);
+    const bytes = new Uint8Array(16);
+    const cryptoObj = (win && win.crypto) || (typeof crypto !== 'undefined' ? crypto : null);
     if (!cryptoObj || typeof cryptoObj.getRandomValues !== 'function') {
       throw new Error('AWorldsClient requires crypto.getRandomValues for nonce generation.');
     }
     cryptoObj.getRandomValues(bytes);
-    var hex = '';
-    for (var i = 0; i < bytes.length; i++) {
-      var b = bytes[i];
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i];
       hex += (b < 16 ? '0' : '') + b.toString(16);
     }
     return hex;
@@ -345,14 +306,14 @@
     if (!doc || !doc.currentScript || typeof doc.currentScript.getAttribute !== 'function') {
       return SUPPORTED_CAPABILITIES.slice();
     }
-    var attr = doc.currentScript.getAttribute('data-aw-capabilities');
+    const attr = doc.currentScript.getAttribute('data-aw-capabilities');
     if (!attr || !attr.trim()) {
       return SUPPORTED_CAPABILITIES.slice();
     }
-    var parts = attr.split(',');
-    var cleaned = [];
-    for (var i = 0; i < parts.length; i++) {
-      var item = parts[i].trim();
+    const parts = attr.split(',');
+    const cleaned = [];
+    for (let i = 0; i < parts.length; i++) {
+      const item = parts[i].trim();
       if (item) cleaned.push(item);
     }
     return normalizeCapabilities(cleaned);
@@ -362,7 +323,7 @@
     if (!doc || !doc.currentScript || typeof doc.currentScript.getAttribute !== 'function') {
       return true;
     }
-    var attr = doc.currentScript.getAttribute('data-aw-auto');
+    const attr = doc.currentScript.getAttribute('data-aw-auto');
     if (typeof attr === 'string' && attr.trim().toLowerCase() === 'false') {
       return false;
     }
@@ -370,36 +331,36 @@
   }
 
   function createClient(win, options) {
-    var opts = isPlainObject(options) ? options : {};
-    var doc = win && win.document ? win.document : null;
-    var defaultCapabilities = normalizeCapabilities(
+    const opts = isPlainObject(options) ? options : {};
+    const doc = win && win.document ? win.document : null;
+    const defaultCapabilities = normalizeCapabilities(
       opts.capabilities !== undefined ? opts.capabilities : readDeclarativeCapabilities(doc)
     );
-    var defaultTimeoutMs = (typeof opts.timeoutMs === 'number' && opts.timeoutMs >= 0)
+    const defaultTimeoutMs = (typeof opts.timeoutMs === 'number' && opts.timeoutMs >= 0)
       ? opts.timeoutMs
       : DEFAULT_TIMEOUT_MS;
 
-    var destroyed = false;
-    var status = 'idle';
-    var selectionSource = 'none';
-    var latestNonce = null;
-    var requestedCapabilities = defaultCapabilities.slice();
-    var responseTimer = null;
-    var inRequest = false;
-    var consecutiveReadyCount = 0;
+    let destroyed = false;
+    let status = 'idle';
+    let selectionSource = 'none';
+    let latestNonce = null;
+    let requestedCapabilities = defaultCapabilities.slice();
+    let responseTimer = null;
+    let inRequest = false;
+    let consecutiveReadyCount = 0;
 
-    var activeAvatarUrl = null;
-    var avatarEnforceGuest = false;
-    var activePreferences = {};
-    var activeDestination = null;
-    var pendingDestination = null;
+    let activeAvatarUrl = null;
+    let avatarEnforceGuest = false;
+    let activePreferences = {};
+    let activeDestination = null;
+    let pendingDestination = null;
 
-    var controlsState = new WeakMap();
-    var boundElements = new WeakSet();
-    var mutationObserver = null;
+    const controlsState = new WeakMap();
+    const boundElements = new WeakSet();
+    let mutationObserver = null;
 
     function clonePreferences(prefs) {
-      var out = {};
+      const out = {};
       if (prefs.speed !== undefined) out.speed = prefs.speed;
       if (prefs.snapAngle !== undefined) out.snapAngle = prefs.snapAngle;
       return out;
@@ -408,7 +369,7 @@
     function getState() {
       return {
         version: PROTOCOL_VERSION,
-        status: status,
+        status,
         source: selectionSource,
         capabilities: requestedCapabilities.slice(),
         selection: {
@@ -424,22 +385,22 @@
 
     function emitChange() {
       if (destroyed || !win) return;
-      var detail = getState();
-      var CustomEventCtor = win.CustomEvent || (typeof CustomEvent !== 'undefined' ? CustomEvent : null);
+      const detail = getState();
+      const CustomEventCtor = win.CustomEvent || (typeof CustomEvent !== 'undefined' ? CustomEvent : null);
       if (typeof win.dispatchEvent === 'function' && CustomEventCtor) {
         try {
-          win.dispatchEvent(new CustomEventCtor('aw-client-change', { detail: detail }));
+          win.dispatchEvent(new CustomEventCtor('aw-client-change', { detail }));
         } catch (_err) {
-          // Ignore dispatch errors in restricted environments.
+
         }
       }
       if (doc && typeof doc.querySelector === 'function') {
-        var scene = doc.querySelector('a-scene');
+        const scene = doc.querySelector('a-scene');
         if (scene && typeof scene.dispatchEvent === 'function' && CustomEventCtor) {
           try {
-            scene.dispatchEvent(new CustomEventCtor('aw-client-change', { detail: detail, bubbles: true }));
+            scene.dispatchEvent(new CustomEventCtor('aw-client-change', { detail, bubbles: true }));
           } catch (_err2) {
-            // Ignore scene dispatch errors.
+
           }
         }
       }
@@ -473,10 +434,10 @@
         try {
           if (el.closest('[aw-remote]')) return true;
         } catch (_err) {
-          // Fall through to parent walk.
+
         }
       }
-      var cur = el;
+      let cur = el;
       while (cur) {
         if (
           (typeof cur.hasAttribute === 'function' && cur.hasAttribute('aw-remote')) ||
@@ -493,7 +454,7 @@
       if (!el || isRemoteElement(el) || !el.components || !el.components['aw-avatar']) {
         return false;
       }
-      var comp = el.components['aw-avatar'];
+      const comp = el.components['aw-avatar'];
       if (!comp || !comp.data || typeof el.setAttribute !== 'function') {
         return false;
       }
@@ -516,13 +477,13 @@
       if (!el || isRemoteElement(el) || !el.components || !el.components['aw-controls']) {
         return false;
       }
-      var comp = el.components['aw-controls'];
+      const comp = el.components['aw-controls'];
       if (!comp || !comp.data || typeof el.setAttribute !== 'function') {
         return false;
       }
 
-      var rec = controlsState.get(el);
-      var changed = false;
+      let rec = controlsState.get(el);
+      let changed = false;
 
       if (activePreferences.speed !== undefined) {
         if (!rec) {
@@ -538,7 +499,7 @@
           changed = true;
         }
       } else if (rec && rec.speedApplied) {
-        var restoreSpeed = rec.origSpeed;
+        const restoreSpeed = rec.origSpeed;
         rec.speedApplied = false;
         rec.origSpeed = undefined;
         if (restoreSpeed !== undefined && comp.data.speed !== restoreSpeed) {
@@ -561,7 +522,7 @@
           changed = true;
         }
       } else if (rec && rec.snapAngleApplied) {
-        var restoreSnap = rec.origSnapAngle;
+        const restoreSnap = rec.origSnapAngle;
         rec.snapAngleApplied = false;
         rec.origSnapAngle = undefined;
         if (restoreSnap !== undefined && comp.data.snapAngle !== restoreSnap) {
@@ -577,13 +538,12 @@
       if (!pendingDestination || !el || !el.components || !el.components['aw-menu']) {
         return false;
       }
-      var menu = el.components['aw-menu'];
+      const menu = el.components['aw-menu'];
       if (!menu || typeof menu.addSite !== 'function') {
         return false;
       }
-      // Explicitly add only the single approved destination to saved sites.
-      // Never emit aw-portal-place or trigger automatic portal placement.
-      var dest = pendingDestination;
+
+      const dest = pendingDestination;
       pendingDestination = null;
       menu.addSite(dest.url, dest.name);
       return true;
@@ -606,26 +566,26 @@
     function sync() {
       if (destroyed || !doc) return;
 
-      var scenes = queryAll('a-scene');
-      for (var s = 0; s < scenes.length; s++) {
+      const scenes = queryAll('a-scene');
+      for (let s = 0; s < scenes.length; s++) {
         bindElementListeners(scenes[s]);
       }
 
-      var avatarEls = queryAll('[aw-avatar]');
-      for (var a = 0; a < avatarEls.length; a++) {
+      const avatarEls = queryAll('[aw-avatar]');
+      for (let a = 0; a < avatarEls.length; a++) {
         if (isRemoteElement(avatarEls[a])) continue;
         bindElementListeners(avatarEls[a]);
         applyAvatarToElement(avatarEls[a]);
       }
 
-      var controlEls = queryAll('[aw-controls]');
-      for (var c = 0; c < controlEls.length; c++) {
+      const controlEls = queryAll('[aw-controls]');
+      for (let c = 0; c < controlEls.length; c++) {
         bindElementListeners(controlEls[c]);
         applyControlsToElement(controlEls[c]);
       }
 
-      var menuEls = queryAll('[aw-menu]');
-      for (var m = 0; m < menuEls.length; m++) {
+      const menuEls = queryAll('[aw-menu]');
+      for (let m = 0; m < menuEls.length; m++) {
         bindElementListeners(menuEls[m]);
         if (pendingDestination) {
           applyDestinationToMenu(menuEls[m]);
@@ -651,8 +611,7 @@
       }
 
       if (replaceMode) {
-        // Authoritative snapshot (e.g. extension grant update):
-        // any omitted avatar or preference reverts to guest / original site value.
+
         if (hasOwn(validated, 'avatar') && validated.avatar && validated.avatar.url) {
           activeAvatarUrl = validated.avatar.url;
           avatarEnforceGuest = true;
@@ -685,7 +644,7 @@
           pendingDestination = null;
         }
       } else {
-        // Manual partial import: only update fields explicitly provided.
+
         if (hasOwn(validated, 'avatar')) {
           if (validated.avatar === null) {
             activeAvatarUrl = null;
@@ -730,7 +689,7 @@
         return { sent: false, nonce: null, capabilities: [], reason: 'destroyed' };
       }
 
-      var ctx = getTrustedTopContext(win);
+      const ctx = getTrustedTopContext(win);
       if (!ctx.ok) {
         clearResponseTimer();
         status = 'unsupported';
@@ -738,11 +697,11 @@
         return { sent: false, nonce: null, capabilities: [], reason: ctx.reason };
       }
 
-      var rOpts = isPlainObject(reqOptions) ? reqOptions : {};
-      var caps = rOpts.capabilities !== undefined
+      const rOpts = isPlainObject(reqOptions) ? reqOptions : {};
+      const caps = rOpts.capabilities !== undefined
         ? normalizeCapabilities(rOpts.capabilities)
         : defaultCapabilities.slice();
-      var timeoutMs = (typeof rOpts.timeoutMs === 'number' && rOpts.timeoutMs >= 0)
+      const timeoutMs = (typeof rOpts.timeoutMs === 'number' && rOpts.timeoutMs >= 0)
         ? rOpts.timeoutMs
         : defaultTimeoutMs;
 
@@ -750,20 +709,20 @@
         consecutiveReadyCount = 0;
       }
 
-      var nonce = generateNonce(win);
+      const nonce = generateNonce(win);
       latestNonce = nonce;
       requestedCapabilities = caps.slice();
       status = 'pending';
       clearResponseTimer();
 
       if (timeoutMs > 0) {
-        var setT = (win && typeof win.setTimeout === 'function') ? win.setTimeout : setTimeout;
+        const setT = (win && typeof win.setTimeout === 'function') ? win.setTimeout : setTimeout;
         responseTimer = setT(function () {
           responseTimer = null;
           if (destroyed || latestNonce !== nonce || status !== 'pending') {
             return;
           }
-          var wasExtension = selectionSource === 'extension';
+          const wasExtension = selectionSource === 'extension';
           status = 'missing';
           if (wasExtension) {
             selectionSource = 'none';
@@ -782,7 +741,7 @@
           {
             type: MSG_REQUEST,
             version: PROTOCOL_VERSION,
-            nonce: nonce,
+            nonce,
             capabilities: caps.slice()
           },
           ctx.origin
@@ -791,17 +750,17 @@
         inRequest = false;
       }
 
-      return { sent: true, nonce: nonce, capabilities: caps.slice() };
+      return { sent: true, nonce, capabilities: caps.slice() };
     }
 
     function apply(selection, applyOptions) {
       if (destroyed) {
         return { ok: false, applied: {}, rejected: ['destroyed'], state: getState() };
       }
-      var aOpts = isPlainObject(applyOptions) ? applyOptions : {};
-      var replaceMode = Boolean(aOpts.replace);
-      var checked = validateSelection(selection, SUPPORTED_CAPABILITIES);
-      var hasAnyValid = Object.keys(checked.selection).length > 0;
+      const aOpts = isPlainObject(applyOptions) ? applyOptions : {};
+      const replaceMode = Boolean(aOpts.replace);
+      const checked = validateSelection(selection, SUPPORTED_CAPABILITIES);
+      const hasAnyValid = Object.keys(checked.selection).length > 0;
 
       if (hasAnyValid || (replaceMode && checked.ok)) {
         clearResponseTimer();
@@ -851,7 +810,7 @@
     }
 
     function handleResponseMessage(data) {
-      // Must match latest active 32-hex nonce strictly.
+
       if (typeof data.nonce !== 'string' || !NONCE_RE.test(data.nonce) || data.nonce !== latestNonce) {
         return;
       }
@@ -859,7 +818,6 @@
       clearResponseTimer();
       consecutiveReadyCount = 0;
 
-      // Version mismatch on a response to our request -> incompatible.
       if (data.version !== PROTOCOL_VERSION) {
         status = 'incompatible';
         selectionSource = 'none';
@@ -868,7 +826,7 @@
         return;
       }
 
-      var respStatus = data.status;
+      const respStatus = data.status;
       if (typeof respStatus !== 'string' || VALID_STATUSES.indexOf(respStatus) === -1) {
         status = 'incompatible';
         selectionSource = 'none';
@@ -878,7 +836,7 @@
       }
 
       if (respStatus !== 'ok') {
-        // denied | revoked | incompatible: ignore any selection, restore guest + original prefs.
+
         status = respStatus;
         selectionSource = 'none';
         restoreDefaults(true);
@@ -886,26 +844,24 @@
         return;
       }
 
-      // status === 'ok'
       if (data.selection === undefined || data.selection === null) {
         applyValidatedSelection({}, true, 'extension', 'ok');
         return;
       }
 
-      var checked = validateSelection(data.selection, requestedCapabilities);
+      const checked = validateSelection(data.selection, requestedCapabilities);
       applyValidatedSelection(checked.selection, true, 'extension', 'ok');
     }
 
     function onMessage(event) {
       if (destroyed || !event) return;
-      var ctx = getTrustedTopContext(win);
+      const ctx = getTrustedTopContext(win);
       if (!ctx.ok) return;
 
-      // Strictly enforce both source and exact origin.
       if (event.source !== ctx.win) return;
       if (event.origin !== ctx.origin) return;
 
-      var data = event.data;
+      const data = event.data;
       if (!isPlainObject(data)) return;
 
       if (data.type === MSG_READY) {
@@ -927,10 +883,10 @@
       if (typeof doc.addEventListener === 'function' && doc.readyState === 'loading') {
         doc.addEventListener('DOMContentLoaded', onDomReady);
       }
-      var MO = win && typeof win.MutationObserver === 'function'
+      const MO = win && typeof win.MutationObserver === 'function'
         ? win.MutationObserver
         : (typeof MutationObserver === 'function' ? MutationObserver : null);
-      var rootNode = doc.documentElement || doc.body;
+      const rootNode = doc.documentElement || doc.body;
       if (MO && rootNode) {
         try {
           mutationObserver = new MO(function () {
@@ -963,7 +919,7 @@
         try {
           mutationObserver.disconnect();
         } catch (_err) {
-          // Ignore disconnect errors.
+
         }
         mutationObserver = null;
       }
@@ -977,24 +933,23 @@
     return Object.freeze({
       version: PROTOCOL_VERSION,
       capabilities: SUPPORTED_CAPABILITIES,
-      request: request,
-      apply: apply,
-      reset: reset,
-      getState: getState,
-      sync: sync,
-      destroy: destroy,
-      validateSelection: validateSelection
+      request,
+      apply,
+      reset,
+      getState,
+      sync,
+      destroy,
+      validateSelection
     });
   }
 
-  // Idempotent guard if script is included more than once.
   if (global && global.AWorldsClient && global.AWorldsClient.__awClientAdapter === true) {
     return;
   }
 
-  var autoClient = createClient(global, {});
+  const autoClient = createClient(global, {});
 
-  var api = Object.freeze({
+  const api = Object.freeze({
     __awClientAdapter: true,
     version: PROTOCOL_VERSION,
     capabilities: SUPPORTED_CAPABILITIES,
@@ -1004,7 +959,7 @@
     getState: autoClient.getState,
     sync: autoClient.sync,
     destroy: autoClient.destroy,
-    validateSelection: validateSelection,
+    validateSelection,
     createClient: function (win, opts) {
       return createClient(win || global, opts);
     }

@@ -34,11 +34,6 @@ async function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   }
 }
 
-/**
- * HTTP handler for opt-in private room challenge issuance (and optional
- * standalone admission check). Returns true if the request was handled, or
- * false so existing routes like GET /health remain untouched.
- */
 export function createHttpChallengeHandler(
   gate,
   { challengePath = '/private/challenge', admitPath = null } = {}
@@ -112,10 +107,6 @@ export function createHttpChallengeHandler(
   };
 }
 
-/**
- * Socket.IO middleware for private rooms. Sockets connecting to public rooms
- * without privateRoom auth pass straight through without alteration.
- */
 export function createSocketIoMiddleware(gate) {
   return async function awPrivateSocketMiddleware(socket, next) {
     try {
@@ -154,11 +145,6 @@ export function createSocketIoMiddleware(gate) {
   };
 }
 
-/**
- * EasyRTC authenticate + roomJoin hooks modeled on relay.mjs.
- * Public apps/rooms delegate directly to publicAuthenticate/publicRoomJoin so
- * live public rooms are completely isolated and unaffected.
- */
 export function createEasyRtcHooks(
   gate,
   { publicAuthenticate, publicRoomJoin, privateRoomJoin } = {}
@@ -218,17 +204,13 @@ export function createEasyRtcHooks(
     if (!gate.isAdmissionActive(admission, { origin, app, room })) {
       return next(new Error('private_admission_mismatch_or_expired'));
     }
-    // EasyRTC requires a real connectionRoomObj and a room delta after authorization.
+
     return privateRoomJoin(conn, room, params, next);
   }
 
   return { authenticate, roomJoin };
 }
 
-/**
- * Isolated local HTTP server demonstrating the challenge + admission middleware
- * alongside a standard GET /health endpoint. Never binds publicly by default.
- */
 export function createPrivateAdmissionServer({ gate, host = '127.0.0.1', port = 0 }) {
   const handlePrivate = createHttpChallengeHandler(gate, {
     challengePath: '/private/challenge',
@@ -265,7 +247,7 @@ export function createPrivateAdmissionServer({ gate, host = '127.0.0.1', port = 
       });
     },
     stop() {
-      return new Promise((resolve) => server.close(() => resolve()));
+      return new Promise((resolve) => { server.close(() => resolve()); });
     }
   };
 }

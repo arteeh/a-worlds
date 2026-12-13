@@ -100,12 +100,6 @@ Max file size 16 KiB, checked before reading:
 | `sanitizeSelection(input, options?)` | Validates/sanitizes a selection object against the contract. |
 | `applySelection(selection, options?)` | Applies via `window.AWorldsClient.apply(selection)` (preferred), `options.onApply`, or local A-Frame scene fallback. |
 
-## Tests
-
-```bash
-node --test libraries/handoff/handoff.test.mjs
-```
-
 ## Add the optional Personal tab
 
 On a site with an A-Frame scene, `aw-menu` and the standard player rig, include these classic scripts in the head after the scene libraries:

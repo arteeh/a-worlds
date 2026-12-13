@@ -36,7 +36,6 @@ TURN_REALM="${TURN_REALM:-}"
 TURN_SECRET_FILE="${TURN_SECRET_FILE:-/run/secrets/turn_secret}"
 [ -r "$TURN_SECRET_FILE" ] || fail "TURN_SECRET_FILE is missing or unreadable ($TURN_SECRET_FILE)"
 TURN_SECRET="$(tr -d '\r' < "$TURN_SECRET_FILE")"
-# Strip a single trailing newline if present while rejecting embedded newlines/spaces.
 TURN_SECRET="${TURN_SECRET%"$(printf '\n')"}"
 [ "${#TURN_SECRET}" -ge 32 ] || fail "TURN shared secret must be at least 32 characters"
 ! has_whitespace "$TURN_SECRET" || fail "TURN shared secret must not contain whitespace or newlines"
@@ -137,7 +136,6 @@ CONF="${TURN_CONF_PATH:-/tmp/turnserver.conf}"
     printf 'no-tls\n'
   fi
 
-  # Block private, link-local, metadata, CGNAT, and documentation peer ranges (SSRF protection).
   printf 'denied-peer-ip=0.0.0.0-0.255.255.255\n'
   printf 'denied-peer-ip=10.0.0.0-10.255.255.255\n'
   printf 'denied-peer-ip=100.64.0.0-100.127.255.255\n'

@@ -1,8 +1,3 @@
-/**
- * Pure local state model for the A-Worlds Personal Client extension.
- * All persisted values are strictly validated; no secrets are stored or exposed.
- */
-
 import {
   DEFAULT_SNAP_ANGLE,
   DEFAULT_SPEED,
@@ -442,10 +437,6 @@ export function clearHistory(state) {
   };
 }
 
-/**
- * Records a visit ONLY when opt-in history is enabled AND guest mode is off.
- * Never exposed to any webpage.
- */
 export function recordHistoryVisit(state, { url, title }, clock) {
   if (!state.historyEnabled || state.guestMode) {
     return state;
@@ -467,13 +458,6 @@ export function recordHistoryVisit(state, { url, title }, clock) {
   };
 }
 
-/**
- * Resolves what selection an exact origin may receive for the given requested capabilities.
- * - Guest mode -> denied, empty selection.
- * - Unapproved exact origin (including wrong port!) -> denied, empty selection.
- * - Only returns intersection of requested capabilities and per-site grants.
- * - Never broadcasts savedSites; destination is ONLY included when explicitly supplied.
- */
 export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilities, { destination = null } = {}) {
   const exactOrigin = parseExactOrigin(rawOrigin);
   if (!exactOrigin || state.guestMode) {
@@ -521,7 +505,6 @@ export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilitie
     selection: sanitizeSelection(rawSelection)
   };
 }
-
 
 export function addOrUpdateContact(state, { keyId, publicKey, nickname }, clock) {
   if (!isValidKeyId(keyId)) return { ok: false, error: 'Invalid contact keyId.' };
@@ -627,10 +610,6 @@ export function exportState(state, clock) {
   };
 }
 
-/**
- * Imports wardrobe, preferences, and saved sites from an export payload.
- * Intentionally NEVER imports browser site grants so permissions cannot be silently elevated.
- */
 export function importState(currentState, rawPayload) {
   if (!isPlainObject(rawPayload) || rawPayload.format !== EXPORT_FORMAT) {
     return { ok: false, error: 'Unsupported backup file format.' };
@@ -645,7 +624,6 @@ export function importState(currentState, rawPayload) {
     grants: currentState.grants
   });
 
-  // Preserve current browser-approved grants and clear stale per-site avatar overrides if missing.
   const validAvatarIds = new Set(imported.wardrobe.map((item) => item.id));
   const grants = {};
   for (const [origin, grant] of Object.entries(currentState.grants)) {

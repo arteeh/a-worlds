@@ -19,8 +19,7 @@ export async function createFileReplayStore(dirPath) {
     const filePath = join(bucketDir, `${hash}.json`);
     let fh;
     try {
-      // O_CREAT | O_EXCL guarantees kernel-level atomic consume across concurrent
-      // requests and server processes; durability persists across restarts.
+
       fh = await open(filePath, 'wx', 0o600);
     } catch (err) {
       if (err && err.code === 'EEXIST') {
@@ -61,7 +60,7 @@ export async function createFileReplayStore(dirPath) {
           removed += 1;
         }
       } catch {
-        // Leave unreadable entries intact rather than risking premature replay allowance.
+
       }
     }
     return removed;

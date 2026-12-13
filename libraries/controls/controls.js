@@ -1,12 +1,3 @@
-/* A-Worlds shared locomotion and input controls (A-Frame 1.8.0 classic script).
- *
- * Registers the `aw-controls` component for a player rig (`#rig`):
- * - Desktop keyboard (WASD / Arrow keys, Shift to run, Space to jump)
- * - Touch joystick (`#joy` with `#knob`, touch jumping disabled)
- * - Tracked VR controllers (left thumbstick move, right thumbstick head-relative snap turn, right A jump, left Y menu toggle)
- * - Generic demo bounds (`circle` / `box`), site-overridable `component.constrain(from, to)`, and optional `component.groundHeight(point)`
- * - Scene DOM events: emits `aw-menu-toggle`, listens for `aw-menu-change` (`{ open: boolean }`)
- */
 (function (root) {
   'use strict';
 
@@ -311,26 +302,12 @@
       }
     },
 
-    /* ---------- public API ---------- */
-
-    /**
-     * Site-overridable navigation constraint.
-     * Receives world-space THREE.Vector3 foot positions (`from`, `to`) on the ground surface
-     * and returns the constrained world-space point (or null/undefined to reject movement).
-     */
-    constrain(from, to) {
+    constrain(_from, to) {
       return this.applyBounds(to, this._boundsOut);
     },
 
-    /**
-     * Optional site-overridable floor height sampler `(point) => y`.
-     * When set, finite return values override the floor height returned by `constrain()`.
-     */
     groundHeight: null,
 
-    /**
-     * Apply the built-in schema bounds (`circle` / `box` / `none`) to a world-space point.
-     */
     applyBounds(point, out) {
       const target = out || new THREE.Vector3();
       target.copy(point);
@@ -387,10 +364,6 @@
       this._resetJoystick();
     },
 
-    /**
-     * Request a single jump when grounded and active.
-     * Returns true if a jump was queued, false if ignored (airborne, suspended, or disabled).
-     */
     jump() {
       if (this.isSuspended() || !this.data.jump) return false;
       if (!this._grounded || this._jumpQueued) return false;
@@ -410,10 +383,6 @@
       this._bindJoystick();
     },
 
-    /**
-     * Rotate the player rig around the visitor's world head position by `degrees`
-     * (+degrees turns left / CCW, -degrees turns right / CW).
-     */
     snapTurnBy(degrees) {
       if (!Number.isFinite(degrees) || degrees === 0) return;
       const rig = this.el.object3D;
@@ -439,10 +408,8 @@
       }
     },
 
-    /* ---------- frame update ---------- */
-
     tick(_time, dt) {
-      // Opening the menu captures input, not gravity. Finish landing even with the menu up.
+
       const inactive = this.isSuspended();
       if (inactive && (this._grounded || this._paused || !this.data.enabled)) return;
       if (!(dt > 0)) return;
@@ -481,7 +448,7 @@
         this._getHorizontalForward(camera, this._forward);
         const run = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) ? this.data.runMultiplier : 1;
         const dist = this.data.speed * run * stepSec;
-        // forward * z + right * x, where right = (-f.z, 0, f.x)
+
         dx = (this._forward.x * input.z - this._forward.z * input.x) * dist;
         dz = (this._forward.z * input.z + this._forward.x * input.x) * dist;
       }
@@ -509,7 +476,7 @@
       const tz = target.z;
 
       if (typeof this.groundHeight === 'function') {
-        let sampledY = NaN;
+        let sampledY;
         try {
           sampledY = this.groundHeight(target);
         } catch (_err) {
@@ -560,8 +527,6 @@
       this._lastRigPos.copy(rig.position);
       this._hasLastPos = true;
     },
-
-    /* ---------- input helpers ---------- */
 
     _readMoveInput() {
       const k = this.keys;
@@ -618,7 +583,7 @@
       if (out.lengthSq() > EPSILON) {
         return out.normalize();
       }
-      // Pitch is near +/-90 deg: derive horizontal forward from camera world right axis.
+
       if (camera.matrixWorld && typeof this._right.setFromMatrixColumn === 'function') {
         this._right.setFromMatrixColumn(camera.matrixWorld, 0);
         this._right.y = 0;
@@ -643,8 +608,6 @@
       const deg = Math.abs(this.data.snapAngle);
       this.snapTurnBy(x > 0 ? -deg : deg);
     },
-
-    /* ---------- event listeners ---------- */
 
     _onKeyDown(e) {
       if (this.isSuspended()) return;
@@ -725,7 +688,7 @@
     },
 
     _onLeftYButtonDown() {
-      // Intentionally stays active while menu is open so Y can also close the menu.
+
       if (!this.data.enabled || this._paused) return;
       if (typeof this.el.dispatchEvent === 'function') {
         this.el.dispatchEvent(createBubblingEvent('aw-menu-toggle', {
@@ -771,8 +734,6 @@
       this._aButtonDown = false;
       this._rightUsesThumbstick = false;
     },
-
-    /* ---------- controller binding ---------- */
 
     _bindControllers() {
       const nextLeft = findController(this.el, this.el.sceneEl, this.data.leftHand, 'left');
@@ -834,8 +795,6 @@
       this._unbindRight();
     },
 
-    /* ---------- touch joystick (#joy / #knob) ---------- */
-
     _bindJoystick() {
       const selector = this.data.joystick;
       let nextPad = null;
@@ -884,7 +843,7 @@
             this._joyPad.releasePointerCapture(this._joyPointerId);
           }
         } catch (_err) {
-          // Ignore if pointer capture is already released.
+
         }
       }
       this._joyPointerId = null;
@@ -921,7 +880,7 @@
         try {
           this._joyPad.setPointerCapture(this._joyPointerId);
         } catch (_err) {
-          // Ignore synthetic events without an active browser pointer.
+
         }
       }
       this._updateJoystickFromPointer(e);

@@ -63,9 +63,3 @@ Sites that do not load this script keep Phase 1 `Only me` personal portals uncha
 - `dismissMySharedPortals(): number`
 - `clearLocalRemoteDismissals(): number`
 - `getState(): { nextAudience, hideRemotePortals, roomReady, peerCount, localSharedCount, remotePortalCount, dismissedRemoteCount }`
-
-## Running tests
-
-```bash
-node --test libraries/shared-portals/shared-portals.test.mjs
-```

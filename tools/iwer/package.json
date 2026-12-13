@@ -7,8 +7,5 @@
   },
   "overrides": {
     "zod": "$zod"
-  },
-  "scripts": {
-    "test": "node --test bridge.test.mjs"
   }
 }

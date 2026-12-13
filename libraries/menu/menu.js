@@ -1,41 +1,26 @@
-/* global AFRAME */
-/**
- * A-Worlds In-Scene Menu (aw-menu)
- *
- * Standalone A-Frame 1.8.0 classic script implementing an in-scene 3D menu,
- * local per-origin saved-sites manager, author-registered site panels, and an
- * in-scene virtual keyboard for WebXR, desktop pointer, and touch input.
- *
- * Scene DOM bubbling events:
- *   Listens:
- *     - aw-menu-toggle
- *   Emits:
- *     - aw-menu-change   detail: { open: boolean }
- *     - aw-portal-place  detail: { url: string, title: string }
- */
 (function (global) {
   'use strict';
 
-  var MAIN_CANVAS_W = 1024;
-  var MAIN_CANVAS_H = 700;
-  var KB_CANVAS_W = 1024;
-  var KB_CANVAS_H = 380;
-  var MAX_VISIBLE_TABS = 5;
-  var CONTENT_LEFT = 16;
-  var CONTENT_TOP = 90;
-  var CONTENT_WIDTH = MAIN_CANVAS_W - 32;
-  var CONTENT_BOTTOM = MAIN_CANVAS_H - 16;
-  var CONTENT_HEIGHT = CONTENT_BOTTOM - CONTENT_TOP;
-  var MAX_URL_LENGTH = 2048;
-  var MAX_TITLE_LENGTH = 80;
-  var POINTER_TAP_SLOP_PX = 14;
-  var XR_DRAG_SLOP_PX = 18;
-  var SCROLL_KEY_STEP = 90;
-  var SCROLL_WHEEL_LINE_PX = 32;
-  var CLICK_DEDUPE_MS = 45;
-  var KB_GAP_M = 0.035;
+  const MAIN_CANVAS_W = 1024;
+  const MAIN_CANVAS_H = 700;
+  const KB_CANVAS_W = 1024;
+  const KB_CANVAS_H = 380;
+  const MAX_VISIBLE_TABS = 5;
+  const CONTENT_LEFT = 16;
+  const CONTENT_TOP = 90;
+  const CONTENT_WIDTH = MAIN_CANVAS_W - 32;
+  const CONTENT_BOTTOM = MAIN_CANVAS_H - 16;
+  const CONTENT_HEIGHT = CONTENT_BOTTOM - CONTENT_TOP;
+  const MAX_URL_LENGTH = 2048;
+  const MAX_TITLE_LENGTH = 80;
+  const POINTER_TAP_SLOP_PX = 14;
+  const XR_DRAG_SLOP_PX = 18;
+  const SCROLL_KEY_STEP = 90;
+  const SCROLL_WHEEL_LINE_PX = 32;
+  const CLICK_DEDUPE_MS = 45;
+  const KB_GAP_M = 0.035;
 
-  var COLORS = {
+  const COLORS = {
     bg: 'rgba(15, 23, 42, 0.96)',
     panelBorder: 'rgba(148, 163, 184, 0.36)',
     card: '#1e293b',
@@ -66,12 +51,12 @@
     keySpecialHover: '#1e293b'
   };
 
-  var FONT_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-  var FONT_MONO = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+  const FONT_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  const FONT_MONO = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
-  var BARE_HOST_RE = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:[/?#].*)?$/;
+  const BARE_HOST_RE = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:[/?#].*)?$/;
 
-  var KEYBOARD_ROWS = [
+  const KEYBOARD_ROWS = [
     [
       { label: 'https://', value: 'https://', w: 1.75, special: true },
       { label: '.com', value: '.com', w: 1.15, special: true },
@@ -134,13 +119,9 @@
     ]
   ];
 
-  // ---------------------------------------------------------------------------
-  // Pure helpers
-  // ---------------------------------------------------------------------------
-
   function sanitizeTitle(raw, fallback) {
-    var str = typeof raw === 'string' ? raw : '';
-    str = str.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    let str = typeof raw === 'string' ? raw : '';
+    str = str.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
     if (str.length > MAX_TITLE_LENGTH) {
       str = str.slice(0, MAX_TITLE_LENGTH).trim();
     }
@@ -151,9 +132,9 @@
   }
 
   function defaultTitleFromUrl(parsed) {
-    var host = parsed.hostname || 'Site';
+    const host = parsed.hostname || 'Site';
     if (parsed.pathname && parsed.pathname !== '/') {
-      var trimmedPath = parsed.pathname.replace(/\/+$/, '');
+      const trimmedPath = parsed.pathname.replace(/\/+$/, '');
       if (trimmedPath && trimmedPath.length <= 28) {
         return host + trimmedPath;
       }
@@ -165,25 +146,25 @@
     if (typeof raw !== 'string') {
       return { ok: false, error: 'Enter a valid https:// URL.' };
     }
-    var trimmed = raw.trim();
+    const trimmed = raw.trim();
     if (!trimmed) {
       return { ok: false, error: 'URL cannot be empty.' };
     }
     if (trimmed.length > MAX_URL_LENGTH) {
       return { ok: false, error: 'URL is too long.' };
     }
-    if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) {
+    if (/[\s\p{Cc}]/u.test(trimmed)) {
       return { ok: false, error: 'URL cannot contain spaces or control characters.' };
     }
 
-    var candidate = trimmed;
+    let candidate = trimmed;
     if (allowImplicitHttps && candidate.indexOf('://') === -1 && candidate.indexOf(':') === -1) {
       if (BARE_HOST_RE.test(candidate)) {
         candidate = 'https://' + candidate;
       }
     }
 
-    var parsed;
+    let parsed;
     try {
       parsed = new URL(candidate);
     } catch (_err) {
@@ -211,8 +192,8 @@
 
   function formatDisplayUrl(site) {
     try {
-      var parsed = new URL(site.url);
-      var suffix = parsed.pathname === '/' && !parsed.search && !parsed.hash
+      const parsed = new URL(site.url);
+      const suffix = parsed.pathname === '/' && !parsed.search && !parsed.hash
         ? ''
         : parsed.pathname + parsed.search + parsed.hash;
       return parsed.origin + suffix;
@@ -222,8 +203,8 @@
   }
 
   function makeSiteId(url, index) {
-    var hash = 2166136261;
-    for (var i = 0; i < url.length; i++) {
+    let hash = 2166136261;
+    for (let i = 0; i < url.length; i++) {
       hash ^= url.charCodeAt(i);
       hash = (hash + (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24)) >>> 0;
     }
@@ -241,8 +222,8 @@
   }
 
   function createSafeStorage(win, key) {
-    var storageObj = null;
-    var available = false;
+    let storageObj = null;
+    let available = false;
 
     try {
       if (win && win.localStorage &&
@@ -266,7 +247,7 @@
           return fallbackValue;
         }
         try {
-          var raw = storageObj.getItem(storageKey);
+          const raw = storageObj.getItem(storageKey);
           if (raw === null || raw === undefined || raw === '') {
             return fallbackValue;
           }
@@ -294,23 +275,23 @@
     if (!Array.isArray(rawList)) {
       return [];
     }
-    var seen = Object.create(null);
-    var result = [];
-    for (var i = 0; i < rawList.length; i++) {
-      var entry = rawList[i];
+    const seen = Object.create(null);
+    const result = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const entry = rawList[i];
       if (!entry || typeof entry !== 'object') {
         continue;
       }
-      var check = normalizeHttpsUrl(entry.url, false);
+      const check = normalizeHttpsUrl(entry.url, false);
       if (!check.ok || seen[check.url]) {
         continue;
       }
       seen[check.url] = true;
-      var id = typeof entry.id === 'string' && entry.id.trim()
+      const id = typeof entry.id === 'string' && entry.id.trim()
         ? entry.id.trim()
         : makeSiteId(check.url, result.length);
       result.push({
-        id: id,
+        id,
         url: check.url,
         title: sanitizeTitle(entry.title, check.defaultTitle),
         origin: check.origin,
@@ -324,7 +305,7 @@
     if (!el || typeof el !== 'object') {
       return false;
     }
-    var tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+    const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
       return true;
     }
@@ -335,9 +316,9 @@
   }
 
   function computeMenuPose(camPos, camForward, distance) {
-    var fx = camForward.x;
-    var fz = camForward.z;
-    var len = Math.sqrt(fx * fx + fz * fz);
+    let fx = camForward.x;
+    let fz = camForward.z;
+    const len = Math.sqrt(fx * fx + fz * fz);
     if (len < 0.001) {
       fx = 0;
       fz = -1;
@@ -345,7 +326,7 @@
       fx /= len;
       fz /= len;
     }
-    var dist = typeof distance === 'number' && isFinite(distance) && distance > 0.2 ? distance : 1.5;
+    const dist = typeof distance === 'number' && isFinite(distance) && distance > 0.2 ? distance : 1.5;
     return {
       position: {
         x: camPos.x + fx * dist,
@@ -358,10 +339,10 @@
   }
 
   function computeCameraPinnedPose(camPos, camForward, distance, yShift, fallbackYawRad) {
-    var fx = camForward.x;
-    var fy = camForward.y;
-    var fz = camForward.z;
-    var len = Math.sqrt(fx * fx + fy * fy + fz * fz);
+    let fx = camForward.x;
+    let fy = camForward.y;
+    let fz = camForward.z;
+    const len = Math.sqrt(fx * fx + fy * fy + fz * fz);
     if (len < 1e-6) {
       fx = 0;
       fy = 0;
@@ -371,17 +352,17 @@
       fy /= len;
       fz /= len;
     }
-    var dist = typeof distance === 'number' && isFinite(distance) && distance > 0.2 ? distance : 1.5;
-    var shift = typeof yShift === 'number' && isFinite(yShift) ? yShift : 0;
-    var horiz = Math.sqrt(fx * fx + fz * fz);
-    var pitchRad = Math.atan2(fy, horiz);
-    var yawRad = horiz > 1e-5
+    const dist = typeof distance === 'number' && isFinite(distance) && distance > 0.2 ? distance : 1.5;
+    const shift = typeof yShift === 'number' && isFinite(yShift) ? yShift : 0;
+    const horiz = Math.sqrt(fx * fx + fz * fz);
+    const pitchRad = Math.atan2(fy, horiz);
+    const yawRad = horiz > 1e-5
       ? Math.atan2(-fx, -fz)
       : (typeof fallbackYawRad === 'number' && isFinite(fallbackYawRad) ? fallbackYawRad : 0);
-    var upX = Math.sin(pitchRad) * Math.sin(yawRad);
-    var upY = Math.cos(pitchRad);
-    var upZ = Math.sin(pitchRad) * Math.cos(yawRad);
-    var rad2deg = 180 / Math.PI;
+    const upX = Math.sin(pitchRad) * Math.sin(yawRad);
+    const upY = Math.cos(pitchRad);
+    const upZ = Math.sin(pitchRad) * Math.cos(yawRad);
+    const rad2deg = 180 / Math.PI;
     return {
       position: {
         x: camPos.x + fx * dist + upX * shift,
@@ -393,13 +374,13 @@
         y: yawRad * rad2deg,
         z: 0
       },
-      yawRad: yawRad
+      yawRad
     };
   }
 
   function clampTabOffset(offset, totalPanels, maxVisible, activeIndex, ensureActive) {
-    var maxOffset = Math.max(0, totalPanels - maxVisible);
-    var next = typeof offset === 'number' && isFinite(offset) ? Math.floor(offset) : 0;
+    const maxOffset = Math.max(0, totalPanels - maxVisible);
+    let next = typeof offset === 'number' && isFinite(offset) ? Math.floor(offset) : 0;
     if (next < 0) next = 0;
     if (next > maxOffset) next = maxOffset;
     if (ensureActive && typeof activeIndex === 'number' && activeIndex >= 0 && activeIndex < totalPanels) {
@@ -418,8 +399,8 @@
     if (!clipRect) {
       return region;
     }
-    var top = Math.max(region.y, clipRect.top);
-    var bottom = Math.min(region.y + region.h, clipRect.bottom);
+    const top = Math.max(region.y, clipRect.top);
+    const bottom = Math.min(region.y + region.h, clipRect.bottom);
     if (bottom <= top) {
       return null;
     }
@@ -436,49 +417,42 @@
   }
 
   function computeResponsiveFit(opts) {
-    // Keep physical 1:1 scale in immersive XR sessions.
+
     if (opts.inXr) {
       return { scale: 1, yShift: 0 };
     }
-    var dist = typeof opts.distance === 'number' && isFinite(opts.distance) && opts.distance > 0.2
+    const dist = typeof opts.distance === 'number' && isFinite(opts.distance) && opts.distance > 0.2
       ? opts.distance
       : 1.5;
-    var fovDeg = typeof opts.fovDeg === 'number' && isFinite(opts.fovDeg) && opts.fovDeg > 10 && opts.fovDeg < 160
+    const fovDeg = typeof opts.fovDeg === 'number' && isFinite(opts.fovDeg) && opts.fovDeg > 10 && opts.fovDeg < 160
       ? opts.fovDeg
       : 80;
-    var aspect = typeof opts.aspect === 'number' && isFinite(opts.aspect) && opts.aspect > 0.2
+    const aspect = typeof opts.aspect === 'number' && isFinite(opts.aspect) && opts.aspect > 0.2
       ? opts.aspect
       : 1.333;
 
-    var visH = 2 * dist * Math.tan((fovDeg * Math.PI) / 360);
-    var visW = visH * aspect;
+    const visH = 2 * dist * Math.tan((fovDeg * Math.PI) / 360);
+    const visW = visH * aspect;
 
-    // Portrait phones get near full width; desktop fills ~84% width / ~78% height.
-    var widthFill = aspect < 0.85 ? 0.94 : 0.84;
-    var heightFill = opts.keyboardActive ? 0.84 : 0.78;
-    var kbHeight = opts.width * (KB_CANVAS_H / KB_CANVAS_W);
-    var totalH = opts.keyboardActive ? (opts.height + KB_GAP_M + kbHeight) : opts.height;
+    const widthFill = aspect < 0.85 ? 0.94 : 0.84;
+    const heightFill = opts.keyboardActive ? 0.84 : 0.78;
+    const kbHeight = opts.width * (KB_CANVAS_H / KB_CANVAS_W);
+    const totalH = opts.keyboardActive ? (opts.height + KB_GAP_M + kbHeight) : opts.height;
 
-    var scaleW = (visW * widthFill) / opts.width;
-    var scaleH = (visH * heightFill) / totalH;
-    var scale = Math.min(scaleW, scaleH);
+    const scaleW = (visW * widthFill) / opts.width;
+    const scaleH = (visH * heightFill) / totalH;
+    let scale = Math.min(scaleW, scaleH);
     if (!isFinite(scale) || scale <= 0) {
       scale = 1;
     }
     scale = Math.max(0.25, Math.min(2.4, scale));
 
-    // When keyboard is open below the main panel, shift the assembly slightly up
-    // so main + keyboard stay vertically centered in the viewport.
-    var yShift = opts.keyboardActive ? ((kbHeight + KB_GAP_M) * 0.45 * scale) : 0;
-    return { scale: scale, yShift: yShift };
+    const yShift = opts.keyboardActive ? ((kbHeight + KB_GAP_M) * 0.45 * scale) : 0;
+    return { scale, yShift };
   }
 
-  // ---------------------------------------------------------------------------
-  // Canvas drawing helpers
-  // ---------------------------------------------------------------------------
-
   function roundRectPath(ctx, x, y, w, h, r) {
-    var radius = Math.min(r, w / 2, h / 2);
+    const radius = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
     ctx.moveTo(x + radius, y);
     ctx.lineTo(x + w - radius, y);
@@ -507,7 +481,7 @@
 
   function measureTextWidth(ctx, text) {
     if (ctx && typeof ctx.measureText === 'function') {
-      var m = ctx.measureText(text);
+      const m = ctx.measureText(text);
       if (m && typeof m.width === 'number') {
         return m.width;
       }
@@ -516,15 +490,15 @@
   }
 
   function truncateText(ctx, text, maxWidth) {
-    var str = String(text || '');
+    const str = String(text || '');
     if (measureTextWidth(ctx, str) <= maxWidth) {
       return str;
     }
-    var ellipsis = '...';
-    var lo = 0;
-    var hi = str.length;
+    const ellipsis = '...';
+    let lo = 0;
+    let hi = str.length;
     while (lo < hi) {
-      var mid = Math.ceil((lo + hi) / 2);
+      const mid = Math.ceil((lo + hi) / 2);
       if (measureTextWidth(ctx, str.slice(0, mid) + ellipsis) <= maxWidth) {
         lo = mid;
       } else {
@@ -542,18 +516,14 @@
   }
 
   function hitTestRegions(regions, x, y) {
-    for (var i = regions.length - 1; i >= 0; i--) {
-      var r = regions[i];
+    for (let i = regions.length - 1; i >= 0; i--) {
+      const r = regions[i];
       if (!r.disabled && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
         return r;
       }
     }
     return null;
   }
-
-  // ---------------------------------------------------------------------------
-  // A-Frame component registration
-  // ---------------------------------------------------------------------------
 
   if (typeof AFRAME === 'undefined' || !AFRAME || typeof AFRAME.registerComponent !== 'function') {
     return;
@@ -574,7 +544,7 @@
     init: function () {
       this._THREE = AFRAME.THREE || global.THREE;
       this.isOpen = false;
-      this._mode = 'list'; // 'list' | 'add'
+      this._mode = 'list';
       this._activePanelId = 'saved-sites';
       this._scrollY = 0;
       this._maxScrollY = 0;
@@ -610,14 +580,12 @@
       this._suspendedWasdControls = [];
       this._savedTouchAction = null;
 
-      // Storage (per-origin localStorage with graceful in-memory fallback)
       this._storage = createSafeStorage(global, this.data.storageKey);
       this.storageAvailable = this._storage.isAvailable();
       this._sites = parseStoredSites(this._storage.readJson(this.data.storageKey, []));
 
       this._refreshCurrentName();
 
-      // Bind event handlers
       this._onMenuToggleEvent = this._onMenuToggleEvent.bind(this);
       this._onKeyDown = this._onKeyDown.bind(this);
       this._onPaste = this._onPaste.bind(this);
@@ -642,11 +610,9 @@
       this._onKbRayLeave = this._makeRayLeaveHandler('keyboard');
       this._onKbXrClick = this._makeXrClickHandler('keyboard');
 
-      // Build 3D scene nodes and optional HUD button
       this._buildEntities();
       this._syncHudButton();
 
-      // Register listeners
       this.el.addEventListener('aw-menu-toggle', this._onMenuToggleEvent);
       this.el.addEventListener('renderstart', this._onRenderStart);
       this.el.addEventListener('enter-vr', this._onEnterVr);
@@ -734,10 +700,6 @@
       this._destroyEntities();
     },
 
-    // -------------------------------------------------------------------------
-    // Public API
-    // -------------------------------------------------------------------------
-
     open: function () {
       if (this.isOpen) {
         this._syncPoseForMode();
@@ -813,15 +775,15 @@
     },
 
     addSite: function (url, title) {
-      var check = normalizeHttpsUrl(url, false);
+      const check = normalizeHttpsUrl(url, false);
       if (!check.ok) {
         return null;
       }
-      var existing = this._findSiteByUrl(check.url);
+      const existing = this._findSiteByUrl(check.url);
       if (existing) {
         return cloneSite(existing);
       }
-      var site = {
+      const site = {
         id: makeSiteId(check.url, this._sites.length),
         url: check.url,
         title: sanitizeTitle(title, check.defaultTitle),
@@ -838,30 +800,30 @@
     },
 
     _refreshCurrentName: async function () {
-      var here = normalizeHttpsUrl(global.location?.href || '', false);
+      const here = normalizeHttpsUrl(global.location?.href || '', false);
       if (!here.ok) return;
-      var site = this._findSiteByUrl(here.url);
+      const site = this._findSiteByUrl(here.url);
       if (!site) return;
-      var name = sanitizeTitle(global.document?.title, here.defaultTitle);
-      // Only request the current site's declared manifest, never saved destinations.
+      let name = sanitizeTitle(global.document?.title, here.defaultTitle);
+
       try {
-        var link = global.document.querySelector('link[rel~="a-worlds"]');
+        const link = global.document.querySelector('link[rel~="a-worlds"]');
         if (link && new URL(link.href).origin === here.origin) {
-          var res = await global.fetch(link.href, {
+          const res = await global.fetch(link.href, {
             credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
             signal: global.AbortSignal.timeout(3500)
           });
           if (res.ok && Number(res.headers.get('Content-Length')) <= 32768) {
-            var json = await res.text();
+            const json = await res.text();
             if (json.length <= 32768) {
-              var manifest = JSON.parse(json);
+              const manifest = JSON.parse(json);
               if (manifest.manifestVersion === '1.0' && new URL(manifest.url).origin === here.origin) {
                 name = sanitizeTitle(manifest.name, name);
               }
             }
           }
         }
-      } catch (_) { /* Missing or invalid metadata: use the document title. */ }
+      } catch (_) {   }
       if (this._findSiteByUrl(here.url) !== site || site.title === name) return;
       site.title = name;
       this._persistSites();
@@ -870,11 +832,11 @@
     },
 
     removeSite: function (idOrUrl) {
-      var idx = this._findSiteIndex(idOrUrl);
+      const idx = this._findSiteIndex(idOrUrl);
       if (idx === -1) {
         return false;
       }
-      var removed = this._sites.splice(idx, 1)[0];
+      const removed = this._sites.splice(idx, 1)[0];
       if (this._confirmForgetId === removed.id) {
         this._confirmForgetId = null;
       }
@@ -895,8 +857,8 @@
     },
 
     addCurrentPage: function () {
-      var loc = global.location && typeof global.location.href === 'string' ? global.location.href : '';
-      var check = normalizeHttpsUrl(loc, false);
+      const loc = global.location && typeof global.location.href === 'string' ? global.location.href : '';
+      const check = normalizeHttpsUrl(loc, false);
       if (!check.ok) {
         this._setStatus('Only https:// sites can be saved.', 'error');
         this._markDirty(true, false);
@@ -905,7 +867,7 @@
         }
         return null;
       }
-      var existing = this._findSiteByUrl(check.url);
+      const existing = this._findSiteByUrl(check.url);
       if (existing) {
         this._setStatus('Already saved: ' + existing.title, 'info');
         this._markDirty(true, false);
@@ -914,8 +876,8 @@
         }
         return cloneSite(existing);
       }
-      var docTitle = global.document && typeof global.document.title === 'string' ? global.document.title : '';
-      var added = this.addSite(check.url, docTitle || check.defaultTitle);
+      const docTitle = global.document && typeof global.document.title === 'string' ? global.document.title : '';
+      const added = this.addSite(check.url, docTitle || check.defaultTitle);
       if (added) {
         this._refreshCurrentName();
         this._setStatus('Saved ' + added.title, 'success');
@@ -928,23 +890,23 @@
     },
 
     placePortal: function (idOrUrlOrObj) {
-      var url = '';
-      var title = '';
+      let url;
+      let title;
 
       if (idOrUrlOrObj && typeof idOrUrlOrObj === 'object') {
-        var checkObj = normalizeHttpsUrl(idOrUrlOrObj.url, false);
+        const checkObj = normalizeHttpsUrl(idOrUrlOrObj.url, false);
         if (!checkObj.ok) {
           return false;
         }
         url = checkObj.url;
         title = sanitizeTitle(idOrUrlOrObj.title, checkObj.defaultTitle);
       } else {
-        var site = this._findSite(idOrUrlOrObj);
+        const site = this._findSite(idOrUrlOrObj);
         if (site) {
           url = site.url;
           title = site.title;
         } else {
-          var checkRaw = normalizeHttpsUrl(idOrUrlOrObj, false);
+          const checkRaw = normalizeHttpsUrl(idOrUrlOrObj, false);
           if (!checkRaw.ok) {
             return false;
           }
@@ -953,14 +915,13 @@
         }
       }
 
-      var shared = this.el.components && this.el.components['aw-shared-portals'];
-      if (this.isOpen && shared?.chooseAudience?.({url: url, title: title})) return true;
-      // Close first so controls resume and menu .aw-hit targets are cleared
-      // before portals enters placement mode.
+      const shared = this.el.components && this.el.components['aw-shared-portals'];
+      if (this.isOpen && shared?.chooseAudience?.({url, title})) return true;
+
       if (this.isOpen) {
         this.close();
       }
-      this._emitSceneEvent('aw-portal-place', { url: url, title: title });
+      this._emitSceneEvent('aw-portal-place', { url, title });
       return true;
     },
 
@@ -968,19 +929,19 @@
       if (!panelDef || typeof panelDef !== 'object') {
         return false;
       }
-      var id = typeof panelDef.id === 'string' ? panelDef.id.trim() : '';
+      const id = typeof panelDef.id === 'string' ? panelDef.id.trim() : '';
       if (!id || id === 'saved-sites') {
         return false;
       }
-      var entry = {
-        id: id,
+      const entry = {
+        id,
         title: sanitizeTitle(panelDef.title, id),
         order: typeof panelDef.order === 'number' && isFinite(panelDef.order) ? panelDef.order : 100,
         items: Array.isArray(panelDef.items) ? panelDef.items : null,
         getItems: typeof panelDef.getItems === 'function' ? panelDef.getItems : null
       };
-      var idx = -1;
-      for (var i = 0; i < this._customPanels.length; i++) {
+      let idx = -1;
+      for (let i = 0; i < this._customPanels.length; i++) {
         if (this._customPanels[i].id === id) {
           idx = i;
           break;
@@ -1003,9 +964,9 @@
     },
 
     unregisterPanel: function (id) {
-      var key = typeof id === 'string' ? id.trim() : '';
-      var idx = -1;
-      for (var i = 0; i < this._customPanels.length; i++) {
+      const key = typeof id === 'string' ? id.trim() : '';
+      let idx = -1;
+      for (let i = 0; i < this._customPanels.length; i++) {
         if (this._customPanels[i].id === key) {
           idx = i;
           break;
@@ -1025,10 +986,10 @@
     },
 
     getPanels: function () {
-      var panels = [
+      const panels = [
         { id: 'saved-sites', title: 'Saved sites', builtin: true }
       ];
-      for (var i = 0; i < this._customPanels.length; i++) {
+      for (let i = 0; i < this._customPanels.length; i++) {
         panels.push({
           id: this._customPanels[i].id,
           title: this._customPanels[i].title,
@@ -1039,8 +1000,8 @@
     },
 
     selectPanel: function (id) {
-      var panels = this.getPanels();
-      for (var i = 0; i < panels.length; i++) {
+      const panels = this.getPanels();
+      for (let i = 0; i < panels.length; i++) {
         if (panels[i].id === id) {
           this._activePanelId = id;
           this._mode = 'list';
@@ -1074,16 +1035,12 @@
       }
     },
 
-    // -------------------------------------------------------------------------
-    // Scene entity & Three.js mesh lifecycle
-    // -------------------------------------------------------------------------
-
     _buildEntities: function () {
-      var doc = global.document;
+      const doc = global.document;
       if (!doc) {
         return;
       }
-      var THREE = this._THREE;
+      const THREE = this._THREE;
 
       this._rootEl = doc.createElement('a-entity');
       this._rootEl.setAttribute('data-aw-menu-root', '');
@@ -1116,7 +1073,7 @@
         );
         this._mainEl.setObject3D('mesh', this._mainMeshBundle.mesh);
 
-        var kbHeight = this.data.width * (KB_CANVAS_H / KB_CANVAS_W);
+        const kbHeight = this.data.width * (KB_CANVAS_H / KB_CANVAS_W);
         this._kbMeshBundle = this._createPanelMesh(
           this._kbCanvas,
           this.data.width,
@@ -1125,8 +1082,8 @@
         );
         this._kbEl.setObject3D('mesh', this._kbMeshBundle.mesh);
 
-        var backGeo = new THREE.PlaneGeometry(this.data.width, this.data.height);
-        var backMat = new THREE.MeshBasicMaterial({
+        const backGeo = new THREE.PlaneGeometry(this.data.width, this.data.height);
+        const backMat = new THREE.MeshBasicMaterial({
           color: 0x0f172a,
           transparent: true,
           opacity: 0.92,
@@ -1161,8 +1118,8 @@
     },
 
     _createPanelMesh: function (canvas, width, height, renderOrder) {
-      var THREE = this._THREE;
-      var texture = new THREE.CanvasTexture(canvas);
+      const THREE = this._THREE;
+      const texture = new THREE.CanvasTexture(canvas);
       if (THREE.SRGBColorSpace !== undefined) {
         texture.colorSpace = THREE.SRGBColorSpace;
       } else if (THREE.sRGBEncoding !== undefined) {
@@ -1174,23 +1131,23 @@
       }
       texture.generateMipmaps = false;
 
-      var geometry = new THREE.PlaneGeometry(width, height);
-      var material = new THREE.MeshBasicMaterial({
+      const geometry = new THREE.PlaneGeometry(width, height);
+      const material = new THREE.MeshBasicMaterial({
         map: texture,
-        // A modal must stay legible even beside a wall or inside a doorway.
+
         depthTest: false,
         depthWrite: false,
         transparent: true,
         side: THREE.FrontSide
       });
-      var mesh = new THREE.Mesh(geometry, material);
+      const mesh = new THREE.Mesh(geometry, material);
       mesh.renderOrder = typeof renderOrder === 'number' ? renderOrder : 900;
       mesh.frustumCulled = false;
       return {
-        texture: texture,
-        geometry: geometry,
-        material: material,
-        mesh: mesh
+        texture,
+        geometry,
+        material,
+        mesh
       };
     },
 
@@ -1247,8 +1204,8 @@
       if (!this._kbEl) {
         return;
       }
-      var kbHeight = this.data.width * (KB_CANVAS_H / KB_CANVAS_W);
-      var yOffset = -(this.data.height / 2 + kbHeight / 2 + KB_GAP_M);
+      const kbHeight = this.data.width * (KB_CANVAS_H / KB_CANVAS_W);
+      const yOffset = -(this.data.height / 2 + kbHeight / 2 + KB_GAP_M);
       if (this._isInXr()) {
         this._kbEl.setAttribute('position', '0 ' + yOffset.toFixed(4) + ' 0.055');
         this._kbEl.setAttribute('rotation', '-14 0 0');
@@ -1259,19 +1216,19 @@
     },
 
     _updatePlaneDimensions: function () {
-      var THREE = this._THREE;
+      const THREE = this._THREE;
       if (!THREE || !this._mainMeshBundle || !this._kbMeshBundle) {
         return;
       }
-      var newMainGeo = new THREE.PlaneGeometry(this.data.width, this.data.height);
+      const newMainGeo = new THREE.PlaneGeometry(this.data.width, this.data.height);
       if (this._mainMeshBundle.geometry && this._mainMeshBundle.geometry.dispose) {
         this._mainMeshBundle.geometry.dispose();
       }
       this._mainMeshBundle.geometry = newMainGeo;
       this._mainMeshBundle.mesh.geometry = newMainGeo;
 
-      var kbHeight = this.data.width * (KB_CANVAS_H / KB_CANVAS_W);
-      var newKbGeo = new THREE.PlaneGeometry(this.data.width, kbHeight);
+      const kbHeight = this.data.width * (KB_CANVAS_H / KB_CANVAS_W);
+      const newKbGeo = new THREE.PlaneGeometry(this.data.width, kbHeight);
       if (this._kbMeshBundle.geometry && this._kbMeshBundle.geometry.dispose) {
         this._kbMeshBundle.geometry.dispose();
       }
@@ -1279,7 +1236,7 @@
       this._kbMeshBundle.mesh.geometry = newKbGeo;
 
       if (this._backMeshBundle) {
-        var newBackGeo = new THREE.PlaneGeometry(this.data.width, this.data.height);
+        const newBackGeo = new THREE.PlaneGeometry(this.data.width, this.data.height);
         if (this._backMeshBundle.geometry && this._backMeshBundle.geometry.dispose) {
           this._backMeshBundle.geometry.dispose();
         }
@@ -1291,12 +1248,12 @@
 
     _getViewportAspect: function () {
       if (this._canvas && typeof this._canvas.getBoundingClientRect === 'function') {
-        var rect = this._canvas.getBoundingClientRect();
+        const rect = this._canvas.getBoundingClientRect();
         if (rect && rect.width > 0 && rect.height > 0) {
           return rect.width / rect.height;
         }
       }
-      var camera = this.el && this.el.camera;
+      const camera = this.el && this.el.camera;
       if (camera && typeof camera.aspect === 'number' && isFinite(camera.aspect) && camera.aspect > 0) {
         return camera.aspect;
       }
@@ -1307,12 +1264,12 @@
     },
 
     _computeCurrentFit: function () {
-      var camera = this.el && this.el.camera;
-      var fovDeg = camera && typeof camera.fov === 'number' ? camera.fov : 80;
+      const camera = this.el && this.el.camera;
+      const fovDeg = camera && typeof camera.fov === 'number' ? camera.fov : 80;
       return computeResponsiveFit({
         inXr: this._isInXr(),
         distance: this.data.distance,
-        fovDeg: fovDeg,
+        fovDeg,
         aspect: this._getViewportAspect(),
         width: this.data.width,
         height: this.data.height,
@@ -1331,7 +1288,7 @@
       if (!this._basePose) {
         return;
       }
-      var fit = this._computeCurrentFit();
+      const fit = this._computeCurrentFit();
       this._rootEl.setAttribute('scale', { x: fit.scale, y: fit.scale, z: fit.scale });
       this._rootEl.setAttribute('position', {
         x: this._basePose.position.x,
@@ -1360,20 +1317,20 @@
       if (!this._rootEl) {
         return;
       }
-      var THREE = this._THREE;
-      var camera = this.el && this.el.camera;
-      var fit = this._computeCurrentFit();
-      var dist = typeof this.data.distance === 'number' && isFinite(this.data.distance) && this.data.distance > 0.2
+      const THREE = this._THREE;
+      const camera = this.el && this.el.camera;
+      const fit = this._computeCurrentFit();
+      const dist = typeof this.data.distance === 'number' && isFinite(this.data.distance) && this.data.distance > 0.2
         ? this.data.distance
         : 1.5;
 
-      var camPos = { x: 0, y: 1.6, z: 0 };
-      var camForward = { x: 0, y: 0, z: -1 };
-      var camQuat = null;
+      let camPos = { x: 0, y: 1.6, z: 0 };
+      let camForward = { x: 0, y: 0, z: -1 };
+      let camQuat = null;
 
       if (camera && THREE && typeof THREE.Vector3 === 'function') {
-        var posVec = new THREE.Vector3();
-        var dirVec = new THREE.Vector3();
+        const posVec = new THREE.Vector3();
+        const dirVec = new THREE.Vector3();
         if (typeof camera.updateMatrixWorld === 'function') {
           camera.updateMatrixWorld(true);
         }
@@ -1391,18 +1348,18 @@
         }
       }
 
-      var pos;
-      var rotDeg;
+      let pos;
+      let rotDeg;
       if (camQuat && THREE && typeof THREE.Vector3 === 'function' && typeof THREE.Euler === 'function') {
-        var fwdVec = new THREE.Vector3(0, 0, -1).applyQuaternion(camQuat);
-        var upVec = new THREE.Vector3(0, 1, 0).applyQuaternion(camQuat);
+        const fwdVec = new THREE.Vector3(0, 0, -1).applyQuaternion(camQuat);
+        const upVec = new THREE.Vector3(0, 1, 0).applyQuaternion(camQuat);
         pos = {
           x: camPos.x + fwdVec.x * dist + upVec.x * fit.yShift,
           y: camPos.y + fwdVec.y * dist + upVec.y * fit.yShift,
           z: camPos.z + fwdVec.z * dist + upVec.z * fit.yShift
         };
-        var euler = new THREE.Euler(0, 0, 0, 'YXZ').setFromQuaternion(camQuat, 'YXZ');
-        var rad2deg = 180 / Math.PI;
+        const euler = new THREE.Euler(0, 0, 0, 'YXZ').setFromQuaternion(camQuat, 'YXZ');
+        const rad2deg = 180 / Math.PI;
         rotDeg = {
           x: euler.x * rad2deg,
           y: euler.y * rad2deg,
@@ -1410,7 +1367,7 @@
         };
         this._lastFlatYawRad = euler.y;
       } else {
-        var pinned = computeCameraPinnedPose(camPos, camForward, dist, fit.yShift, this._lastFlatYawRad);
+        const pinned = computeCameraPinnedPose(camPos, camForward, dist, fit.yShift, this._lastFlatYawRad);
         pos = pinned.position;
         rotDeg = pinned.rotationDeg;
         this._lastFlatYawRad = pinned.yawRad;
@@ -1428,7 +1385,7 @@
         if (camQuat && this._rootEl.object3D.quaternion && typeof this._rootEl.object3D.quaternion.copy === 'function') {
           this._rootEl.object3D.quaternion.copy(camQuat);
         } else if (this._rootEl.object3D.rotation && typeof this._rootEl.object3D.rotation.set === 'function') {
-          var deg2rad = Math.PI / 180;
+          const deg2rad = Math.PI / 180;
           this._rootEl.object3D.rotation.set(rotDeg.x * deg2rad, rotDeg.y * deg2rad, rotDeg.z * deg2rad, 'YXZ');
         }
         if (this._rootEl.object3D.scale && typeof this._rootEl.object3D.scale.set === 'function') {
@@ -1444,14 +1401,14 @@
       if (!this._rootEl) {
         return;
       }
-      var THREE = this._THREE;
-      var camera = this.el && this.el.camera;
-      var camPos = { x: 0, y: 1.6, z: 0 };
-      var camForward = { x: 0, y: 0, z: -1 };
+      const THREE = this._THREE;
+      const camera = this.el && this.el.camera;
+      let camPos = { x: 0, y: 1.6, z: 0 };
+      let camForward = { x: 0, y: 0, z: -1 };
 
       if (camera && THREE && typeof THREE.Vector3 === 'function') {
-        var posVec = new THREE.Vector3();
-        var dirVec = new THREE.Vector3();
+        const posVec = new THREE.Vector3();
+        const dirVec = new THREE.Vector3();
         if (typeof camera.updateMatrixWorld === 'function') {
           camera.updateMatrixWorld(true);
         }
@@ -1465,7 +1422,7 @@
         }
       }
 
-      var pose = computeMenuPose(camPos, camForward, this.data.distance);
+      const pose = computeMenuPose(camPos, camForward, this.data.distance);
       this._basePose = pose;
       this._rootEl.setAttribute('position', pose.position);
       this._rootEl.setAttribute('rotation', { x: 0, y: pose.rotationYDeg, z: 0 });
@@ -1487,17 +1444,13 @@
       this._applyResponsiveFit();
     },
 
-    // -------------------------------------------------------------------------
-    // Flat-screen look, pointer-lock & movement capture
-    // -------------------------------------------------------------------------
-
     _collectControlEntities: function (componentName) {
-      var found = [];
-      var seen = new Set();
+      const found = [];
+      const seen = new Set();
       function add(el) {
         if (!el || seen.has(el)) return;
-        var hasComp = Boolean(el.components && el.components[componentName]);
-        var hasAttr = typeof el.hasAttribute === 'function' && el.hasAttribute(componentName);
+        const hasComp = Boolean(el.components && el.components[componentName]);
+        const hasAttr = typeof el.hasAttribute === 'function' && el.hasAttribute(componentName);
         if (hasComp || hasAttr) {
           seen.add(el);
           found.push(el);
@@ -1507,8 +1460,8 @@
         add(this.el.camera.el);
       }
       if (this.el && typeof this.el.querySelectorAll === 'function') {
-        var list = this.el.querySelectorAll('[' + componentName + ']');
-        for (var i = 0; i < list.length; i++) {
+        const list = this.el.querySelectorAll('[' + componentName + ']');
+        for (let i = 0; i < list.length; i++) {
           add(list[i]);
         }
       }
@@ -1516,12 +1469,12 @@
     },
 
     _isControlComponentEnabled: function (el, componentName) {
-      var comp = el && el.components && el.components[componentName];
+      const comp = el && el.components && el.components[componentName];
       if (comp && comp.data && typeof comp.data.enabled === 'boolean') {
         return comp.data.enabled;
       }
       if (el && typeof el.getAttribute === 'function') {
-        var attr = el.getAttribute(componentName);
+        const attr = el.getAttribute(componentName);
         if (attr && typeof attr === 'object' && typeof attr.enabled === 'boolean') {
           return attr.enabled;
         }
@@ -1540,23 +1493,23 @@
       this._suspendedLookControls = [];
       this._suspendedWasdControls = [];
 
-      var doc = global.document;
+      const doc = global.document;
       if (doc && doc.pointerLockElement && typeof doc.exitPointerLock === 'function') {
         try {
           doc.exitPointerLock();
-        } catch (err) {
-          // Ignore pointer lock exit errors in headless/sandboxed environments.
+        } catch {
+
         }
       }
 
-      var lookEls = this._collectControlEntities('look-controls');
-      for (var i = 0; i < lookEls.length; i++) {
-        var el = lookEls[i];
+      const lookEls = this._collectControlEntities('look-controls');
+      for (let i = 0; i < lookEls.length; i++) {
+        const el = lookEls[i];
         if (!this._isControlComponentEnabled(el, 'look-controls')) {
           continue;
         }
         this._suspendedLookControls.push(el);
-        var lc = el.components && el.components['look-controls'];
+        const lc = el.components && el.components['look-controls'];
         if (lc) {
           if ('mouseDown' in lc) lc.mouseDown = false;
           if ('touchStarted' in lc) lc.touchStarted = false;
@@ -1569,17 +1522,17 @@
         }
       }
 
-      var wasdEls = this._collectControlEntities('wasd-controls');
-      for (var j = 0; j < wasdEls.length; j++) {
-        var wel = wasdEls[j];
+      const wasdEls = this._collectControlEntities('wasd-controls');
+      for (let j = 0; j < wasdEls.length; j++) {
+        const wel = wasdEls[j];
         if (!this._isControlComponentEnabled(wel, 'wasd-controls')) {
           continue;
         }
         this._suspendedWasdControls.push(wel);
-        var wc = wel.components && wel.components['wasd-controls'];
+        const wc = wel.components && wel.components['wasd-controls'];
         if (wc && wc.keys && typeof wc.keys === 'object') {
-          var keyNames = Object.keys(wc.keys);
-          for (var k = 0; k < keyNames.length; k++) {
+          const keyNames = Object.keys(wc.keys);
+          for (let k = 0; k < keyNames.length; k++) {
             delete wc.keys[keyNames[k]];
           }
         }
@@ -1603,9 +1556,9 @@
       }
       this._controlsSuspended = false;
 
-      for (var i = 0; i < this._suspendedLookControls.length; i++) {
-        var el = this._suspendedLookControls[i];
-        var lc = el && el.components && el.components['look-controls'];
+      for (let i = 0; i < this._suspendedLookControls.length; i++) {
+        const el = this._suspendedLookControls[i];
+        const lc = el && el.components && el.components['look-controls'];
         if (lc) {
           if ('mouseDown' in lc) lc.mouseDown = false;
           if ('touchStarted' in lc) lc.touchStarted = false;
@@ -1619,9 +1572,9 @@
       }
       this._suspendedLookControls = [];
 
-      for (var j = 0; j < this._suspendedWasdControls.length; j++) {
-        var wel = this._suspendedWasdControls[j];
-        var wc = wel && wel.components && wel.components['wasd-controls'];
+      for (let j = 0; j < this._suspendedWasdControls.length; j++) {
+        const wel = this._suspendedWasdControls[j];
+        const wc = wel && wel.components && wel.components['wasd-controls'];
         if (wel && typeof wel.setAttribute === 'function') {
           wel.setAttribute('wasd-controls', 'enabled', true);
         }
@@ -1637,10 +1590,6 @@
       this._savedTouchAction = null;
     },
 
-    // -------------------------------------------------------------------------
-    // Hit target management (.aw-hit) & raycaster refresh
-    // -------------------------------------------------------------------------
-
     _isKeyboardActive: function () {
       return this.isOpen &&
         this._activePanelId === 'saved-sites' &&
@@ -1652,7 +1601,7 @@
       if (!this._kbEl) {
         return;
       }
-      var show = this._isKeyboardActive();
+      const show = this._isKeyboardActive();
       this._kbEl.setAttribute('visible', show);
       if (!show) {
         this._hoveredRegion.keyboard = null;
@@ -1661,7 +1610,7 @@
     },
 
     _updateHitTargets: function (previousHitClass) {
-      var hitClass = this.data.hitClass || 'aw-hit';
+      const hitClass = this.data.hitClass || 'aw-hit';
       if (previousHitClass && previousHitClass !== hitClass) {
         if (this._mainEl && this._mainEl.classList) {
           this._mainEl.classList.remove(previousHitClass);
@@ -1694,29 +1643,25 @@
       if (!this.el || typeof this.el.querySelectorAll !== 'function') {
         return;
       }
-      var els = this.el.querySelectorAll('[raycaster]');
-      for (var i = 0; i < els.length; i++) {
-        var rc = els[i].components && els[i].components.raycaster;
+      const els = this.el.querySelectorAll('[raycaster]');
+      for (let i = 0; i < els.length; i++) {
+        const rc = els[i].components && els[i].components.raycaster;
         if (rc && typeof rc.refreshObjects === 'function') {
           rc.refreshObjects();
         }
       }
     },
 
-    // -------------------------------------------------------------------------
-    // HUD toggle button (desktop & touch)
-    // -------------------------------------------------------------------------
-
     _syncHudButton: function () {
       if (!this.data.showButton) {
         this._removeHudButton();
         return;
       }
-      var doc = global.document;
+      const doc = global.document;
       if (!doc || !doc.body || this._hudButton) {
         return;
       }
-      var btn = doc.createElement('button');
+      const btn = doc.createElement('button');
       btn.type = 'button';
       btn.className = 'aw-menu-toggle-btn';
       btn.textContent = 'Menu';
@@ -1773,10 +1718,6 @@
       }
       this.toggle();
     },
-
-    // -------------------------------------------------------------------------
-    // Scene, keyboard, VR, XR ray & desktop pointer listeners
-    // -------------------------------------------------------------------------
 
     _onMenuToggleEvent: function () {
       this.toggle();
@@ -1845,7 +1786,7 @@
       }
       this._detachCanvasListeners();
       this._canvas = canvas;
-      var passiveFalseCapture = { capture: true, passive: false };
+      const passiveFalseCapture = { capture: true, passive: false };
       canvas.addEventListener('pointerdown', this._onPointerDown, true);
       canvas.addEventListener('pointermove', this._onPointerMove, true);
       canvas.addEventListener('pointerup', this._onPointerUp, true);
@@ -1922,7 +1863,7 @@
       if (evt.preventDefault) {
         evt.preventDefault();
       }
-      var delta = typeof evt.deltaY === 'number' && isFinite(evt.deltaY) ? evt.deltaY : 0;
+      let delta = typeof evt.deltaY === 'number' && isFinite(evt.deltaY) ? evt.deltaY : 0;
       if (evt.deltaMode === 1) {
         delta *= SCROLL_WHEEL_LINE_PX;
       } else if (evt.deltaMode === 2) {
@@ -1934,27 +1875,27 @@
     },
 
     _raycastDesktopPointer: function (clientX, clientY) {
-      var THREE = this._THREE;
-      var camera = this.el && this.el.camera;
+      const THREE = this._THREE;
+      const camera = this.el && this.el.camera;
       if (!THREE || !camera || !this._canvas || !this.isOpen) {
         return null;
       }
       if (this._rootEl && this._rootEl.object3D && typeof this._rootEl.object3D.updateMatrixWorld === 'function') {
         this._rootEl.object3D.updateMatrixWorld(true);
       }
-      var rect = this._canvas.getBoundingClientRect();
+      const rect = this._canvas.getBoundingClientRect();
       if (!rect || rect.width <= 0 || rect.height <= 0) {
         return null;
       }
-      var ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
-      var ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+      const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
 
-      var raycaster = this._desktopRaycaster || (this._desktopRaycaster = new THREE.Raycaster());
-      var pointer = this._desktopPointer || (this._desktopPointer = new THREE.Vector2());
+      const raycaster = this._desktopRaycaster || (this._desktopRaycaster = new THREE.Raycaster());
+      const pointer = this._desktopPointer || (this._desktopPointer = new THREE.Vector2());
       pointer.set(ndcX, ndcY);
       raycaster.setFromCamera(pointer, camera);
 
-      var targets = [];
+      const targets = [];
       if (this._mainMeshBundle && this._mainMeshBundle.mesh) {
         targets.push(this._mainMeshBundle.mesh);
       }
@@ -1965,13 +1906,13 @@
         return null;
       }
 
-      var hits = raycaster.intersectObjects(targets, false);
+      const hits = raycaster.intersectObjects(targets, false);
       if (!hits || hits.length === 0 || !hits[0].uv) {
         return null;
       }
-      var hit = hits[0];
-      var target = hit.object === this._mainMeshBundle.mesh ? 'main' : 'keyboard';
-      return { target: target, uv: hit.uv };
+      const hit = hits[0];
+      const target = hit.object === this._mainMeshBundle.mesh ? 'main' : 'keyboard';
+      return { target, uv: hit.uv };
     },
 
     _onPointerDown: function (evt) {
@@ -1987,15 +1928,15 @@
       if (typeof evt.button === 'number' && evt.button !== 0) {
         return;
       }
-      var hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
+      const hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
       if (!hit) {
         this._pointerDown = null;
         return;
       }
-      var pt = hit.target === 'main'
+      const pt = hit.target === 'main'
         ? uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H)
         : uvToCanvasPoint(hit.uv, KB_CANVAS_W, KB_CANVAS_H);
-      var region = this._regionAtUv(hit.target, hit.uv);
+      const region = this._regionAtUv(hit.target, hit.uv);
       this._pointerDown = {
         pointerId: evt.pointerId,
         clientX: evt.clientX,
@@ -2021,13 +1962,13 @@
       if (evt.preventDefault) {
         evt.preventDefault();
       }
-      var hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
+      const hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
 
       if (this._pointerDown) {
-        var down = this._pointerDown;
+        const down = this._pointerDown;
         if (down.pointerId === undefined || evt.pointerId === undefined || down.pointerId === evt.pointerId) {
-          var dx = evt.clientX - down.clientX;
-          var dy = evt.clientY - down.clientY;
+          const dx = evt.clientX - down.clientX;
+          const dy = evt.clientY - down.clientY;
           if (!down.dragging && Math.sqrt(dx * dx + dy * dy) > POINTER_TAP_SLOP_PX) {
             down.dragging = true;
             this._setHover('main', null);
@@ -2035,18 +1976,18 @@
             this._resetCanvasCursor();
           }
           if (down.dragging && down.inContent) {
-            var deltaCanvasY = 0;
+            let deltaCanvasY = 0;
             if (hit && hit.target === 'main') {
-              var nextPt = uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H);
-              var uvDelta = down.lastCanvasY - nextPt.y;
+              const nextPt = uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H);
+              const uvDelta = down.lastCanvasY - nextPt.y;
               if (Math.abs(uvDelta) > 0.01) {
                 deltaCanvasY = uvDelta;
                 down.lastCanvasY = nextPt.y;
               }
             }
             if (deltaCanvasY === 0 && typeof evt.clientY === 'number' && evt.clientY !== down.lastClientY) {
-              var rect = this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
-              var scaleY = rect && rect.height > 0 ? (MAIN_CANVAS_H / (rect.height * 0.78)) : 1;
+              const rect = this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
+              const scaleY = rect && rect.height > 0 ? (MAIN_CANVAS_H / (rect.height * 0.78)) : 1;
               deltaCanvasY = (down.lastClientY - evt.clientY) * scaleY;
             }
             down.lastClientY = evt.clientY;
@@ -2064,9 +2005,9 @@
         this._resetCanvasCursor();
         return;
       }
-      var other = hit.target === 'main' ? 'keyboard' : 'main';
+      const other = hit.target === 'main' ? 'keyboard' : 'main';
       this._setHover(other, null);
-      var region = this._regionAtUv(hit.target, hit.uv);
+      const region = this._regionAtUv(hit.target, hit.uv);
       this._setHover(hit.target, region ? region.id : null);
       if (this._canvas && this._canvas.style) {
         this._canvas.style.cursor = region ? 'pointer' : '';
@@ -2087,20 +2028,20 @@
       if (!this._pointerDown) {
         return;
       }
-      var down = this._pointerDown;
+      const down = this._pointerDown;
       this._pointerDown = null;
       if (down.pointerId !== undefined && evt.pointerId !== undefined && down.pointerId !== evt.pointerId) {
         return;
       }
-      var dx = evt.clientX - down.clientX;
-      var dy = evt.clientY - down.clientY;
+      const dx = evt.clientX - down.clientX;
+      const dy = evt.clientY - down.clientY;
       if (down.dragging || Math.sqrt(dx * dx + dy * dy) > POINTER_TAP_SLOP_PX) {
         return;
       }
 
-      var hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
-      var target = hit ? hit.target : down.target;
-      var uv = hit ? hit.uv : down.uv;
+      const hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
+      const target = hit ? hit.target : down.target;
+      const uv = hit ? hit.uv : down.uv;
       this._activateAtUv(target, uv, 'pointer');
     },
 
@@ -2115,20 +2056,20 @@
       if (!rcEl || typeof rcEl.addEventListener !== 'function' || this._xrRayListeners.has(rcEl)) {
         return;
       }
-      var self = this;
-      var onDown = function () {
+      const self = this;
+      const onDown = function () {
         self._startXrDrag(rcEl, null);
       };
-      var onUp = function () {
+      const onUp = function () {
         self._endXrDrag(rcEl);
       };
       rcEl.addEventListener('triggerdown', onDown);
       rcEl.addEventListener('triggerup', onUp);
-      this._xrRayListeners.set(rcEl, { onDown: onDown, onUp: onUp });
+      this._xrRayListeners.set(rcEl, { onDown, onUp });
     },
 
     _detachXrRayListener: function (rcEl) {
-      var entry = this._xrRayListeners.get(rcEl);
+      const entry = this._xrRayListeners.get(rcEl);
       if (!entry) {
         return;
       }
@@ -2155,17 +2096,17 @@
       }
       if (preferredRcEl && preferredRcEl.components && preferredRcEl.components.raycaster &&
           typeof preferredRcEl.components.raycaster.getIntersection === 'function') {
-        var direct = preferredRcEl.components.raycaster.getIntersection(this._mainEl);
+        const direct = preferredRcEl.components.raycaster.getIntersection(this._mainEl);
         if (direct && direct.uv) {
           return direct.uv;
         }
       }
-      var found = null;
-      var mainEl = this._mainEl;
+      let found = null;
+      const mainEl = this._mainEl;
       this._activeRaycasters.main.forEach(function (rcEl) {
         if (!found && rcEl && rcEl.components && rcEl.components.raycaster &&
             typeof rcEl.components.raycaster.getIntersection === 'function') {
-          var inter = rcEl.components.raycaster.getIntersection(mainEl);
+          const inter = rcEl.components.raycaster.getIntersection(mainEl);
           if (inter && inter.uv) {
             found = inter.uv;
           }
@@ -2182,11 +2123,11 @@
         return;
       }
       this._suppressNextXrClickUntil = 0;
-      var uv = this._getXrMainUv(rcEl, evtUv);
+      const uv = this._getXrMainUv(rcEl, evtUv);
       if (!uv) {
         return;
       }
-      var pt = uvToCanvasPoint(uv, MAIN_CANVAS_W, MAIN_CANVAS_H);
+      const pt = uvToCanvasPoint(uv, MAIN_CANVAS_W, MAIN_CANVAS_H);
       this._xrDrag = {
         rcEl: rcEl || null,
         startCanvasX: pt.x,
@@ -2214,20 +2155,20 @@
       if (!this.isOpen) {
         return;
       }
-      var rcEl = evt && evt.detail && (evt.detail.cursorEl || evt.detail.el);
-      var uv = evt && evt.detail && evt.detail.intersection && evt.detail.intersection.uv;
+      const rcEl = evt && evt.detail && (evt.detail.cursorEl || evt.detail.el);
+      const uv = evt && evt.detail && evt.detail.intersection && evt.detail.intersection.uv;
       this._startXrDrag(rcEl, uv);
     },
 
     _onMainXrMouseUp: function (evt) {
-      var rcEl = evt && evt.detail && (evt.detail.cursorEl || evt.detail.el);
+      const rcEl = evt && evt.detail && (evt.detail.cursorEl || evt.detail.el);
       this._endXrDrag(rcEl);
     },
 
     _makeRayEnterHandler: function (target) {
-      var self = this;
+      const self = this;
       return function (evt) {
-        var rcEl = evt && evt.detail && evt.detail.el;
+        const rcEl = evt && evt.detail && evt.detail.el;
         if (rcEl) {
           self._activeRaycasters[target].add(rcEl);
           if (target === 'main') {
@@ -2238,9 +2179,9 @@
     },
 
     _makeRayLeaveHandler: function (target) {
-      var self = this;
+      const self = this;
       return function (evt) {
-        var rcEl = evt && evt.detail && evt.detail.el;
+        const rcEl = evt && evt.detail && evt.detail.el;
         if (rcEl) {
           self._activeRaycasters[target].delete(rcEl);
           if (target === 'main') {
@@ -2257,7 +2198,7 @@
     },
 
     _makeXrClickHandler: function (target) {
-      var self = this;
+      const self = this;
       return function (evt) {
         if (!self.isOpen) {
           return;
@@ -2270,13 +2211,13 @@
           self._xrDrag = null;
           return;
         }
-        var uv = evt && evt.detail && evt.detail.intersection && evt.detail.intersection.uv;
+        let uv = evt && evt.detail && evt.detail.intersection && evt.detail.intersection.uv;
         if (!uv) {
-          var planeEl = target === 'main' ? self._mainEl : self._kbEl;
+          const planeEl = target === 'main' ? self._mainEl : self._kbEl;
           self._activeRaycasters[target].forEach(function (rcEl) {
             if (!uv && rcEl.components && rcEl.components.raycaster &&
                 typeof rcEl.components.raycaster.getIntersection === 'function') {
-              var inter = rcEl.components.raycaster.getIntersection(planeEl);
+              const inter = rcEl.components.raycaster.getIntersection(planeEl);
               if (inter && inter.uv) {
                 uv = inter.uv;
               }
@@ -2293,15 +2234,15 @@
     },
 
     _pollActiveRaycaster: function (target, planeEl, width, height) {
-      var set = this._activeRaycasters[target];
+      const set = this._activeRaycasters[target];
       if (!set || set.size === 0 || !planeEl) {
         return;
       }
-      var foundUv = null;
-      var activeDragRc = target === 'main' && this._xrDrag ? this._xrDrag.rcEl : null;
+      let foundUv = null;
+      const activeDragRc = target === 'main' && this._xrDrag ? this._xrDrag.rcEl : null;
       if (activeDragRc && activeDragRc.components && activeDragRc.components.raycaster &&
           typeof activeDragRc.components.raycaster.getIntersection === 'function') {
-        var dragInter = activeDragRc.components.raycaster.getIntersection(planeEl);
+        const dragInter = activeDragRc.components.raycaster.getIntersection(planeEl);
         if (dragInter && dragInter.uv) {
           foundUv = dragInter.uv;
         }
@@ -2311,9 +2252,9 @@
           if (foundUv) {
             return;
           }
-          var rc = rcEl && rcEl.components && rcEl.components.raycaster;
+          const rc = rcEl && rcEl.components && rcEl.components.raycaster;
           if (rc && typeof rc.getIntersection === 'function') {
-            var inter = rc.getIntersection(planeEl);
+            const inter = rc.getIntersection(planeEl);
             if (inter && inter.uv) {
               foundUv = inter.uv;
             }
@@ -2325,18 +2266,18 @@
         return;
       }
       this._lastXrUv[target] = { x: foundUv.x, y: foundUv.y };
-      var pt = uvToCanvasPoint(foundUv, width, height);
+      const pt = uvToCanvasPoint(foundUv, width, height);
 
       if (target === 'main' && this._xrDrag) {
-        var drag = this._xrDrag;
-        var dx = pt.x - drag.startCanvasX;
-        var dy = pt.y - drag.startCanvasY;
+        const drag = this._xrDrag;
+        const dx = pt.x - drag.startCanvasX;
+        const dy = pt.y - drag.startCanvasY;
         if (!drag.dragging && Math.sqrt(dx * dx + dy * dy) > XR_DRAG_SLOP_PX) {
           drag.dragging = true;
           this._setHover('main', null);
         }
         if (drag.dragging && drag.inContent) {
-          var deltaY = drag.lastCanvasY - pt.y;
+          const deltaY = drag.lastCanvasY - pt.y;
           drag.lastCanvasY = pt.y;
           if (Math.abs(deltaY) > 0.01) {
             this._scrollBy(deltaY);
@@ -2345,7 +2286,7 @@
         }
       }
 
-      var region = hitTestRegions(this._regions[target], pt.x, pt.y);
+      const region = hitTestRegions(this._regions[target], pt.x, pt.y);
       this._setHover(target, region ? region.id : null);
     },
 
@@ -2357,8 +2298,8 @@
         return;
       }
 
-      var key = evt.key || '';
-      var isEditing = this.isOpen &&
+      const key = evt.key || '';
+      const isEditing = this.isOpen &&
         this._activePanelId === 'saved-sites' &&
         (this._mode === 'add');
 
@@ -2392,7 +2333,7 @@
         return;
       }
 
-      var toggleKey = (this.data.toggleKey || 'm').toLowerCase();
+      const toggleKey = (this.data.toggleKey || 'm').toLowerCase();
       if (toggleKey && key.toLowerCase() === toggleKey) {
         evt.preventDefault();
         this.toggle();
@@ -2437,17 +2378,17 @@
           return;
         }
         if (key === 'ArrowLeft' || key === 'ArrowRight') {
-          var panels = this.getPanels();
+          const panels = this.getPanels();
           if (panels.length > 1) {
-            var curIdx = -1;
-            for (var pi = 0; pi < panels.length; pi++) {
+            let curIdx = -1;
+            for (let pi = 0; pi < panels.length; pi++) {
               if (panels[pi].id === this._activePanelId) {
                 curIdx = pi;
                 break;
               }
             }
-            var step = key === 'ArrowRight' ? 1 : -1;
-            var nextIdx = Math.max(0, Math.min(panels.length - 1, curIdx + step));
+            const step = key === 'ArrowRight' ? 1 : -1;
+            const nextIdx = Math.max(0, Math.min(panels.length - 1, curIdx + step));
             if (nextIdx !== curIdx && nextIdx >= 0) {
               evt.preventDefault();
               this.selectPanel(panels[nextIdx].id);
@@ -2465,7 +2406,7 @@
       if (isEditableDomElement(evt.target)) {
         return;
       }
-      var text = evt.clipboardData && typeof evt.clipboardData.getData === 'function'
+      const text = evt.clipboardData && typeof evt.clipboardData.getData === 'function'
         ? evt.clipboardData.getData('text')
         : '';
       if (!text) {
@@ -2475,17 +2416,13 @@
       this._appendToField(text.replace(/[\r\n]+/g, ' ').trim());
     },
 
-    // -------------------------------------------------------------------------
-    // UI Actions & State Transitions
-    // -------------------------------------------------------------------------
-
     _regionAtUv: function (target, uv) {
       if (!uv) {
         return null;
       }
-      var w = target === 'main' ? MAIN_CANVAS_W : KB_CANVAS_W;
-      var h = target === 'main' ? MAIN_CANVAS_H : KB_CANVAS_H;
-      var pt = uvToCanvasPoint(uv, w, h);
+      const w = target === 'main' ? MAIN_CANVAS_W : KB_CANVAS_W;
+      const h = target === 'main' ? MAIN_CANVAS_H : KB_CANVAS_H;
+      const pt = uvToCanvasPoint(uv, w, h);
       return hitTestRegions(this._regions[target], pt.x, pt.y);
     },
 
@@ -2502,24 +2439,24 @@
     },
 
     _activateAtUv: function (target, uv, source) {
-      var region = this._regionAtUv(target, uv);
+      const region = this._regionAtUv(target, uv);
       if (!region) {
         return false;
       }
-      var now = Date.now();
+      const now = Date.now();
       if (this._lastActivation.regionId === region.id &&
           this._lastActivation.source !== source &&
           now - this._lastActivation.time < CLICK_DEDUPE_MS) {
         return false;
       }
-      this._lastActivation = { time: now, regionId: region.id, source: source };
+      this._lastActivation = { time: now, regionId: region.id, source };
       this._handleRegionAction(region);
       return true;
     },
 
     _handleRegionAction: function (region) {
-      var action = region.action;
-      var payload = region.payload;
+      const action = region.action;
+      const payload = region.payload;
 
       if (action === 'close') {
         this.close();
@@ -2566,7 +2503,7 @@
       }
       if (action === 'forget-site') {
         if (this._confirmForgetId === payload) {
-          var targetSite = this._findSite(payload);
+          const targetSite = this._findSite(payload);
           this.removeSite(payload);
           if (targetSite) {
             this._setStatus('Forgot ' + targetSite.title, 'info');
@@ -2647,7 +2584,7 @@
       }
       if (action === 'custom-toggle') {
         if (payload) {
-          var nextVal = !Boolean(payload.value);
+          const nextVal = !payload.value;
           payload.value = nextVal;
           if (typeof payload.onChange === 'function') {
             payload.onChange(nextVal, this);
@@ -2667,7 +2604,7 @@
       }
       if (action === 'custom-link-save') {
         if (payload && payload.url) {
-          var saved = this.addSite(payload.url, payload.label);
+          const saved = this.addSite(payload.url, payload.label);
           if (saved) {
             this._setStatus('Saved ' + saved.title, 'success');
           } else {
@@ -2721,36 +2658,32 @@
 
     _submitForm: function () {
       if (this._mode === 'add') {
-        var check = normalizeHttpsUrl(this._formUrl, true);
+        const check = normalizeHttpsUrl(this._formUrl, true);
         if (!check.ok) {
           this._formError = check.error;
           this._markDirty(true, false);
           this._renderMain();
           return;
         }
-        var existing = this._findSiteByUrl(check.url);
+        const existing = this._findSiteByUrl(check.url);
         if (existing) {
           this._setStatus('Already saved: ' + existing.title, 'info');
           this._cancelForm();
           return;
         }
-        var added = this.addSite(check.url, check.defaultTitle);
+        const added = this.addSite(check.url, check.defaultTitle);
         if (added) {
           this._setStatus('Saved ' + added.title, 'success');
         }
         this._cancelForm();
-        return;
+
       }
 
     },
 
-    // -------------------------------------------------------------------------
-    // Data helpers
-    // -------------------------------------------------------------------------
-
     _ensureValidActivePanel: function () {
-      var panels = this.getPanels();
-      for (var i = 0; i < panels.length; i++) {
+      const panels = this.getPanels();
+      for (let i = 0; i < panels.length; i++) {
         if (panels[i].id === this._activePanelId) {
           return;
         }
@@ -2760,7 +2693,7 @@
     },
 
     _findSiteByUrl: function (normalizedUrl) {
-      for (var i = 0; i < this._sites.length; i++) {
+      for (let i = 0; i < this._sites.length; i++) {
         if (this._sites[i].url === normalizedUrl) {
           return this._sites[i];
         }
@@ -2772,14 +2705,14 @@
       if (typeof idOrUrl !== 'string' || !idOrUrl) {
         return -1;
       }
-      for (var i = 0; i < this._sites.length; i++) {
+      for (let i = 0; i < this._sites.length; i++) {
         if (this._sites[i].id === idOrUrl || this._sites[i].url === idOrUrl) {
           return i;
         }
       }
-      var check = normalizeHttpsUrl(idOrUrl, false);
+      const check = normalizeHttpsUrl(idOrUrl, false);
       if (check.ok) {
-        for (var j = 0; j < this._sites.length; j++) {
+        for (let j = 0; j < this._sites.length; j++) {
           if (this._sites[j].url === check.url) {
             return j;
           }
@@ -2789,7 +2722,7 @@
     },
 
     _findSite: function (idOrUrl) {
-      var idx = this._findSiteIndex(idOrUrl);
+      const idx = this._findSiteIndex(idOrUrl);
       return idx >= 0 ? this._sites[idx] : null;
     },
 
@@ -2799,9 +2732,9 @@
     },
 
     _ensureActiveTabVisible: function () {
-      var panels = this.getPanels();
-      var activeIdx = -1;
-      for (var i = 0; i < panels.length; i++) {
+      const panels = this.getPanels();
+      let activeIdx = -1;
+      for (let i = 0; i < panels.length; i++) {
         if (panels[i].id === this._activePanelId) {
           activeIdx = i;
           break;
@@ -2811,8 +2744,8 @@
     },
 
     _shiftTabs: function (delta) {
-      var panels = this.getPanels();
-      var next = clampTabOffset(this._tabOffset + delta, panels.length, MAX_VISIBLE_TABS, -1, false);
+      const panels = this.getPanels();
+      const next = clampTabOffset(this._tabOffset + delta, panels.length, MAX_VISIBLE_TABS, -1, false);
       if (next === this._tabOffset) {
         return;
       }
@@ -2831,7 +2764,7 @@
     },
 
     _scrollTo: function (nextY) {
-      var clamped = Math.max(0, Math.min(this._maxScrollY, nextY));
+      const clamped = Math.max(0, Math.min(this._maxScrollY, nextY));
       if (Math.abs(clamped - this._scrollY) < 0.01) {
         return;
       }
@@ -2879,22 +2812,18 @@
       if (!this.el || typeof this.el.dispatchEvent !== 'function') {
         return;
       }
-      var CustomEventCtor = global.CustomEvent;
-      var evt;
+      const CustomEventCtor = global.CustomEvent;
+      let evt;
       if (typeof CustomEventCtor === 'function') {
-        evt = new CustomEventCtor(name, { bubbles: true, detail: detail });
+        evt = new CustomEventCtor(name, { bubbles: true, detail });
       } else {
-        evt = { type: name, bubbles: true, detail: detail };
+        evt = { type: name, bubbles: true, detail };
       }
       this.el.dispatchEvent(evt);
     },
 
-    // -------------------------------------------------------------------------
-    // Canvas rendering: Main Panel
-    // -------------------------------------------------------------------------
-
     _addRegion: function (target, region) {
-      var clipped = target === 'main' && this._activeClipRect
+      const clipped = target === 'main' && this._activeClipRect
         ? clipRegionToRect(region, this._activeClipRect)
         : region;
       if (clipped) {
@@ -2903,11 +2832,11 @@
     },
 
     _drawButton: function (ctx, target, opts) {
-      var hovered = this._hoveredRegion[target] === opts.id && !opts.disabled;
-      var fill = opts.fill || COLORS.secondary;
-      var hoverFill = opts.hoverFill || COLORS.secondaryHover;
-      var textColor = opts.textColor || COLORS.text;
-      var stroke = opts.stroke || null;
+      const hovered = this._hoveredRegion[target] === opts.id && !opts.disabled;
+      let fill = opts.fill || COLORS.secondary;
+      let hoverFill = opts.hoverFill || COLORS.secondaryHover;
+      let textColor = opts.textColor || COLORS.text;
+      let stroke = opts.stroke || null;
 
       if (opts.variant === 'primary') {
         fill = COLORS.accent;
@@ -2946,7 +2875,7 @@
       ctx.font = (opts.fontWeight || '600') + ' ' + (opts.fontSize || 22) + 'px ' + (opts.fontFamily || FONT_SANS);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      var label = truncateText(ctx, opts.label, opts.w - 18);
+      const label = truncateText(ctx, opts.label, opts.w - 18);
       ctx.fillText(label, opts.x + opts.w / 2, opts.y + opts.h / 2 + 1);
 
       if (opts.action) {
@@ -2965,7 +2894,7 @@
 
     _renderMain: function () {
       this._dirtyMain = false;
-      var ctx = this._mainCtx;
+      const ctx = this._mainCtx;
       if (!ctx) {
         return;
       }
@@ -3000,24 +2929,24 @@
     },
 
     _renderHeader: function (ctx) {
-      var panels = this.getPanels();
-      var overflow = panels.length > MAX_VISIBLE_TABS;
-      var maxOffset = Math.max(0, panels.length - MAX_VISIBLE_TABS);
+      const panels = this.getPanels();
+      const overflow = panels.length > MAX_VISIBLE_TABS;
+      const maxOffset = Math.max(0, panels.length - MAX_VISIBLE_TABS);
       this._tabOffset = clampTabOffset(this._tabOffset, panels.length, MAX_VISIBLE_TABS, -1, false);
 
-      var start = overflow ? this._tabOffset : 0;
-      var visibleCount = overflow ? MAX_VISIBLE_TABS : panels.length;
-      var end = Math.min(start + visibleCount, panels.length);
+      const start = overflow ? this._tabOffset : 0;
+      const visibleCount = overflow ? MAX_VISIBLE_TABS : panels.length;
+      const end = Math.min(start + visibleCount, panels.length);
 
-      var tabX = overflow ? 80 : 26;
-      var tabGap = overflow ? 8 : 10;
-      var stripRight = overflow ? 874 : 928;
-      var available = stripRight - tabX;
-      var tabW = Math.min(200, Math.floor((available + tabGap) / Math.max(1, end - start)) - tabGap);
+      let tabX = overflow ? 80 : 26;
+      const tabGap = overflow ? 8 : 10;
+      const stripRight = overflow ? 874 : 928;
+      const available = stripRight - tabX;
+      const tabW = Math.min(200, Math.floor((available + tabGap) / Math.max(1, end - start)) - tabGap);
 
       if (overflow) {
-        var atStart = this._tabOffset <= 0;
-        var atEnd = this._tabOffset >= maxOffset;
+        const atStart = this._tabOffset <= 0;
+        const atEnd = this._tabOffset >= maxOffset;
         this._drawButton(ctx, 'main', {
           id: 'btn-tabs-prev',
           x: 26,
@@ -3050,9 +2979,9 @@
         });
       }
 
-      for (var i = start; i < end; i++) {
-        var panel = panels[i];
-        var isActive = panel.id === this._activePanelId;
+      for (let i = start; i < end; i++) {
+        const panel = panels[i];
+        const isActive = panel.id === this._activePanelId;
         this._drawButton(ctx, 'main', {
           id: 'tab-' + panel.id,
           x: tabX,
@@ -3084,24 +3013,24 @@
     },
 
     _renderSavedSitesList: function (ctx) {
-      var topPad = 14;
-      var actionH = 52;
-      var bannerText = (this._statusTone === 'error' || this._statusTone === 'warn') ? this._statusMessage : '';
-      var bannerTone = this._statusTone;
+      const topPad = 14;
+      const actionH = 52;
+      let bannerText = (this._statusTone === 'error' || this._statusTone === 'warn') ? this._statusMessage : '';
+      let bannerTone = this._statusTone;
       if (!bannerText && !this.storageAvailable) {
         bannerText = 'Session only - storage unavailable.';
         bannerTone = 'warn';
       }
 
-      var listOffset = topPad + actionH + 16;
+      let listOffset = topPad + actionH + 16;
       if (bannerText) {
         listOffset += 46;
       }
 
-      var cardH = 104;
-      var cardGap = 12;
-      var bottomPad = 16;
-      var totalContentH = this._sites.length === 0
+      const cardH = 104;
+      const cardGap = 12;
+      const bottomPad = 16;
+      const totalContentH = this._sites.length === 0
         ? (listOffset + 140)
         : (listOffset + this._sites.length * cardH + Math.max(0, this._sites.length - 1) * cardGap + bottomPad);
 
@@ -3115,7 +3044,7 @@
 
       this._beginContentClip(ctx);
 
-      var actionY = CONTENT_TOP + topPad - this._scrollY;
+      const actionY = CONTENT_TOP + topPad - this._scrollY;
       if (actionY + actionH > CONTENT_TOP && actionY < CONTENT_BOTTOM) {
         this._drawButton(ctx, 'main', {
           id: 'btn-save-current',
@@ -3143,10 +3072,10 @@
       }
 
       if (bannerText) {
-        var bannerY = CONTENT_TOP + topPad + actionH + 12 - this._scrollY;
+        const bannerY = CONTENT_TOP + topPad + actionH + 12 - this._scrollY;
         if (bannerY + 38 > CONTENT_TOP && bannerY < CONTENT_BOTTOM) {
-          var bFill = bannerTone === 'error' ? COLORS.dangerSoft : COLORS.warnSoft;
-          var bColor = bannerTone === 'error' ? COLORS.dangerText : COLORS.warnText;
+          const bFill = bannerTone === 'error' ? COLORS.dangerSoft : COLORS.warnSoft;
+          const bColor = bannerTone === 'error' ? COLORS.dangerText : COLORS.warnText;
           fillRoundRect(ctx, 28, bannerY, 968, 38, 10, bFill);
           ctx.fillStyle = bColor;
           ctx.font = '500 19px ' + FONT_SANS;
@@ -3157,7 +3086,7 @@
       }
 
       if (this._sites.length === 0) {
-        var emptyY = CONTENT_TOP + listOffset - this._scrollY;
+        const emptyY = CONTENT_TOP + listOffset - this._scrollY;
         fillRoundRect(ctx, 28, emptyY, 968, 124, 16, COLORS.card, COLORS.cardBorder, 1.5);
         ctx.fillStyle = COLORS.muted;
         ctx.font = '600 24px ' + FONT_SANS;
@@ -3168,9 +3097,9 @@
         return;
       }
 
-      for (var i = 0; i < this._sites.length; i++) {
-        var site = this._sites[i];
-        var y = CONTENT_TOP + listOffset + i * (cardH + cardGap) - this._scrollY;
+      for (let i = 0; i < this._sites.length; i++) {
+        const site = this._sites[i];
+        const y = CONTENT_TOP + listOffset + i * (cardH + cardGap) - this._scrollY;
         if (y + cardH <= CONTENT_TOP || y >= CONTENT_BOTTOM) {
           continue;
         }
@@ -3187,7 +3116,7 @@
         ctx.font = '500 20px ' + FONT_MONO;
         ctx.fillText(truncateText(ctx, formatDisplayUrl(site), 600), 48, y + 72);
 
-        if (this.el.components['aw-portals']) this._drawButton(ctx, 'main', {
+        if (this.el.components['aw-portals']) {this._drawButton(ctx, 'main', {
           id: 'place-' + site.id,
           x: 662,
           y: y + 23,
@@ -3198,9 +3127,9 @@
           variant: 'primary',
           action: 'place-portal',
           payload: site.id
-        });
+        });}
 
-        var confirming = this._confirmForgetId === site.id;
+        const confirming = this._confirmForgetId === site.id;
         this._drawButton(ctx, 'main', {
           id: 'forget-' + site.id,
           x: 864,
@@ -3230,7 +3159,7 @@
       ctx.textBaseline = 'middle';
       ctx.fillText('Add site', 28, 126);
 
-      var y = 166;
+      let y = 166;
       {
         this._renderInputBox(ctx, {
           id: 'field-url',
@@ -3239,7 +3168,7 @@
           placeholder: 'https://greenhouse.arteeh.com/',
           focused: this._focusedField === 'url',
           x: 28,
-          y: y,
+          y,
           w: 968,
           h: 66,
           field: 'url',
@@ -3247,7 +3176,7 @@
         });
         y += 116;
       }
-      var nextY = y;
+      let nextY = y;
       if (this._formError) {
         fillRoundRect(ctx, 28, nextY - 6, 968, 42, 10, COLORS.dangerSoft);
         ctx.fillStyle = COLORS.dangerText;
@@ -3304,22 +3233,22 @@
       ctx.textBaseline = 'middle';
       ctx.fillText(opts.label, opts.x, opts.y);
 
-      var boxY = opts.y + 20;
-      var hovered = this._hoveredRegion.main === opts.id;
-      var border = opts.focused ? COLORS.inputFocus : (hovered ? '#64748b' : COLORS.cardBorder);
+      const boxY = opts.y + 20;
+      const hovered = this._hoveredRegion.main === opts.id;
+      const border = opts.focused ? COLORS.inputFocus : (hovered ? '#64748b' : COLORS.cardBorder);
       fillRoundRect(ctx, opts.x, boxY, opts.w, opts.h, 14, COLORS.inputBg, border, opts.focused ? 2.5 : 1.5);
 
-      var hasValue = Boolean(opts.value);
-      var display = hasValue ? opts.value : opts.placeholder;
+      const hasValue = Boolean(opts.value);
+      const display = hasValue ? opts.value : opts.placeholder;
       ctx.fillStyle = hasValue ? COLORS.text : COLORS.dim;
       ctx.font = '500 24px ' + (opts.mono ? FONT_MONO : FONT_SANS);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
 
-      var maxTextW = opts.w - 36;
-      var shown = display;
+      const maxTextW = opts.w - 36;
+      let shown = display;
       if (hasValue && measureTextWidth(ctx, shown + '|') > maxTextW) {
-        var cut = shown.length;
+        let cut = shown.length;
         while (cut > 1 && measureTextWidth(ctx, '...' + shown.slice(shown.length - cut) + '|') > maxTextW) {
           cut--;
         }
@@ -3345,8 +3274,8 @@
     },
 
     _renderCustomPanel: function (ctx) {
-      var panel = null;
-      for (var i = 0; i < this._customPanels.length; i++) {
+      let panel = null;
+      for (let i = 0; i < this._customPanels.length; i++) {
         if (this._customPanels[i].id === this._activePanelId) {
           panel = this._customPanels[i];
           break;
@@ -3358,29 +3287,29 @@
         return;
       }
 
-      var rawItems = panel.getItems ? panel.getItems(this) : panel.items;
+      let rawItems = panel.getItems ? panel.getItems(this) : panel.items;
       if (!Array.isArray(rawItems)) {
         rawItems = [];
       }
 
-      var titleLower = String(panel.title || '').trim().toLowerCase();
-      var rows = [];
-      var cursorY = 14;
-      for (var idx = 0; idx < rawItems.length; idx++) {
-        var raw = rawItems[idx];
+      const titleLower = String(panel.title || '').trim().toLowerCase();
+      const rows = [];
+      let cursorY = 14;
+      for (let idx = 0; idx < rawItems.length; idx++) {
+        const raw = rawItems[idx];
         if (!raw || typeof raw !== 'object') {
           continue;
         }
-        var itemType = raw.type || 'text';
-        // Skip a redundant leading heading that repeats the active tab title.
+        const itemType = raw.type || 'text';
+
         if (rows.length === 0 && itemType === 'heading') {
-          var headingText = String(raw.text || raw.label || '').trim().toLowerCase();
+          const headingText = String(raw.text || raw.label || '').trim().toLowerCase();
           if (headingText && headingText === titleLower) {
             continue;
           }
         }
-        var rowH = 68;
-        var gap = 10;
+        let rowH = 68;
+        let gap = 10;
         if (itemType === 'heading') {
           rowH = 42;
           gap = 8;
@@ -3395,7 +3324,7 @@
         cursorY += rowH + gap;
       }
 
-      var totalContentH = rows.length > 0 ? (cursorY - 10 + 16) : 0;
+      const totalContentH = rows.length > 0 ? (cursorY - 10 + 16) : 0;
       this._maxScrollY = Math.max(0, totalContentH - CONTENT_HEIGHT);
       if (this._scrollY > this._maxScrollY) {
         this._scrollY = this._maxScrollY;
@@ -3406,13 +3335,13 @@
 
       this._beginContentClip(ctx);
 
-      for (var r = 0; r < rows.length; r++) {
-        var entry = rows[r];
-        var item = entry.item;
-        var j = entry.index;
-        var type = entry.type;
-        var rowH = entry.h;
-        var rowY = CONTENT_TOP + entry.offsetY - this._scrollY;
+      for (let r = 0; r < rows.length; r++) {
+        const entry = rows[r];
+        const item = entry.item;
+        const j = entry.index;
+        const type = entry.type;
+        const rowH = entry.h;
+        const rowY = CONTENT_TOP + entry.offsetY - this._scrollY;
 
         if (rowY + rowH <= CONTENT_TOP || rowY >= CONTENT_BOTTOM) {
           continue;
@@ -3477,7 +3406,7 @@
           ctx.font = '500 17px ' + FONT_MONO;
           ctx.fillText(truncateText(ctx, item.url || '', 560), 48, rowY + 53);
 
-          if (this.el.components['aw-portals']) this._drawButton(ctx, 'main', {
+          if (this.el.components['aw-portals']) {this._drawButton(ctx, 'main', {
             id: 'custom-link-place-' + (item.id || j),
             x: 650,
             y: rowY + 12,
@@ -3488,7 +3417,7 @@
             variant: 'primary',
             action: 'custom-link-place',
             payload: item
-          });
+          });}
 
           this._drawButton(ctx, 'main', {
             id: 'custom-link-save-' + (item.id || j),
@@ -3508,13 +3437,9 @@
       this._endContentClip(ctx);
     },
 
-    // -------------------------------------------------------------------------
-    // Canvas rendering: Virtual XR Keyboard
-    // -------------------------------------------------------------------------
-
     _renderKeyboard: function () {
       this._dirtyKeyboard = false;
-      var ctx = this._kbCtx;
+      const ctx = this._kbCtx;
       if (!ctx) {
         return;
       }
@@ -3523,38 +3448,38 @@
 
       fillRoundRect(ctx, 2, 2, KB_CANVAS_W - 4, KB_CANVAS_H - 4, 24, COLORS.bg, COLORS.panelBorder, 2.5);
 
-      var padX = 18;
-      var padY = 16;
-      var rowGap = 10;
-      var keyGap = 8;
-      var rowCount = KEYBOARD_ROWS.length;
-      var rowH = Math.floor((KB_CANVAS_H - padY * 2 - rowGap * (rowCount - 1)) / rowCount);
-      var innerW = KB_CANVAS_W - padX * 2;
+      const padX = 18;
+      const padY = 16;
+      const rowGap = 10;
+      const keyGap = 8;
+      const rowCount = KEYBOARD_ROWS.length;
+      const rowH = Math.floor((KB_CANVAS_H - padY * 2 - rowGap * (rowCount - 1)) / rowCount);
+      const innerW = KB_CANVAS_W - padX * 2;
 
-      for (var r = 0; r < rowCount; r++) {
-        var row = KEYBOARD_ROWS[r];
-        var totalUnits = 0;
-        for (var k = 0; k < row.length; k++) {
+      for (let r = 0; r < rowCount; r++) {
+        const row = KEYBOARD_ROWS[r];
+        let totalUnits = 0;
+        for (let k = 0; k < row.length; k++) {
           totalUnits += row[k].w || 1;
         }
-        var availW = innerW - keyGap * (row.length - 1);
-        var x = padX;
-        var y = padY + r * (rowH + rowGap);
+        const availW = innerW - keyGap * (row.length - 1);
+        let x = padX;
+        const y = padY + r * (rowH + rowGap);
 
-        for (var j = 0; j < row.length; j++) {
-          var key = row[j];
-          var unitW = (key.w || 1) / totalUnits;
-          var keyW = Math.floor(availW * unitW);
+        for (let j = 0; j < row.length; j++) {
+          const key = row[j];
+          const unitW = (key.w || 1) / totalUnits;
+          let keyW = Math.floor(availW * unitW);
           if (j === row.length - 1) {
             keyW = padX + innerW - x;
           }
 
-          var isShiftKey = key.action === 'shift';
-          var label = key.alpha && this._kbShift ? key.label.toUpperCase() : key.label;
-          var charVal = key.alpha && this._kbShift ? key.value.toUpperCase() : key.value;
+          const isShiftKey = key.action === 'shift';
+          const label = key.alpha && this._kbShift ? key.label.toUpperCase() : key.label;
+          const charVal = key.alpha && this._kbShift ? key.value.toUpperCase() : key.value;
 
-          var action = 'kb-char';
-          var payload = charVal;
+          let action = 'kb-char';
+          let payload = charVal;
           if (key.action === 'backspace') {
             action = 'kb-backspace';
             payload = null;
@@ -3569,7 +3494,7 @@
             payload = null;
           }
 
-          var variant = 'secondary';
+          let variant = 'secondary';
           if (key.primary || (isShiftKey && this._kbShift)) {
             variant = 'primary';
           } else if (key.special) {
@@ -3578,20 +3503,20 @@
 
           this._drawButton(ctx, 'keyboard', {
             id: 'kb-' + r + '-' + j,
-            x: x,
-            y: y,
+            x,
+            y,
             w: keyW,
             h: rowH,
             radius: 10,
-            label: label,
+            label,
             fontSize: label.length > 3 ? 20 : 25,
             fontWeight: '600',
-            variant: variant,
+            variant,
             fill: key.special ? COLORS.keySpecial : COLORS.keyBg,
             hoverFill: key.special ? COLORS.keySpecialHover : COLORS.keyHover,
             stroke: COLORS.cardBorder,
-            action: action,
-            payload: payload
+            action,
+            payload
           });
 
           x += keyW + keyGap;

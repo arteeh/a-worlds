@@ -1,4 +1,3 @@
-// Run separately from the public service. Every configured room requires admission.
 import { pathToFileURL } from 'node:url';
 import { startRelay } from '../../server/signalling/relay.mjs';
 import { loadConfig } from '../../server/signalling/config.mjs';
@@ -18,8 +17,7 @@ export async function startPrivateRooms({config = loadConfig(), replayDir, issue
   return startRelay({config, admission: {
     handleHttp: createHttpChallengeHandler(gate),
     async authorizeSocket(socket, next) {
-      // The server selects the room from its policy. Never rely on a client
-      // flag or room name to decide whether admission is required.
+
       const origin = socket.handshake.headers.origin;
       const room = config.allowedOrigins.get(origin);
       const {token, proof} = socket.handshake.auth || {};

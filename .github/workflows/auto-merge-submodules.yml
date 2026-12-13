@@ -80,7 +80,6 @@ jobs:
 
             pr="$(gh api "repos/${REPO}/pulls/${num}")"
 
-            # Retry briefly only if GitHub is still computing mergeability for an eligible open PR.
             for attempt in 1 2 3; do
               mergeable="$(jq -r 'if .mergeable == null then "null" else (.mergeable | tostring) end' <<<"$pr")"
               [[ "$mergeable" != "null" || "$attempt" -eq 3 ]] && break
@@ -88,7 +87,6 @@ jobs:
               pr="$(gh api "repos/${REPO}/pulls/${num}")"
             done
 
-            # 1. Open, non-draft, same repo, base master, true Dependabot author, no review requests/comments.
             if ! jq -e \
               --arg repo "$REPO" \
               --arg base "$BASE_BRANCH" \
@@ -128,7 +126,6 @@ jobs:
               return 0
             fi
 
-            # 2. Avoid merging reviewed / requested-change PRs.
             reviews_json="$(gh api --paginate --slurp "repos/${REPO}/pulls/${num}/reviews?per_page=100")"
             reviews_count="$(jq -r 'add | length' <<<"$reviews_json")"
             if [[ "$reviews_count" != "0" ]]; then
@@ -136,7 +133,6 @@ jobs:
               return 0
             fi
 
-            # 3. Single verified Dependabot commit with single parent.
             commits_json="$(gh api "repos/${REPO}/pulls/${num}/commits?per_page=2")"
             if ! parent_sha="$(jq -er \
               --arg sha "$head_sha" \
@@ -161,7 +157,6 @@ jobs:
               return 0
             fi
 
-            # 4. Single modified allowlisted submodule file.
             files_json="$(gh api "repos/${REPO}/pulls/${num}/files?per_page=2")"
             if ! target_path="$(jq -er '
               if (
@@ -189,7 +184,6 @@ jobs:
             fi
             read -r upstream_repo upstream_branch <<<"$upstream_spec"
 
-            # 5. Merkle tree diff: exact path, gitlink mode 160000 / type commit, zero other changes.
             parent_tree="$(gh api "repos/${REPO}/git/trees/${parent_sha}")"
             head_tree="$(gh api "repos/${REPO}/git/trees/${head_sha}")"
             if ! tree_shas="$(jq -nr \
@@ -227,7 +221,6 @@ jobs:
               return 0
             fi
 
-            # 6. Current master checks: parent is ancestor of master, and master still points to old_sub_sha.
             master_sha="$(gh api "repos/${REPO}/git/ref/heads/${BASE_BRANCH}" --jq 'if .object.type == "commit" then .object.sha else "" end')"
             if [[ ! "$master_sha" =~ ^[0-9a-f]{40}$ ]]; then
               skip "$num" "invalid master sha"
@@ -255,7 +248,6 @@ jobs:
               return 0
             fi
 
-            # 7. Target matches named upstream HEAD and is strictly fast-forward.
             upstream_head_sha="$(gh api "repos/${upstream_repo}/git/ref/heads/${upstream_branch}" \
               --jq 'if .object.type == "commit" then .object.sha else "" end')"
             if [[ ! "$upstream_head_sha" =~ ^[0-9a-f]{40}$ || "$new_sub_sha" != "$upstream_head_sha" ]]; then
@@ -274,7 +266,6 @@ jobs:
               return 0
             fi
 
-            # 8. No failing or pending commit statuses / check runs on head_sha.
             status_json="$(gh api "repos/${REPO}/commits/${head_sha}/status")"
             if ! jq -e '.total_count == 0 or .state == "success"' <<<"$status_json" >/dev/null; then
               skip "$num" "commit status is not passing"
@@ -290,7 +281,6 @@ jobs:
               return 0
             fi
 
-            # Recheck mutable branch/PR metadata after the upstream and check queries.
             if ! gh api "repos/${REPO}/pulls/${num}" | jq -e --arg head "$head_sha" --arg base "$master_sha" '
               .state == "open" and .draft == false and .base.ref == "master"
               and .head.sha == $head and .base.sha == $base
@@ -301,7 +291,6 @@ jobs:
               return 0
             fi
 
-            # 9. Merge with pinned head SHA (or dry-run).
             if [[ "$DRY_RUN" == "true" ]]; then
               echo "DRY-RUN ELIGIBLE #${num}: ${target_path} (${upstream_repo}) ${old_sub_sha:0:7}..${new_sub_sha:0:7} @ sha=${head_sha}"
               return 0

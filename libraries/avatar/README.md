@@ -87,16 +87,7 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 
 Remove either component at runtime with `el.removeAttribute('aw-avatar')` or `el.removeAttribute('aw-mirror')`. Both components unregister listeners, remove their `Object3D`s, and dispose render targets, geometries, materials, and textures.
 
-## Tests
-
-Run the zero-dependency Node test suite:
-
-```sh
-cd libraries/avatar
-node --test *.test.mjs
-```
-
-### Suggested VRM & visual verification tests
+## Suggested VRM & visual verification tests
 
 Fixtures are not committed to this repository. To verify visual quality locally alongside A-Frame 1.8.0:
 

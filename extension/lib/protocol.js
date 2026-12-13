@@ -1,8 +1,3 @@
-/**
- * A-Worlds Personal Client protocol constants, validators, and origin helpers.
- * Pure ESM module (zero dependencies) shared by the service worker, popup, and Node tests.
- */
-
 export const PROTOCOL_VERSION = 1;
 export const MSG_REQUEST = 'aw-client:request';
 export const MSG_RESPONSE = 'aw-client:response';
@@ -31,7 +26,7 @@ export const MIN_NAME_LENGTH = 1;
 export const MAX_NAME_LENGTH = 48;
 
 const NONCE_RE = /^[0-9a-f]{32}$/;
-const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+const CONTROL_CHARS_RE = /[\p{Cc}]/u;
 
 export function isPlainObject(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -43,10 +38,6 @@ export function isValidNonce(value) {
   return typeof value === 'string' && NONCE_RE.test(value);
 }
 
-/**
- * Validates a public HTTPS URL (max 2048 chars, no credentials, no control chars).
- * Returns { ok: true, url, origin, hostname } or { ok: false, error }.
- */
 export function validateHttpsUrl(value) {
   if (typeof value !== 'string') {
     return { ok: false, error: 'URL must be a string.' };
@@ -90,37 +81,22 @@ export function validateHttpsUrl(value) {
   };
 }
 
-/**
- * Parses an exact HTTPS origin including any non-default port (e.g. "https://example.com:8443").
- * Rejects non-HTTPS URLs, credentials, and opaque origins.
- */
 export function parseExactOrigin(value) {
   const checked = validateHttpsUrl(value);
   return checked.ok ? checked.origin : null;
 }
 
-/**
- * Extracts the lowercased hostname from a valid HTTPS origin or URL.
- */
 export function extractHostname(value) {
   const checked = validateHttpsUrl(value);
   return checked.ok ? checked.hostname : null;
 }
 
-/**
- * Builds a Chrome MV3 host match pattern for optional_host_permissions and scripting.
- * Note: Chrome match patterns match across ports on a hostname; exact origin (including port)
- * is enforced separately by the worker sender check and the content script.
- */
 export function originToHostPattern(origin) {
   const checked = validateHttpsUrl(origin);
   if (!checked.ok) return null;
   return `https://${checked.hostname}/*`;
 }
 
-/**
- * Deterministic, collision-free Chrome scripting content-script ID per hostname.
- */
 export function hostnameToScriptId(hostname) {
   const clean = String(hostname || '').toLowerCase();
   let hex = '';
@@ -130,13 +106,6 @@ export function hostnameToScriptId(hostname) {
   return `aw-host-${hex}`;
 }
 
-/**
- * Verifies a Chrome runtime MessageSender strictly:
- * - Must be top frame (frameId === 0)
- * - Must come from a valid tab (integer tab.id >= 0)
- * - Must have a valid HTTPS URL with no credentials
- * - Exact origin (including port) must match sender.origin if provided
- */
 export function extractVerifiedSenderOrigin(sender) {
   if (!sender || typeof sender !== 'object') {
     return { ok: false, error: 'Missing sender.' };
@@ -202,13 +171,6 @@ export function sanitizeCapabilities(value) {
   return Array.from(seen);
 }
 
-/**
- * Parses an incoming page request message (`aw-client:request`).
- * Returns:
- *   - { ok: false, ignore: true } for unrelated messages or invalid nonces
- *   - { ok: true, incompatible: true, nonce } for unsupported version / malformed capabilities
- *   - { ok: true, incompatible: false, version: 1, nonce, capabilities }
- */
 export function parseClientRequest(raw) {
   if (!isPlainObject(raw) || raw.type !== MSG_REQUEST) {
     return { ok: false, ignore: true };
@@ -232,9 +194,6 @@ export function parseClientRequest(raw) {
   };
 }
 
-/**
- * Sanitizes a partial selection object so only valid contract fields are emitted.
- */
 export function sanitizeSelection(raw) {
   const out = {};
   if (!isPlainObject(raw)) return out;
@@ -268,9 +227,6 @@ export function sanitizeSelection(raw) {
   return out;
 }
 
-/**
- * Builds a validated `aw-client:response` envelope.
- */
 export function buildClientResponse({ nonce, status, selection = {} }) {
   if (!isValidNonce(nonce)) {
     throw new Error('Cannot build response without a valid 32-hex nonce.');

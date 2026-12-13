@@ -94,13 +94,13 @@
   <script>
     (function () {
       'use strict';
-      var params = new URLSearchParams(location.search);
-      var allowLocalhost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-      var originLabel = document.getElementById('origin-label');
-      var pickerInput = document.getElementById('picker-url');
-      var statusOut = document.getElementById('status-out');
-      var scene = document.querySelector('a-scene');
-      var rig = document.getElementById('rig');
+      const params = new URLSearchParams(location.search);
+      const allowLocalhost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+      const originLabel = document.getElementById('origin-label');
+      const pickerInput = document.getElementById('picker-url');
+      const statusOut = document.getElementById('status-out');
+      const scene = document.querySelector('a-scene');
+      const rig = document.getElementById('rig');
 
       originLabel.textContent = location.origin;
       pickerInput.value = params.get('picker') || new URL('./index.html', location.href).href;
@@ -112,8 +112,8 @@
       document.getElementById('btn-open-picker').addEventListener('click', function () {
         statusOut.textContent = 'Waiting for user selection in picker window…';
         window.AWorldsHandoff.openPicker(pickerInput.value, {
-          allowLocalhost: allowLocalhost,
-          scene: scene
+          allowLocalhost,
+          scene
         }).then(function (res) {
           show('Picker result (' + res.status + ')', res);
         });
@@ -121,8 +121,8 @@
 
       document.getElementById('btn-import-file').addEventListener('click', function () {
         window.AWorldsHandoff.importSelectionFromInput({
-          allowLocalhost: allowLocalhost,
-          scene: scene
+          allowLocalhost,
+          scene
         }).then(function (res) {
           show('File import (' + res.status + ')', res);
         });

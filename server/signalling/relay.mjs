@@ -125,8 +125,7 @@ export async function startRelay({
     catch { return true; }
   }
 
-  // Strict per-origin isolation: each allowed origin maps to its own EasyRTC application and room.
-  rtc.events.on('authenticate', (socket, easyrtcid, appName, username, credential, easyrtcAuthMessage, next) => {
+  rtc.events.on('authenticate', (socket, _easyrtcid, appName, _username, _credential, _easyrtcAuthMessage, next) => {
     const origin = socket && socket.handshake && socket.handshake.headers ? socket.handshake.headers.origin : undefined;
     if (denied(socket, origin, appName)) return next(new Error('Private admission required'));
     next(guards.authorizeApp(origin, appName));

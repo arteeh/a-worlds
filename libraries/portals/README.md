@@ -5,7 +5,6 @@ Standalone Phase 1 A-Frame library for placing, previewing, rotating, confirming
 A portal starts with one validated HTTPS URL — no menu, multiplayer server, or browser extension is required.
 
 - **Dependencies:** [A-Frame 1.8.0](https://aframe.io/releases/1.8.0/aframe.min.js) only (classic `<script>`, zero extra globals).
-- **Tested versions:** A-Frame `1.8.0` (headless Chromium smoke test) · Node `v26.15.0` (`node --test *.test.mjs`).
 
 ## Minimal example
 
@@ -147,15 +146,6 @@ document.querySelector('a-scene').removeAttribute('aw-portals');
 ```
 
 Removing `aw-portals` cancels any active preview, removes all placed portal entities, disposes generated canvas textures, removes the DOM HUD/styles, clears timers, and unbinds all window, scene, and controller listeners.
-
-## Tests
-
-Zero-dependency unit tests using Node's built-in test runner:
-
-```sh
-cd libraries/portals
-node --test *.test.mjs
-```
 
 ## Optional room replication (Phase 3)
 

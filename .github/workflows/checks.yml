@@ -20,40 +20,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           submodules: false
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: lts/*
 
-      - name: Install and test tools/iwer
-        working-directory: tools/iwer
+      - name: Strict JavaScript lint
         run: |
           npm ci --ignore-scripts
-          npm test
+          npm run lint
 
-      - name: Install invitation and signalling dependencies
+      - name: Verify private room admission
         run: |
           npm ci --ignore-scripts --prefix tools/invitations
           npm ci --ignore-scripts --prefix server/signalling
-
-      - name: Syntax check libraries
-        shell: bash
-        run: |
-          shopt -s nullglob
-          for file in extension/*.js extension/lib/*.js libraries/*/*.js; do
-            node --check "$file"
-          done
-
-      - name: Test libraries
-        shell: bash
-        run: |
-          shopt -s nullglob
-          tests=(extension/*.test.mjs libraries/*/*.test.mjs tools/preview/*.test.mjs tools/vrm/*.test.mjs tools/invitations/*.test.mjs server/*.test.mjs)
-          if ((${#tests[@]} > 0)); then
-            node --test "${tests[@]}"
-          fi
+          npm run integration

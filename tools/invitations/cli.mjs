@@ -119,7 +119,6 @@ async function runDemo(workDir) {
   await bobStore.addFriend({ pubkey: alice.pubkey, label: 'Alice' });
   await bobStore.addSavedSite({ url: `${origin}/`, title: 'Private Studio' });
 
-  // Simulate a relay outage against an unroutable local port; verify friends and local visits survive.
   const invite = createNip17Invite({
     issuerSecretKey: alice.secretKey,
     recipientPubkey: bob.pubkey,
@@ -137,7 +136,6 @@ async function runDemo(workDir) {
   const localVisitDuringOutage = await bobStore.canVisitLocally(`${origin}/`);
   const bobSnapshot = await bobStore.getSnapshot();
 
-  // Save wrapped invite locally to simulate delivery without external relays.
   const wrapPath = join(root, 'invite-giftwrap.json');
   await writeFile(wrapPath, JSON.stringify(invite.giftWrap, null, 2) + '\n', { mode: 0o600 });
 
@@ -179,7 +177,7 @@ async function runDemo(workDir) {
   }
 
   try {
-    // 1. Forwarded invite test: Mallory tries to use Bob's unwrapped token with Mallory's proof.
+
     const chMallory = await requestChallenge();
     const malloryProof = createAdmissionProof({
       recipientSecretKey: mallory.secretKey,
@@ -189,7 +187,6 @@ async function runDemo(workDir) {
     });
     const forwardedRes = await submitAdmission(bobUnwrap.envelope.token, malloryProof);
 
-    // 2. Legitimate recipient (Bob) proves possession of recipient pubkey and is admitted.
     const chBob1 = await requestChallenge();
     const bobProof1 = createAdmissionProof({
       recipientSecretKey: bob.secretKey,
@@ -199,7 +196,6 @@ async function runDemo(workDir) {
     });
     const bobAdmitRes = await submitAdmission(bobUnwrap.envelope.token, bobProof1);
 
-    // 3. Replay test: Bob tries to reuse the same single-use invite with a brand-new challenge.
     const chBob2 = await requestChallenge();
     const bobProof2 = createAdmissionProof({
       recipientSecretKey: bob.secretKey,
@@ -209,7 +205,6 @@ async function runDemo(workDir) {
     });
     const replayRes = await submitAdmission(bobUnwrap.envelope.token, bobProof2);
 
-    // 4. Expiry test: Fresh invite, then advance clock past expiresAt.
     const shortInvite = createNip17Invite({
       issuerSecretKey: alice.secretKey,
       recipientPubkey: bob.pubkey,

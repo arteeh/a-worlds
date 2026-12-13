@@ -1,4 +1,3 @@
-/* Orbital Fitting Room — minimalist A-Frame 1.8.0 solo mirror & portal example. */
 (() => {
 	"use strict";
 
@@ -11,8 +10,6 @@
 	const MIRROR_HALF_W = 1.04;
 	const MIRROR_HALF_D = 0.34;
 
-	/* ---------- rig & portal spatial constraints ---------- */
-
 	function constrainRig(from, to) {
 		const out = to ? to.clone() : new THREE.Vector3();
 		if (!Number.isFinite(out.x) || !Number.isFinite(out.z)) {
@@ -20,7 +17,6 @@
 		}
 		out.y = 0;
 
-		// Keep the visitor inside the circular inlaid deck.
 		const r = Math.hypot(out.x, out.z);
 		if (r > WALK_RADIUS) {
 			const k = WALK_RADIUS / r;
@@ -28,7 +24,6 @@
 			out.z *= k;
 		}
 
-		// Keep a soft collision margin around the mirror plinth while allowing a full walkaround.
 		const dz = out.z - MIRROR_Z;
 		if (Math.abs(out.x) < MIRROR_HALF_W && Math.abs(dz) < MIRROR_HALF_D) {
 			const penX = MIRROR_HALF_W - Math.abs(out.x);
@@ -52,7 +47,6 @@
 		if (Math.abs(point.y) > 0.35) return false;
 		if (Math.hypot(point.x, point.z) > PORTAL_RADIUS) return false;
 
-		// Keep portals clear of the mirror monument and immediate standing lane right in front of it.
 		const dz = point.z - MIRROR_Z;
 		if (Math.abs(point.x) < 1.45 && dz > -0.85 && dz < 1.05) return false;
 
@@ -66,8 +60,6 @@
 		constrainRig,
 		validatePortal,
 	};
-
-	/* ---------- scene hook binding ---------- */
 
 	AFRAME.registerComponent("solo-room", {
 		init() {
@@ -97,8 +89,6 @@
 		},
 	});
 
-	/* ---------- circular raised inlaid floor & sparse typography ---------- */
-
 	function createFloorTypographyTexture() {
 		const size = 2048;
 		const canvas = document.createElement("canvas");
@@ -111,7 +101,6 @@
 
 		ctx.clearRect(0, 0, size, size);
 
-		// Draw wide-tracked characters along a concentric inlay arc.
 		function drawArcText(text, radiusMeters, centerAngleRad, letterSpacingRad, font, color, invert) {
 			ctx.save();
 			ctx.font = font;
@@ -134,7 +123,6 @@
 			ctx.restore();
 		}
 
-		// Calm inlaid title arcing across the inner gallery ring right in front of the mirror.
 		drawArcText(
 			"ORBITAL  FITTING  ROOM",
 			1.42,
@@ -145,7 +133,6 @@
 			false
 		);
 
-		// Quiet secondary inscription on the mid deck arc to the viewer's right.
 		drawArcText(
 			"A-WORLDS  ·  SOLO",
 			3.62,
@@ -156,7 +143,6 @@
 			false
 		);
 
-		// Sparse orbital compass degree markers along the outer portal boundary ring.
 		const bearings = [
 			{ label: "00°", angle: -Math.PI / 2 },
 			{ label: "90°", angle: 0 },
@@ -186,7 +172,6 @@
 		init() {
 			const g = this.el.object3D;
 
-			// Top inlaid stone surface (raycastable via .aw-hit on #floor).
 			this.floorMat = new THREE.ShaderMaterial({
 				uniforms: {
 					time: { value: 0 },
@@ -260,7 +245,6 @@
 			disc.rotation.x = -Math.PI / 2;
 			g.add(disc);
 
-			// Crisp inlaid typography layer flush on the floor (ignored by raycaster).
 			const typoMat = new THREE.MeshBasicMaterial({
 				map: createFloorTypographyTexture(),
 				transparent: true,
@@ -274,7 +258,6 @@
 			typoDisc.raycast = () => {};
 			g.add(typoDisc);
 
-			// Raised architectural deck side wall & stepped orbital underside plinth.
 			const slateMetal = new THREE.MeshStandardMaterial({
 				color: "#151d30",
 				metalness: 0.55,
@@ -302,7 +285,6 @@
 			lowerCollar.raycast = () => {};
 			g.add(lowerCollar);
 
-			// Brushed bronze cornice ring & clean outer warm-amber architectural rim.
 			const cornice = new THREE.Mesh(new THREE.TorusGeometry(FLOOR_RADIUS + 0.015, 0.028, 12, 192), bronzeMat);
 			cornice.rotation.x = Math.PI / 2;
 			cornice.position.y = -0.012;
@@ -324,8 +306,6 @@
 			}
 		},
 	});
-
-	/* ---------- minimalist mirror surround, plinth & sparse typographic plate ---------- */
 
 	function createPlinthPlateTexture() {
 		const canvas = document.createElement("canvas");
@@ -379,7 +359,6 @@
 				color: "#f5c586",
 			});
 
-			// Grounded low architectural plinth.
 			const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.44, plinthH, 0.34), darkSlate);
 			plinth.position.set(0, plinthH / 2, 0.01);
 			g.add(plinth);
@@ -388,7 +367,6 @@
 			plinthTrim.position.set(0, plinthH + 0.002, 0.18);
 			g.add(plinthTrim);
 
-			// Minimalist typographic plate inset cleanly on the front face of the plinth.
 			const plate = new THREE.Mesh(
 				new THREE.PlaneGeometry(0.68, 0.082),
 				new THREE.MeshBasicMaterial({ map: createPlinthPlateTexture() })
@@ -397,7 +375,6 @@
 			plate.rotation.x = -0.22;
 			g.add(plate);
 
-			// Left & right slim bronze jambs + top lintel surrounding the mirror aperture.
 			const jambGeo = new THREE.BoxGeometry(frameT, h + frameT, frameD);
 			const leftJamb = new THREE.Mesh(jambGeo, bronze);
 			leftJamb.position.set(-(w / 2 + frameT / 2), plinthH + (h + frameT) / 2, -0.01);
@@ -411,7 +388,6 @@
 			lintel.position.set(0, plinthH + h + frameT / 2, -0.01);
 			g.add(lintel);
 
-			// Warm amber recessed reveal edge lights flanking the mirror.
 			const stripGeo = new THREE.BoxGeometry(0.008, h - 0.06, 0.008);
 			const leftStrip = new THREE.Mesh(stripGeo, warmGlow);
 			leftStrip.position.set(-(w / 2 + 0.004), plinthH + h / 2, 0.026);
@@ -421,7 +397,6 @@
 			rightStrip.position.set(w / 2 + 0.004, plinthH + h / 2, 0.026);
 			g.add(rightStrip);
 
-			// Sculptural satin monolith back behind the aw-mirror plane (keeps walkaround crisp).
 			const backing = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, h + 0.02, 0.036), darkSlate);
 			backing.position.set(0, plinthH + h / 2, -0.036);
 			g.add(backing);
@@ -430,7 +405,6 @@
 			rearHairline.position.set(0, plinthH + h / 2, -0.056);
 			g.add(rearHairline);
 
-			// Subtle smoked-obsidian interior plane seated cleanly behind aw-mirror (z = -2.09).
 			const fallbackGlass = new THREE.Mesh(
 				new THREE.PlaneGeometry(w, h),
 				new THREE.ShaderMaterial({

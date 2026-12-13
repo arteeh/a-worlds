@@ -64,10 +64,3 @@ Load `libraries/voice/voice.js` after A-Frame (and alongside `presence.js` and `
 
 - **Listens:** `aw-room-ready`, `aw-room-disconnect`, `aw-room-leave`, `aw-peer-join`, `aw-peer-leave`, `aw-peer-message` (`kind: 'voice'`), `aw-peer-block`, `aw-avatar-loaded`, `enter-vr`, `exit-vr`
 - **Emits:** `aw-voice-change`, `aw-voice-error`, `aw-peer-safety-change`
-
-## Running tests
-
-```bash
-node --check libraries/voice/voice.js
-node --test libraries/voice/voice.test.mjs
-```

@@ -1,8 +1,6 @@
 #!/bin/sh
 set -eu
 
-# Generate a strong random TURN shared secret and self-signed local TLS certs
-# for local loopback testing only. Never use self-signed certs in production.
 
 BASE_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 SECRETS_DIR="${1:-$BASE_DIR/secrets}"

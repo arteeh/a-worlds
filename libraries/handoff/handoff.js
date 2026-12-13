@@ -1,43 +1,29 @@
-/* A-Worlds Extension-Free Handoff Library (classic browser script, zero deps).
- *
- * Implements:
- * 1. User-initiated HTTPS picker handoff (`aw-handoff:*` v1 protocol over
- *    exact-origin `window.postMessage`, separate from the extension `aw-client:*`
- *    protocol). Never opens windows, makes network requests, or writes storage
- *    automatically on load.
- * 2. Explicit manual file import/export (`a-worlds-selection` v1 JSON format)
- *    as a pop-up-free, offline-safe fallback.
- * 3. Selection validation & delegation to `window.AWorldsClient.apply(selection)`
- *    when present (or optional local A-Frame scene fallback without auto-placing
- *    portals).
- * 4. XR session interruption measurement during picker handoff.
- */
 (function (root) {
   'use strict';
 
   if (!root || typeof root !== 'object') return;
 
-  var PROTOCOL_VERSION = 1;
-  var FILE_FORMAT = 'a-worlds-selection';
-  var MSG_READY = 'aw-handoff:ready';
-  var MSG_REQUEST = 'aw-handoff:request';
-  var MSG_RESULT = 'aw-handoff:result';
+  const PROTOCOL_VERSION = 1;
+  const FILE_FORMAT = 'a-worlds-selection';
+  const MSG_READY = 'aw-handoff:ready';
+  const MSG_REQUEST = 'aw-handoff:request';
+  const MSG_RESULT = 'aw-handoff:result';
 
-  var MAX_URL_LENGTH = 2048;
-  var MAX_NAME_LENGTH = 48;
-  var MAX_TITLE_LENGTH = 80;
-  var MAX_FILE_BYTES = 16384;
-  var DEFAULT_TTL_MS = 300000;
-  var DEFAULT_POLL_MS = 250;
-  var MAX_USED_NONCES = 256;
-  var SPEED_MIN = 1;
-  var SPEED_MAX = 5;
-  var ALLOWED_SNAP_ANGLES = [15, 30, 45];
-  var ALLOWED_CAPABILITIES = ['avatar', 'preferences', 'destination'];
-  var CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
-  var NONCE_RE = /^[0-9a-f]{32}$/;
+  const MAX_URL_LENGTH = 2048;
+  const MAX_NAME_LENGTH = 48;
+  const MAX_TITLE_LENGTH = 80;
+  const MAX_FILE_BYTES = 16384;
+  const DEFAULT_TTL_MS = 300000;
+  const DEFAULT_POLL_MS = 250;
+  const MAX_USED_NONCES = 256;
+  const SPEED_MIN = 1;
+  const SPEED_MAX = 5;
+  const ALLOWED_SNAP_ANGLES = [15, 30, 45];
+  const ALLOWED_CAPABILITIES = ['avatar', 'preferences', 'destination'];
+  const CONTROL_CHARS_RE = /[\p{Cc}]/u;
+  const NONCE_RE = /^[0-9a-f]{32}$/;
 
-  var FORBIDDEN_SECRET_KEYS = Object.create(null);
+  const FORBIDDEN_SECRET_KEYS = Object.create(null);
   [
     'privatekey',
     'privkey',
@@ -70,7 +56,7 @@
   function isPlainObject(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     if (Object.prototype.toString.call(value) !== '[object Object]') return false;
-    var proto = Object.getPrototypeOf(value);
+    const proto = Object.getPrototypeOf(value);
     return proto === null || Object.getPrototypeOf(proto) === null;
   }
 
@@ -83,17 +69,17 @@
   }
 
   function containsForbiddenKeys(value, depth) {
-    var d = depth || 0;
+    const d = depth || 0;
     if (d > 10 || !value || typeof value !== 'object') return false;
     if (Array.isArray(value)) {
-      for (var i = 0; i < value.length; i++) {
+      for (let i = 0; i < value.length; i++) {
         if (containsForbiddenKeys(value[i], d + 1)) return true;
       }
       return false;
     }
-    var keys = Object.keys(value);
-    for (var j = 0; j < keys.length; j++) {
-      var k = keys[j];
+    const keys = Object.keys(value);
+    for (let j = 0; j < keys.length; j++) {
+      const k = keys[j];
       if (FORBIDDEN_SECRET_KEYS[normalizeKey(k)]) return true;
       if (containsForbiddenKeys(value[k], d + 1)) return true;
     }
@@ -101,11 +87,11 @@
   }
 
   function validateHttpsUrl(value, opts) {
-    var allowLocalhost = Boolean(opts && opts.allowLocalhost);
+    const allowLocalhost = Boolean(opts && opts.allowLocalhost);
     if (typeof value !== 'string') {
       return { ok: false, error: 'url-not-string' };
     }
-    var trimmed = value.trim();
+    const trimmed = value.trim();
     if (!trimmed) {
       return { ok: false, error: 'url-empty' };
     }
@@ -115,10 +101,10 @@
     if (CONTROL_CHARS_RE.test(trimmed)) {
       return { ok: false, error: 'url-control-chars' };
     }
-    var parsed;
+    let parsed;
     try {
       parsed = new URL(trimmed);
-    } catch (err) {
+    } catch {
       return { ok: false, error: 'url-invalid' };
     }
     if (parsed.username || parsed.password) {
@@ -126,9 +112,7 @@
     }
     if (parsed.protocol === 'https:') {
       if (!parsed.hostname) return { ok: false, error: 'url-missing-host' };
-    } else if (allowLocalhost && parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname)) {
-      // Loopback http permitted only when explicitly opted in for local testing.
-    } else {
+    } else if (!(allowLocalhost && parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname))) {
       return { ok: false, error: 'url-scheme-forbidden' };
     }
     if (parsed.href.length > MAX_URL_LENGTH) {
@@ -141,8 +125,8 @@
     if (typeof value !== 'string') {
       return { ok: false, error: 'origin-not-string' };
     }
-    var trimmed = value.trim();
-    var check = validateHttpsUrl(trimmed, opts);
+    const trimmed = value.trim();
+    const check = validateHttpsUrl(trimmed, opts);
     if (!check.ok) return check;
     if (check.origin !== trimmed) {
       return { ok: false, error: 'origin-not-canonical' };
@@ -154,7 +138,7 @@
     if (typeof value !== 'string') {
       return { ok: false, error: 'name-not-string' };
     }
-    var trimmed = value.trim();
+    const trimmed = value.trim();
     if (!trimmed) {
       return { ok: false, error: 'name-empty' };
     }
@@ -169,7 +153,7 @@
 
   function sanitizeTitle(value) {
     if (typeof value !== 'string') return '';
-    var trimmed = value.trim().replace(/[\u0000-\u001F\u007F]/g, '');
+    const trimmed = value.trim().replace(/[\p{Cc}]/gu, '');
     if (trimmed.length > MAX_TITLE_LENGTH) {
       return trimmed.slice(0, MAX_TITLE_LENGTH);
     }
@@ -180,9 +164,9 @@
     if (!Array.isArray(caps) || caps.length === 0) {
       return ALLOWED_CAPABILITIES.slice();
     }
-    var out = [];
-    for (var i = 0; i < caps.length; i++) {
-      var cap = caps[i];
+    const out = [];
+    for (let i = 0; i < caps.length; i++) {
+      const cap = caps[i];
       if (ALLOWED_CAPABILITIES.indexOf(cap) !== -1 && out.indexOf(cap) === -1) {
         out.push(cap);
       }
@@ -198,28 +182,28 @@
       return { ok: false, error: 'forbidden-secret-field' };
     }
 
-    var urlOpts = { allowLocalhost: Boolean(opts && opts.allowLocalhost) };
-    var topKeys = Object.keys(input);
-    for (var i = 0; i < topKeys.length; i++) {
+    const urlOpts = { allowLocalhost: Boolean(opts && opts.allowLocalhost) };
+    const topKeys = Object.keys(input);
+    for (let i = 0; i < topKeys.length; i++) {
       if (ALLOWED_CAPABILITIES.indexOf(topKeys[i]) === -1) {
         return { ok: false, error: 'unknown-selection-field:' + topKeys[i] };
       }
     }
 
-    var clean = {};
-    var fieldCount = 0;
+    const clean = {};
+    let fieldCount = 0;
 
     if (Object.prototype.hasOwnProperty.call(input, 'avatar') && input.avatar !== undefined) {
       if (!isPlainObject(input.avatar)) {
         return { ok: false, error: 'avatar-not-object' };
       }
-      var avatarKeys = Object.keys(input.avatar);
-      for (var a = 0; a < avatarKeys.length; a++) {
+      const avatarKeys = Object.keys(input.avatar);
+      for (let a = 0; a < avatarKeys.length; a++) {
         if (avatarKeys[a] !== 'url') {
           return { ok: false, error: 'unknown-avatar-field:' + avatarKeys[a] };
         }
       }
-      var avatarUrl = validateHttpsUrl(input.avatar.url, urlOpts);
+      const avatarUrl = validateHttpsUrl(input.avatar.url, urlOpts);
       if (!avatarUrl.ok) {
         return { ok: false, error: 'avatar-' + avatarUrl.error };
       }
@@ -231,20 +215,20 @@
       if (!isPlainObject(input.preferences)) {
         return { ok: false, error: 'preferences-not-object' };
       }
-      var prefKeys = Object.keys(input.preferences);
-      var cleanPrefs = {};
-      var prefCount = 0;
-      for (var p = 0; p < prefKeys.length; p++) {
-        var pk = prefKeys[p];
+      const prefKeys = Object.keys(input.preferences);
+      const cleanPrefs = {};
+      let prefCount = 0;
+      for (let p = 0; p < prefKeys.length; p++) {
+        const pk = prefKeys[p];
         if (pk === 'speed') {
-          var speed = input.preferences.speed;
+          const speed = input.preferences.speed;
           if (typeof speed !== 'number' || !Number.isFinite(speed) || speed < SPEED_MIN || speed > SPEED_MAX) {
             return { ok: false, error: 'preferences-speed-invalid' };
           }
           cleanPrefs.speed = Math.round(speed * 100) / 100;
           prefCount++;
         } else if (pk === 'snapAngle') {
-          var snap = input.preferences.snapAngle;
+          const snap = input.preferences.snapAngle;
           if (typeof snap !== 'number' || ALLOWED_SNAP_ANGLES.indexOf(snap) === -1) {
             return { ok: false, error: 'preferences-snapAngle-invalid' };
           }
@@ -265,17 +249,17 @@
       if (!isPlainObject(input.destination)) {
         return { ok: false, error: 'destination-not-object' };
       }
-      var destKeys = Object.keys(input.destination);
-      for (var d = 0; d < destKeys.length; d++) {
+      const destKeys = Object.keys(input.destination);
+      for (let d = 0; d < destKeys.length; d++) {
         if (destKeys[d] !== 'name' && destKeys[d] !== 'url') {
           return { ok: false, error: 'unknown-destination-field:' + destKeys[d] };
         }
       }
-      var destName = sanitizeName(input.destination.name);
+      const destName = sanitizeName(input.destination.name);
       if (!destName.ok) {
         return { ok: false, error: 'destination-' + destName.error };
       }
-      var destUrl = validateHttpsUrl(input.destination.url, urlOpts);
+      const destUrl = validateHttpsUrl(input.destination.url, urlOpts);
       if (!destUrl.ok) {
         return { ok: false, error: 'destination-' + destUrl.error };
       }
@@ -291,15 +275,15 @@
   }
 
   function generateNonce(cryptoObj) {
-    var c = cryptoObj || root.crypto;
+    const c = cryptoObj || root.crypto;
     if (!c || typeof c.getRandomValues !== 'function') {
       throw new Error('crypto.getRandomValues is required for handoff nonces');
     }
-    var bytes = new Uint8Array(16);
+    const bytes = new Uint8Array(16);
     c.getRandomValues(bytes);
-    var hex = '';
-    for (var i = 0; i < bytes.length; i++) {
-      var h = bytes[i].toString(16);
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) {
+      const h = bytes[i].toString(16);
       hex += h.length === 1 ? '0' + h : h;
     }
     return hex;
@@ -313,11 +297,11 @@
   }
 
   function serializeSelectionFile(selection, opts) {
-    var check = sanitizeSelection(selection, opts);
+    const check = sanitizeSelection(selection, opts);
     if (!check.ok) {
       return { ok: false, error: check.error };
     }
-    var payload = {
+    const payload = {
       format: FILE_FORMAT,
       version: PROTOCOL_VERSION,
       selection: check.selection
@@ -336,10 +320,10 @@
     if (utf8ByteLength(text) > MAX_FILE_BYTES) {
       return { ok: false, error: 'file-too-large' };
     }
-    var parsed;
+    let parsed;
     try {
       parsed = JSON.parse(text);
-    } catch (err) {
+    } catch {
       return { ok: false, error: 'file-invalid-json' };
     }
     if (!isPlainObject(parsed)) {
@@ -348,8 +332,8 @@
     if (containsForbiddenKeys(parsed, 0)) {
       return { ok: false, error: 'forbidden-secret-field' };
     }
-    var keys = Object.keys(parsed);
-    for (var i = 0; i < keys.length; i++) {
+    const keys = Object.keys(parsed);
+    for (let i = 0; i < keys.length; i++) {
       if (keys[i] !== 'format' && keys[i] !== 'version' && keys[i] !== 'selection') {
         return { ok: false, error: 'unknown-file-field:' + keys[i] };
       }
@@ -364,14 +348,14 @@
   }
 
   function applyToSceneFallback(selection, doc) {
-    var appliedParts = [];
+    const appliedParts = [];
     if (!doc || typeof doc.querySelector !== 'function') {
       return appliedParts;
     }
     if (selection.avatar) {
-      var avatarEl = doc.querySelector('#rig[aw-avatar]') || doc.querySelector('[aw-avatar]');
+      const avatarEl = doc.querySelector('#rig[aw-avatar]') || doc.querySelector('[aw-avatar]');
       if (avatarEl) {
-        var avatarComp = avatarEl.components && avatarEl.components['aw-avatar'];
+        const avatarComp = avatarEl.components && avatarEl.components['aw-avatar'];
         if (avatarComp && typeof avatarComp.load === 'function') {
           avatarComp.load(selection.avatar.url);
           appliedParts.push('avatar');
@@ -382,7 +366,7 @@
       }
     }
     if (selection.preferences) {
-      var controlsEl = doc.querySelector('#rig[aw-controls]') || doc.querySelector('[aw-controls]');
+      const controlsEl = doc.querySelector('#rig[aw-controls]') || doc.querySelector('[aw-controls]');
       if (controlsEl && typeof controlsEl.setAttribute === 'function') {
         if (typeof selection.preferences.speed === 'number') {
           controlsEl.setAttribute('aw-controls', 'speed', selection.preferences.speed);
@@ -394,9 +378,9 @@
       }
     }
     if (selection.destination) {
-      // Never auto-place a portal; only add the approved destination to saved sites.
-      var menuEl = doc.querySelector('a-scene[aw-menu]') || doc.querySelector('[aw-menu]');
-      var menuComp = menuEl && menuEl.components && menuEl.components['aw-menu'];
+
+      const menuEl = doc.querySelector('a-scene[aw-menu]') || doc.querySelector('[aw-menu]');
+      const menuComp = menuEl && menuEl.components && menuEl.components['aw-menu'];
       if (menuComp && typeof menuComp.addSite === 'function') {
         menuComp.addSite(selection.destination.url, selection.destination.name);
         appliedParts.push('destination');
@@ -409,27 +393,27 @@
     if (!target || typeof target.dispatchEvent !== 'function') return;
     try {
       if (typeof root.CustomEvent === 'function') {
-        target.dispatchEvent(new root.CustomEvent('aw-handoff-applied', { detail: detail, bubbles: true }));
+        target.dispatchEvent(new root.CustomEvent('aw-handoff-applied', { detail, bubbles: true }));
       } else {
-        target.dispatchEvent({ type: 'aw-handoff-applied', detail: detail, bubbles: true });
+        target.dispatchEvent({ type: 'aw-handoff-applied', detail, bubbles: true });
       }
-    } catch (err) {
-      // Ignore event dispatch failures in minimal harnesses.
+    } catch {
+
     }
   }
 
   function applySelection(selection, opts) {
-    var options = opts || {};
-    var check = sanitizeSelection(selection, options);
+    const options = opts || {};
+    const check = sanitizeSelection(selection, options);
     if (!check.ok) {
       return { ok: false, applied: false, via: 'none', error: check.error };
     }
-    var clean = check.selection;
-    var client = options.client || root.AWorldsClient;
-    var doc = options.document || root.document;
+    const clean = check.selection;
+    const client = options.client || root.AWorldsClient;
+    const doc = options.document || root.document;
 
     if (client && typeof client.apply === 'function') {
-      var clientResult = client.apply(clean);
+      const clientResult = client.apply(clean);
       emitAppliedEvent(options.scene || (doc && doc.querySelector && doc.querySelector('a-scene')) || root, {
         selection: clean,
         via: 'AWorldsClient'
@@ -439,12 +423,12 @@
         applied: true,
         via: 'AWorldsClient',
         selection: clean,
-        clientResult: clientResult
+        clientResult
       };
     }
 
     if (typeof options.onApply === 'function') {
-      var cbResult = options.onApply(clean);
+      const cbResult = options.onApply(clean);
       emitAppliedEvent(options.scene || root, { selection: clean, via: 'callback' });
       return {
         ok: true,
@@ -456,17 +440,17 @@
     }
 
     if (options.fallbackApply !== false) {
-      var parts = applyToSceneFallback(clean, doc);
+      const parts = applyToSceneFallback(clean, doc);
       emitAppliedEvent(options.scene || (doc && doc.querySelector && doc.querySelector('a-scene')) || root, {
         selection: clean,
         via: 'scene-fallback',
-        parts: parts
+        parts
       });
       return {
         ok: true,
         applied: parts.length > 0,
         via: 'scene-fallback',
-        parts: parts,
+        parts,
         selection: clean
       };
     }
@@ -475,7 +459,7 @@
   }
 
   function buildPickerLaunchUrl(pickerUrl, recipientOrigin) {
-    var url = new URL(pickerUrl);
+    const url = new URL(pickerUrl);
     url.searchParams.set('aw_handoff', '1');
     url.searchParams.set('v', String(PROTOCOL_VERSION));
     url.searchParams.set('recipient', recipientOrigin);
@@ -483,8 +467,8 @@
   }
 
   function createXRTracker(scene, nowFn) {
-    var activeBefore = false;
-    var xrSession = null;
+    let activeBefore = false;
+    let xrSession = null;
     if (scene) {
       if (typeof scene.is === 'function' && scene.is('vr-mode')) {
         activeBefore = true;
@@ -494,10 +478,10 @@
         activeBefore = true;
       }
     }
-    var startedAt = nowFn();
-    var interrupted = false;
-    var visibilityChanged = false;
-    var interruptedAfterMs = null;
+    const startedAt = nowFn();
+    let interrupted = false;
+    let visibilityChanged = false;
+    let interruptedAfterMs = null;
 
     function markInterrupted() {
       if (!interrupted) {
@@ -538,7 +522,7 @@
           xrSession.removeEventListener('end', onSessionEnd);
           xrSession.removeEventListener('visibilitychange', onVisibilityChange);
         }
-        var activeAfter = false;
+        let activeAfter = false;
         if (scene) {
           if (typeof scene.is === 'function' && scene.is('vr-mode')) {
             activeAfter = true;
@@ -550,10 +534,10 @@
           markInterrupted();
         }
         return {
-          activeBefore: activeBefore,
-          activeAfter: activeAfter,
+          activeBefore,
+          activeAfter,
           interrupted: activeBefore ? interrupted : false,
-          visibilityChanged: visibilityChanged,
+          visibilityChanged,
           interruptedAfterMs: activeBefore ? interruptedAfterMs : null,
           elapsedMs: Math.max(0, nowFn() - startedAt)
         };
@@ -562,25 +546,25 @@
   }
 
   function createSessionManager(env) {
-    var win = (env && env.window) || root;
-    var doc = (env && env.document) || win.document;
-    var nowFn = (env && env.now) || function () { return Date.now(); };
-    var setTimer = (env && env.setTimeout) || win.setTimeout.bind(win);
-    var clearTimer = (env && env.clearTimeout) || win.clearTimeout.bind(win);
-    var setPoll = (env && env.setInterval) || win.setInterval.bind(win);
-    var clearPoll = (env && env.clearInterval) || win.clearInterval.bind(win);
-    var cryptoObj = (env && env.crypto) || win.crypto;
+    const win = (env && env.window) || root;
+    const doc = (env && env.document) || win.document;
+    const nowFn = (env && env.now) || function () { return Date.now(); };
+    const setTimer = (env && env.setTimeout) || win.setTimeout.bind(win);
+    const clearTimer = (env && env.clearTimeout) || win.clearTimeout.bind(win);
+    const setPoll = (env && env.setInterval) || win.setInterval.bind(win);
+    const clearPoll = (env && env.clearInterval) || win.clearInterval.bind(win);
+    const cryptoObj = (env && env.crypto) || win.crypto;
 
-    var usedNonces = [];
-    var usedNonceSet = Object.create(null);
-    var pending = null;
+    const usedNonces = [];
+    const usedNonceSet = Object.create(null);
+    let pending = null;
 
     function rememberNonce(nonce) {
       if (!nonce || usedNonceSet[nonce]) return;
       usedNonceSet[nonce] = true;
       usedNonces.push(nonce);
       while (usedNonces.length > MAX_USED_NONCES) {
-        var old = usedNonces.shift();
+        const old = usedNonces.shift();
         delete usedNonceSet[old];
       }
     }
@@ -591,7 +575,7 @@
 
     function cleanupPending() {
       if (!pending) return null;
-      var current = pending;
+      const current = pending;
       pending = null;
       rememberNonce(current.nonce);
       if (current.onMessage && typeof win.removeEventListener === 'function') {
@@ -608,29 +592,29 @@
 
     function cancelPending(reason) {
       if (!pending) return false;
-      var current = cleanupPending();
-      var xr = current.xrTracker.finish();
+      const current = cleanupPending();
+      const xr = current.xrTracker.finish();
       try {
         if (current.popup && !current.popup.closed && typeof current.popup.close === 'function') {
           current.popup.close();
         }
-      } catch (err) {
-        // Ignore cross-origin close restrictions.
+      } catch {
+
       }
       current.resolve({
         ok: false,
         status: 'cancelled',
         reason: reason || 'site-cancelled',
         rejectedEvents: current.rejectedEvents.slice(),
-        xr: xr
+        xr
       });
       return true;
     }
 
     function openPicker(pickerUrl, opts) {
-      var options = opts || {};
-      var allowLocalhost = Boolean(options.allowLocalhost);
-      var pickerCheck = validateHttpsUrl(pickerUrl, { allowLocalhost: allowLocalhost });
+      const options = opts || {};
+      const allowLocalhost = Boolean(options.allowLocalhost);
+      const pickerCheck = validateHttpsUrl(pickerUrl, { allowLocalhost });
       if (!pickerCheck.ok) {
         return Promise.resolve({
           ok: false,
@@ -639,8 +623,8 @@
         });
       }
 
-      var currentOrigin = win.location && win.location.origin;
-      var originCheck = validateOrigin(currentOrigin, { allowLocalhost: allowLocalhost });
+      const currentOrigin = win.location && win.location.origin;
+      const originCheck = validateOrigin(currentOrigin, { allowLocalhost });
       if (!originCheck.ok) {
         return Promise.resolve({
           ok: false,
@@ -657,18 +641,18 @@
         });
       }
 
-      var scene = options.scene || (doc && typeof doc.querySelector === 'function' ? doc.querySelector('a-scene') : null);
-      var xrTracker = createXRTracker(scene, nowFn);
-      var launchUrl = buildPickerLaunchUrl(pickerCheck.url, originCheck.origin);
-      var features = typeof options.windowFeatures === 'string'
+      const scene = options.scene || (doc && typeof doc.querySelector === 'function' ? doc.querySelector('a-scene') : null);
+      const xrTracker = createXRTracker(scene, nowFn);
+      const launchUrl = buildPickerLaunchUrl(pickerCheck.url, originCheck.origin);
+      const features = typeof options.windowFeatures === 'string'
         ? options.windowFeatures
         : 'popup=yes,width=520,height=740,resizable=yes,scrollbars=yes';
-      var openFn = typeof options.openWindow === 'function' ? options.openWindow : win.open.bind(win);
+      const openFn = typeof options.openWindow === 'function' ? options.openWindow : win.open.bind(win);
 
-      var popup = null;
+      let popup = null;
       try {
         popup = openFn(launchUrl, options.windowName || 'aw-handoff-picker', features);
-      } catch (err) {
+      } catch {
         popup = null;
       }
 
@@ -681,14 +665,14 @@
         });
       }
 
-      var nonce;
+      let nonce;
       try {
         nonce = generateNonce(cryptoObj);
-      } catch (err) {
+      } catch {
         try {
           if (typeof popup.close === 'function') popup.close();
-        } catch (closeErr) {
-          // Ignore.
+        } catch {
+
         }
         return Promise.resolve({
           ok: false,
@@ -698,26 +682,26 @@
         });
       }
 
-      var capabilities = sanitizeCapabilities(options.capabilities);
-      var siteTitle = sanitizeTitle(options.siteTitle || (doc && doc.title) || originCheck.origin);
-      var ttlMs = typeof options.ttlMs === 'number' && options.ttlMs > 0 ? options.ttlMs : DEFAULT_TTL_MS;
-      var pollMs = typeof options.pollMs === 'number' && options.pollMs > 0 ? options.pollMs : DEFAULT_POLL_MS;
-      var expiresAt = nowFn() + ttlMs;
-      var pickerOrigin = pickerCheck.origin;
+      const capabilities = sanitizeCapabilities(options.capabilities);
+      const siteTitle = sanitizeTitle(options.siteTitle || (doc && doc.title) || originCheck.origin);
+      const ttlMs = typeof options.ttlMs === 'number' && options.ttlMs > 0 ? options.ttlMs : DEFAULT_TTL_MS;
+      const pollMs = typeof options.pollMs === 'number' && options.pollMs > 0 ? options.pollMs : DEFAULT_POLL_MS;
+      const expiresAt = nowFn() + ttlMs;
+      const pickerOrigin = pickerCheck.origin;
 
       return new Promise(function (resolve) {
-        var session = {
-          nonce: nonce,
-          popup: popup,
-          pickerOrigin: pickerOrigin,
+        const session = {
+          nonce,
+          popup,
+          pickerOrigin,
           recipientOrigin: originCheck.origin,
-          capabilities: capabilities,
-          siteTitle: siteTitle,
-          expiresAt: expiresAt,
+          capabilities,
+          siteTitle,
+          expiresAt,
           requestSent: false,
           rejectedEvents: [],
-          xrTracker: xrTracker,
-          resolve: resolve,
+          xrTracker,
+          resolve,
           onMessage: null,
           ttlTimer: null,
           pollTimer: null
@@ -733,7 +717,7 @@
             session.rejectedEvents.push('wrong-origin');
             return;
           }
-          var data = event.data;
+          const data = event.data;
           if (!isPlainObject(data)) {
             session.rejectedEvents.push('non-object-message');
             return;
@@ -758,8 +742,8 @@
                 },
                 session.pickerOrigin
               );
-            } catch (err) {
-              var failed = cleanupPending();
+            } catch {
+              const failed = cleanupPending();
               if (failed) {
                 failed.resolve({
                   ok: false,
@@ -787,7 +771,7 @@
             return;
           }
           if (nowFn() > session.expiresAt) {
-            var expiredSession = cleanupPending();
+            const expiredSession = cleanupPending();
             if (expiredSession) {
               expiredSession.resolve({
                 ok: false,
@@ -800,8 +784,8 @@
             return;
           }
 
-          var done = cleanupPending();
-          var xr = done.xrTracker.finish();
+          const done = cleanupPending();
+          const xr = done.xrTracker.finish();
 
           if (data.status === 'cancelled') {
             done.resolve({
@@ -810,7 +794,7 @@
               reason: 'user-cancelled',
               pickerOrigin: done.pickerOrigin,
               rejectedEvents: done.rejectedEvents.slice(),
-              xr: xr
+              xr
             });
             return;
           }
@@ -822,12 +806,12 @@
               error: 'unexpected-status',
               pickerOrigin: done.pickerOrigin,
               rejectedEvents: done.rejectedEvents.slice(),
-              xr: xr
+              xr
             });
             return;
           }
 
-          var selectionCheck = sanitizeSelection(data.selection, { allowLocalhost: allowLocalhost });
+          const selectionCheck = sanitizeSelection(data.selection, { allowLocalhost });
           if (!selectionCheck.ok) {
             done.resolve({
               ok: false,
@@ -835,18 +819,18 @@
               error: selectionCheck.error,
               pickerOrigin: done.pickerOrigin,
               rejectedEvents: done.rejectedEvents.slice(),
-              xr: xr
+              xr
             });
             return;
           }
 
-          var applyResult = { applied: false, via: 'none' };
+          let applyResult = { applied: false, via: 'none' };
           if (options.apply !== false) {
             applyResult = applySelection(selectionCheck.selection, {
-              allowLocalhost: allowLocalhost,
+              allowLocalhost,
               client: options.client || win.AWorldsClient,
               document: doc,
-              scene: scene,
+              scene,
               onApply: options.onApply,
               fallbackApply: options.fallbackApply
             });
@@ -860,7 +844,7 @@
             via: applyResult.via,
             pickerOrigin: done.pickerOrigin,
             rejectedEvents: done.rejectedEvents.slice(),
-            xr: xr
+            xr
           });
         }
 
@@ -870,7 +854,7 @@
 
         session.ttlTimer = setTimer(function () {
           if (!pending || pending !== session) return;
-          var expired = cleanupPending();
+          const expired = cleanupPending();
           expired.resolve({
             ok: false,
             status: 'expired',
@@ -883,14 +867,14 @@
 
         session.pollTimer = setPoll(function () {
           if (!pending || pending !== session) return;
-          var isClosed = false;
+          let isClosed;
           try {
             isClosed = Boolean(session.popup.closed);
-          } catch (err) {
+          } catch {
             isClosed = true;
           }
           if (isClosed) {
-            var closed = cleanupPending();
+            const closed = cleanupPending();
             closed.resolve({
               ok: false,
               status: 'cancelled',
@@ -905,10 +889,10 @@
     }
 
     return {
-      openPicker: openPicker,
-      cancelPending: cancelPending,
+      openPicker,
+      cancelPending,
       isPending: function () { return pending !== null; },
-      isNonceUsed: isNonceUsed
+      isNonceUsed
     };
   }
 
@@ -922,7 +906,7 @@
         reject(new Error('FileReader-unavailable'));
         return;
       }
-      var reader = new root.FileReader();
+      const reader = new root.FileReader();
       reader.onload = function () { resolve(String(reader.result || '')); };
       reader.onerror = function () { reject(new Error('file-read-error')); };
       reader.readAsText(file);
@@ -930,7 +914,7 @@
   }
 
   function importSelectionFromFile(file, opts) {
-    var options = opts || {};
+    const options = opts || {};
     if (!file || typeof file.size !== 'number') {
       return Promise.resolve({ ok: false, status: 'invalid', error: 'file-missing' });
     }
@@ -939,11 +923,11 @@
     }
     return readFileText(file).then(
       function (text) {
-        var parsed = parseSelectionFile(text, options);
+        const parsed = parseSelectionFile(text, options);
         if (!parsed.ok) {
           return { ok: false, status: 'invalid', error: parsed.error };
         }
-        var applyResult = { applied: false, via: 'none' };
+        let applyResult = { applied: false, via: 'none' };
         if (options.apply !== false) {
           applyResult = applySelection(parsed.selection, options);
         }
@@ -962,16 +946,16 @@
   }
 
   function importSelectionFromInput(opts) {
-    var options = opts || {};
-    var doc = options.document || root.document;
+    const options = opts || {};
+    const doc = options.document || root.document;
     if (!doc || typeof doc.createElement !== 'function') {
       return Promise.resolve({ ok: false, status: 'error', error: 'document-unavailable' });
     }
     return new Promise(function (resolve) {
-      var input = doc.createElement('input');
+      const input = doc.createElement('input');
       input.type = 'file';
       input.accept = 'application/json,.json';
-      var settled = false;
+      let settled = false;
 
       function done(result) {
         if (settled) return;
@@ -980,7 +964,7 @@
       }
 
       input.addEventListener('change', function () {
-        var file = input.files && input.files[0];
+        const file = input.files && input.files[0];
         if (!file) {
           done({ ok: false, status: 'cancelled', reason: 'no-file-selected' });
           return;
@@ -997,19 +981,19 @@
   }
 
   function exportSelectionFile(selection, filename, opts) {
-    var options = opts || {};
-    var serialized = serializeSelectionFile(selection, options);
+    const options = opts || {};
+    const serialized = serializeSelectionFile(selection, options);
     if (!serialized.ok) return serialized;
 
-    var doc = options.document || root.document;
-    var URLApi = options.URL || root.URL;
+    const doc = options.document || root.document;
+    const URLApi = options.URL || root.URL;
     if (!doc || typeof doc.createElement !== 'function' || !URLApi || typeof URLApi.createObjectURL !== 'function') {
       return { ok: true, json: serialized.json, selection: serialized.selection, downloaded: false };
     }
 
-    var blob = new root.Blob([serialized.json], { type: 'application/json' });
-    var objectUrl = URLApi.createObjectURL(blob);
-    var link = doc.createElement('a');
+    const blob = new root.Blob([serialized.json], { type: 'application/json' });
+    const objectUrl = URLApi.createObjectURL(blob);
+    const link = doc.createElement('a');
     link.href = objectUrl;
     link.download = (typeof filename === 'string' && filename.trim()) ? filename.trim() : 'a-worlds-selection.json';
     link.rel = 'noopener';
@@ -1020,33 +1004,33 @@
     return { ok: true, json: serialized.json, selection: serialized.selection, downloaded: true };
   }
 
-  var defaultManager = createSessionManager({ window: root });
+  const defaultManager = createSessionManager({ window: root });
 
   root.AWorldsHandoff = Object.freeze({
-    PROTOCOL_VERSION: PROTOCOL_VERSION,
-    FILE_FORMAT: FILE_FORMAT,
-    MSG_READY: MSG_READY,
-    MSG_REQUEST: MSG_REQUEST,
-    MSG_RESULT: MSG_RESULT,
-    MAX_URL_LENGTH: MAX_URL_LENGTH,
-    MAX_NAME_LENGTH: MAX_NAME_LENGTH,
-    MAX_FILE_BYTES: MAX_FILE_BYTES,
+    PROTOCOL_VERSION,
+    FILE_FORMAT,
+    MSG_READY,
+    MSG_REQUEST,
+    MSG_RESULT,
+    MAX_URL_LENGTH,
+    MAX_NAME_LENGTH,
+    MAX_FILE_BYTES,
     ALLOWED_SNAP_ANGLES: ALLOWED_SNAP_ANGLES.slice(),
     ALLOWED_CAPABILITIES: ALLOWED_CAPABILITIES.slice(),
-    validateHttpsUrl: validateHttpsUrl,
-    validateOrigin: validateOrigin,
-    sanitizeSelection: sanitizeSelection,
-    generateNonce: generateNonce,
-    buildPickerLaunchUrl: buildPickerLaunchUrl,
-    serializeSelectionFile: serializeSelectionFile,
-    parseSelectionFile: parseSelectionFile,
-    applySelection: applySelection,
-    createSessionManager: createSessionManager,
+    validateHttpsUrl,
+    validateOrigin,
+    sanitizeSelection,
+    generateNonce,
+    buildPickerLaunchUrl,
+    serializeSelectionFile,
+    parseSelectionFile,
+    applySelection,
+    createSessionManager,
     openPicker: defaultManager.openPicker,
     cancelPending: defaultManager.cancelPending,
     isPending: defaultManager.isPending,
-    importSelectionFromFile: importSelectionFromFile,
-    importSelectionFromInput: importSelectionFromInput,
-    exportSelectionFile: exportSelectionFile
+    importSelectionFromFile,
+    importSelectionFromInput,
+    exportSelectionFile
   });
 })(typeof window !== 'undefined' ? window : globalThis);

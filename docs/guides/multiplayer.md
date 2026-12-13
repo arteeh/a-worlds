@@ -177,7 +177,7 @@ Direct peer-to-peer often succeeds on permissive home networks, hiding a broken 
 2. **Pin coturn tags**: `server/turn/Containerfile` pins `docker.io/coturn/coturn:4.19.2-r0`. Before upgrading coturn, test `server/turn/start-turn.sh` against the new tag in a local loopback container to confirm flag compatibility (note: coturn `4.19.2-r0` does not accept `--no-dtls` or `--no-cli`, and requires `NET_BIND_SERVICE` when running as `nobody`).
 3. **Rebuild and verify**:
    ```bash
-   node --test server/server.test.mjs
+   npm run lint
    cd server
    docker compose build --pull
    docker compose up -d

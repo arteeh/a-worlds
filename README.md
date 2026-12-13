@@ -86,3 +86,7 @@ Phases 1–4 have working prototypes. [Private invitations](docs/invitations.md)
 | [5 · Independent ecosystem](https://github.com/arteeh/a-worlds/issues/5) | Publish a site, host multiplayer and run a directory without asking us for anything. |
 
 **The test of decentralization:** if A-Worlds disappeared tomorrow, your sites should still open, your links should still work and your friends should still be yours.
+
+## Development
+
+Use vanilla JavaScript. No build step is needed to serve the examples. For development, run `npm ci --ignore-scripts` and `npm run lint` at the root on Node.js 24 LTS. CI rejects ESLint warnings, inline overrides and code comments. See [AGENTS.md](AGENTS.md) for the repository rules and [room checks](docs/rooms.md) for browser verification.

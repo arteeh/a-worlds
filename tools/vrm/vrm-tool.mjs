@@ -1,20 +1,13 @@
 #!/usr/bin/env node
-/**
- * A-Worlds VRM 1.0 Inspector & Minimal GLB-to-VRM1 Wrapper
- *
- * Zero-dependency Node ESM tool for checking VRM 1.0 (`VRMC_vrm`) spec
- * compliance and A-Worlds (`aw-avatar` + `aw-sharing`) readiness, and for
- * wrapping an authorized humanoid GLB into a minimal VRM 1.0 binary.
- */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const GLB_MAGIC = 0x46546c67; // 'glTF'
+export const GLB_MAGIC = 0x46546c67;
 export const GLB_VERSION = 2;
-export const CHUNK_JSON = 0x4e4f534a; // 'JSON'
-export const CHUNK_BIN = 0x004e4942;  // 'BIN\0'
+export const CHUNK_JSON = 0x4e4f534a;
+export const CHUNK_BIN = 0x004e4942;
 
 export const REQUIRED_HUMANOID_BONES = Object.freeze([
   'hips', 'spine', 'head',
@@ -24,12 +17,6 @@ export const REQUIRED_HUMANOID_BONES = Object.freeze([
   'rightUpperArm', 'rightLowerArm', 'rightHand'
 ]);
 
-/**
- * Official VRM 1.0 humanoid bone hierarchy (bone -> nearest allowed humanoid ancestor chain).
- * Per VRMC_vrm-1.0/humanoid.md, optional intermediate bones may be omitted unless marked
- * "Needs Parent Bone = Yes" (upperChest requires chest; distal/intermediate finger bones
- * require their parent finger bone).
- */
 export const HUMANOID_BONE_PARENTS = Object.freeze({
   hips: null,
   spine: ['hips'],
@@ -331,7 +318,6 @@ export function readImageDimensions(bytes, mimeType) {
   if (!bytes || bytes.byteLength < 12) return null;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-  // PNG
   if (
     bytes.byteLength >= 24 &&
     bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
@@ -339,7 +325,6 @@ export function readImageDimensions(bytes, mimeType) {
     return { width: v.getUint32(16, false), height: v.getUint32(20, false), format: 'image/png' };
   }
 
-  // JPEG
   if (bytes[0] === 0xff && bytes[1] === 0xd8) {
     let off = 2;
     while (off + 4 <= bytes.byteLength) {
@@ -363,7 +348,6 @@ export function readImageDimensions(bytes, mimeType) {
     }
   }
 
-  // WebP
   if (
     bytes.byteLength >= 30 &&
     bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
@@ -426,7 +410,7 @@ function computeWorldPositions(nodes) {
 
   function getWorld(idx) {
     if (cache.has(idx)) return cache.get(idx);
-    if (visiting.has(idx)) return null; // cycle
+    if (visiting.has(idx)) return null;
     visiting.add(idx);
     const n = nodes[idx] || {};
     let local;
@@ -586,7 +570,6 @@ export function inspectVrmBuffer(input, opts = {}) {
   if (exts.VRMC_vrm) format = 'vrm1';
   else if (exts.VRM) format = 'vrm0';
 
-  // Geometry stats & bounds
   let totalTriangles = 0;
   let totalVertices = 0;
   let totalMorphTargets = 0;
@@ -614,7 +597,6 @@ export function inspectVrmBuffer(input, opts = {}) {
     }
   }
 
-  // Texture dimension checks
   let maxTextureDimension = 0;
   let totalTexturePixels = 0;
   for (let i = 0; i < images.length; i++) {
@@ -637,7 +619,6 @@ export function inspectVrmBuffer(input, opts = {}) {
     }
   }
 
-  // Lights count
   const lightDefs = Array.isArray(exts.KHR_lights_punctual?.lights) ? exts.KHR_lights_punctual.lights.length : 0;
   let lightInstances = 0;
   for (const n of nodes) {
@@ -645,7 +626,6 @@ export function inspectVrmBuffer(input, opts = {}) {
   }
   const lightsCount = Math.max(lightDefs, lightInstances);
 
-  // Node transforms & hierarchy
   const { parentMap, positions } = computeWorldPositions(nodes);
   let nonUniformScaleNodes = 0;
   let floatDriftScaleNodes = 0;
@@ -671,15 +651,13 @@ export function inspectVrmBuffer(input, opts = {}) {
     warnings.push(`${floatDriftScaleNodes} node(s) have minor float32 scale drift (< 1e-4); wrap normalizes these to exact uniform scale`);
   }
 
-  // Extensions compatibility
   const allDeclaredExt = Array.from(new Set([...extensionsUsed, ...extensionsRequired, ...Object.keys(exts)]));
   const unsupportedForSharing = allDeclaredExt.filter((e) => !AW_SHARING_ALLOWED_EXTENSIONS.has(e));
   for (const ext of unsupportedForSharing) {
     sharingIssues.push(`Extension "${ext}" is not in aw-sharing allowlist`);
   }
 
-  // VRM 1.0 specific validation
-  let vrmErrors = [];
+  const vrmErrors = [];
   let metaSummary = null;
   let mappedBoneCount = 0;
   let requiredBoneCount = 0;
@@ -697,7 +675,6 @@ export function inspectVrmBuffer(input, opts = {}) {
       vrmErrors.push(`VRMC_vrm.specVersion must be "1.0" (found ${JSON.stringify(vrm.specVersion)})`);
     }
 
-    // Meta checks
     const meta = vrm.meta;
     if (!meta || typeof meta !== 'object') {
       vrmErrors.push('VRMC_vrm.meta is required');
@@ -737,7 +714,6 @@ export function inspectVrmBuffer(input, opts = {}) {
       };
     }
 
-    // Humanoid checks
     const humanBones = vrm.humanoid?.humanBones;
     if (!humanBones || typeof humanBones !== 'object') {
       vrmErrors.push('VRMC_vrm.humanoid.humanBones is required');
@@ -746,7 +722,6 @@ export function inspectVrmBuffer(input, opts = {}) {
       requiredBoneCount = REQUIRED_HUMANOID_BONES.filter((b) => b in humanBones).length;
       vrmErrors.push(...validateHumanoidHierarchy(humanBones, parentMap, nodes.length));
 
-      // Facing and T-pose heuristics
       const lArm = positions.get(humanBones.leftUpperArm?.node);
       const rArm = positions.get(humanBones.rightUpperArm?.node);
       const lHand = positions.get(humanBones.leftHand?.node);
@@ -769,7 +744,6 @@ export function inspectVrmBuffer(input, opts = {}) {
       }
     }
 
-    // FirstPerson meshAnnotations checks
     if (vrm.firstPerson !== undefined) {
       const anns = vrm.firstPerson?.meshAnnotations;
       if (anns !== undefined) {
@@ -812,7 +786,7 @@ export function inspectVrmBuffer(input, opts = {}) {
     requiredBoneCount = REQUIRED_HUMANOID_BONES.filter((b) => mapped.has(b)).length;
     warnings.push('Legacy VRM 0.x detected; prefer VRM 1.0 (VRMC_vrm) for new exports');
   } else {
-    // Plain glTF: detect by bone names
+
     const mapped = mapHumanoidBonesFromJson(json);
     mappedBoneCount = Object.keys(mapped).length;
     requiredBoneCount = REQUIRED_HUMANOID_BONES.filter((b) => b in mapped).length;
@@ -826,7 +800,6 @@ export function inspectVrmBuffer(input, opts = {}) {
 
   errors.push(...vrmErrors);
 
-  // Grounding & scale check
   const heightMeters = Number.isFinite(minY) && Number.isFinite(maxY) ? Number((maxY - minY).toFixed(4)) : null;
   if (Number.isFinite(minY) && Math.abs(minY) > 0.05) {
     warnings.push(`Lowest mesh vertex is at Y = ${minY.toFixed(3)} m (VRM 1.0 expects feet grounded at Y = 0.0)`);
@@ -835,7 +808,6 @@ export function inspectVrmBuffer(input, opts = {}) {
     warnings.push(`Avatar height is ${heightMeters} m (check 1 unit = 1 meter scale)`);
   }
 
-  // A-Worlds aw-sharing budget checks
   if (hasNestedUri(json)) {
     sharingIssues.push('Contains external or data URI (aw-sharing requires self-contained binary GLB)');
   }
@@ -957,7 +929,6 @@ export function wrapGlbAsVrm1(input, opts = {}) {
     throw new Error(`Cannot wrap as VRM 1.0:\n- ${hierarchyErrors.join('\n- ')}`);
   }
 
-  // Normalize tiny float32 scale jitter so every node satisfies VRM 1.0 Definition 2.1
   let normalizedScaleNodes = 0;
   for (let i = 0; i < nodes.length; i++) {
     const s = nodes[i]?.scale;
@@ -978,7 +949,6 @@ export function wrapGlbAsVrm1(input, opts = {}) {
     }
   }
 
-  // Remove unused cameras (rejected by aw-sharing and unused in VRM 1.0)
   if (Array.isArray(json.cameras)) {
     delete json.cameras;
     for (const n of nodes) {
@@ -1007,7 +977,7 @@ export function wrapGlbAsVrm1(input, opts = {}) {
       json.extensionsRequired = json.extensionsRequired.filter((e) => e !== 'KHR_lights_punctual');
     }
   } else if (Array.isArray(json.extensionsRequired)) {
-    // Move KHR_lights_punctual from required to used so non-light VRM viewers still load
+
     if (json.extensionsRequired.includes('KHR_lights_punctual')) {
       json.extensionsRequired = json.extensionsRequired.filter((e) => e !== 'KHR_lights_punctual');
       if (json.extensionsRequired.length === 0) delete json.extensionsRequired;

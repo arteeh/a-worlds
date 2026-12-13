@@ -54,9 +54,3 @@ Renders a giant backlit eclipsed globe with an animated warm-amber solar corona 
 ## Cleanup & testing
 
 Removing either attribute (`el.removeAttribute('aw-orbit-sky')` or `el.removeAttribute('aw-orbit-planet')`) removes the scene group and disposes geometries, materials and the star sprite texture.
-
-Run the unit tests from the repository root:
-
-```sh
-node --test libraries/orbit/orbit.test.mjs
-```

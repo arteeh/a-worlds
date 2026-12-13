@@ -1,15 +1,6 @@
-/* global AFRAME, THREE */
-/**
- * A-Worlds · Procedural Orbital Sky & Eclipsed Planet Library
- *
- * Classic browser script for A-Frame 1.8.0 (zero external dependencies, no networking).
- * Registers:
- *   - `aw-orbit-sky`    — night-blue orbital horizon dome and deterministic multi-temperature starfield
- *   - `aw-orbit-planet` — giant backlit eclipsed planet with solar corona and shadowed ring
- */
 (function (root, factory) {
   'use strict';
-  var api = factory(
+  const api = factory(
     typeof AFRAME !== 'undefined' ? AFRAME : null,
     typeof THREE !== 'undefined' ? THREE : (typeof AFRAME !== 'undefined' && AFRAME ? AFRAME.THREE : null)
   );
@@ -22,7 +13,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (AFRAME, THREE_GLOBAL) {
   'use strict';
 
-  var DEFAULT_SKY_CONFIG = Object.freeze({
+  const DEFAULT_SKY_CONFIG = Object.freeze({
     radius: 420,
     starCount: 1600,
     starSeed: 1337,
@@ -31,7 +22,7 @@
     sunDir: Object.freeze({ x: -0.34, y: 0.16, z: -0.92 })
   });
 
-  var DEFAULT_PLANET_CONFIG = Object.freeze({
+  const DEFAULT_PLANET_CONFIG = Object.freeze({
     center: Object.freeze({ x: -54, y: -6, z: -132 }),
     radius: 42,
     ring: true,
@@ -46,11 +37,11 @@
     sunDir: Object.freeze({ x: 0.68, y: 0.64, z: 0.35 })
   });
 
-  var STAR_PALETTE_RGB = Object.freeze([
-    Object.freeze([0xdb / 255, 0xe8 / 255, 0xff / 255]), // #dbe8ff
-    Object.freeze([0xf6 / 255, 0xf8 / 255, 0xff / 255]), // #f6f8ff
-    Object.freeze([0xb4 / 255, 0xd0 / 255, 0xff / 255]), // #b4d0ff
-    Object.freeze([0xff / 255, 0xe3 / 255, 0xbd / 255])  // #ffe3bd
+  const STAR_PALETTE_RGB = Object.freeze([
+    Object.freeze([0xdb / 255, 0xe8 / 255, 0xff / 255]),
+    Object.freeze([0xf6 / 255, 0xf8 / 255, 0xff / 255]),
+    Object.freeze([0xb4 / 255, 0xd0 / 255, 0xff / 255]),
+    Object.freeze([0xff / 255, 0xe3 / 255, 0xbd / 255])
   ]);
 
   function noopRaycast() {}
@@ -60,10 +51,10 @@
   }
 
   function normalizeVec3(v, fallback) {
-    var x = finiteNumber(v && v.x, fallback.x);
-    var y = finiteNumber(v && v.y, fallback.y);
-    var z = finiteNumber(v && v.z, fallback.z);
-    var len = Math.hypot(x, y, z);
+    const x = finiteNumber(v && v.x, fallback.x);
+    const y = finiteNumber(v && v.y, fallback.y);
+    const z = finiteNumber(v && v.z, fallback.z);
+    let len = Math.hypot(x, y, z);
     if (len < 1e-6) {
       len = Math.hypot(fallback.x, fallback.y, fallback.z) || 1;
       return { x: fallback.x / len, y: fallback.y / len, z: fallback.z / len };
@@ -71,11 +62,8 @@
     return { x: x / len, y: y / len, z: z / len };
   }
 
-  /**
-   * Lehmer LCG (Park-Miller) matching the fitting room starfield distribution.
-   */
   function createPrng(seed) {
-    var s = Math.floor(finiteNumber(seed, DEFAULT_SKY_CONFIG.starSeed)) % 2147483647;
+    let s = Math.floor(finiteNumber(seed, DEFAULT_SKY_CONFIG.starSeed)) % 2147483647;
     if (s <= 0) s += 2147483646;
     return function nextRandom() {
       s = (s * 16807) % 2147483647;
@@ -83,56 +71,50 @@
     };
   }
 
-  /**
-   * Deterministically generate star positions and RGB vertex colors.
-   */
   function generateStarfieldData(count, seed, minRadius, maxRadius) {
-    var n = Math.max(0, Math.min(8000, Math.floor(finiteNumber(count, DEFAULT_SKY_CONFIG.starCount))));
-    var rMin = Math.max(10, finiteNumber(minRadius, 270));
-    var rMax = Math.max(rMin, finiteNumber(maxRadius, 360));
-    var rand = createPrng(seed);
-    var positions = new Float32Array(n * 3);
-    var colors = new Float32Array(n * 3);
+    const n = Math.max(0, Math.min(8000, Math.floor(finiteNumber(count, DEFAULT_SKY_CONFIG.starCount))));
+    const rMin = Math.max(10, finiteNumber(minRadius, 270));
+    const rMax = Math.max(rMin, finiteNumber(maxRadius, 360));
+    const rand = createPrng(seed);
+    const positions = new Float32Array(n * 3);
+    const colors = new Float32Array(n * 3);
 
-    for (var i = 0; i < n; i++) {
-      var u = rand();
-      var v = rand();
-      var theta = u * Math.PI * 2;
-      var y = -0.22 + 1.22 * v;
-      var sinPhi = Math.sqrt(Math.max(0, 1 - y * y));
-      var r = rMin + rand() * (rMax - rMin);
+    for (let i = 0; i < n; i++) {
+      const u = rand();
+      const v = rand();
+      const theta = u * Math.PI * 2;
+      const y = -0.22 + 1.22 * v;
+      const sinPhi = Math.sqrt(Math.max(0, 1 - y * y));
+      const r = rMin + rand() * (rMax - rMin);
       positions[i * 3] = Math.cos(theta) * sinPhi * r;
       positions[i * 3 + 1] = y * r;
       positions[i * 3 + 2] = Math.sin(theta) * sinPhi * r;
 
-      var c = STAR_PALETTE_RGB[Math.floor(rand() * STAR_PALETTE_RGB.length)];
-      var brightness = 0.42 + Math.pow(rand(), 2.2) * 0.58;
+      const c = STAR_PALETTE_RGB[Math.floor(rand() * STAR_PALETTE_RGB.length)];
+      const brightness = 0.42 + Math.pow(rand(), 2.2) * 0.58;
       colors[i * 3] = c[0] * brightness;
       colors[i * 3 + 1] = c[1] * brightness;
       colors[i * 3 + 2] = c[2] * brightness;
     }
 
-    return { count: n, positions: positions, colors: colors };
+    return { count: n, positions, colors };
   }
 
-  /**
-   * Compute geometry dimensions and positions for the eclipsed planet, corona and ring.
-   */
   function computePlanetLayout(config) {
-    var cfg = config || {};
-    var cx = finiteNumber(cfg.center && cfg.center.x, DEFAULT_PLANET_CONFIG.center.x);
-    var cy = finiteNumber(cfg.center && cfg.center.y, DEFAULT_PLANET_CONFIG.center.y);
-    var cz = finiteNumber(cfg.center && cfg.center.z, DEFAULT_PLANET_CONFIG.center.z);
-    var radius = Math.max(1, finiteNumber(cfg.radius, DEFAULT_PLANET_CONFIG.radius));
-    var innerRatio = Math.max(1.05, finiteNumber(cfg.ringInnerRatio, DEFAULT_PLANET_CONFIG.ringInnerRatio));
-    var outerRatio = Math.max(innerRatio + 0.05, finiteNumber(cfg.ringOuterRatio, DEFAULT_PLANET_CONFIG.ringOuterRatio));
-    var ringInner = radius * innerRatio;
-    var ringOuter = radius * outerRatio;
+    const cfg = config || {};
+    const cx = finiteNumber(cfg.center && cfg.center.x, DEFAULT_PLANET_CONFIG.center.x);
+    const cy = finiteNumber(cfg.center && cfg.center.y, DEFAULT_PLANET_CONFIG.center.y);
+    const cz = finiteNumber(cfg.center && cfg.center.z, DEFAULT_PLANET_CONFIG.center.z);
+    const radius = Math.max(1, finiteNumber(cfg.radius, DEFAULT_PLANET_CONFIG.radius));
+    const innerRatio = Math.max(1.05, finiteNumber(cfg.ringInnerRatio, DEFAULT_PLANET_CONFIG.ringInnerRatio));
+    const outerRatio = Math.max(innerRatio + 0.05, finiteNumber(cfg.ringOuterRatio, DEFAULT_PLANET_CONFIG.ringOuterRatio));
+    const ringInner = radius * innerRatio;
+    const ringOuter = radius * outerRatio;
 
-    var dist = Math.hypot(cx, cy, cz);
-    var dir = dist > 1e-6 ? { x: cx / dist, y: cy / dist, z: cz / dist } : { x: 0, y: 0, z: -1 };
-    var coronaOffset = radius * (9.5 / 42);
-    var coronaPos = {
+    const dist = Math.hypot(cx, cy, cz);
+    const dir = dist > 1e-6 ? { x: cx / dist, y: cy / dist, z: cz / dist } : { x: 0, y: 0, z: -1 };
+    const coronaOffset = radius * (9.5 / 42);
+    const coronaPos = {
       x: cx + dir.x * coronaOffset,
       y: cy + dir.y * coronaOffset,
       z: cz + dir.z * coronaOffset
@@ -140,11 +122,11 @@
 
     return {
       center: { x: cx, y: cy, z: cz },
-      radius: radius,
+      radius,
       coronaSize: radius * 4.4,
-      coronaPos: coronaPos,
-      ringInner: ringInner,
-      ringOuter: ringOuter,
+      coronaPos,
+      ringInner,
+      ringOuter,
       ringWidth: ringOuter - ringInner,
       sunDir: normalizeVec3(cfg.sunDir, DEFAULT_PLANET_CONFIG.sunDir)
     };
@@ -152,12 +134,12 @@
 
   function createStarSpriteTexture(THREE) {
     if (typeof document === 'undefined' || !document.createElement) return null;
-    var sprite = document.createElement('canvas');
+    const sprite = document.createElement('canvas');
     sprite.width = 64;
     sprite.height = 64;
-    var ctx = sprite.getContext && sprite.getContext('2d');
+    const ctx = sprite.getContext && sprite.getContext('2d');
     if (!ctx) return null;
-    var grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
     grad.addColorStop(0, 'rgba(255,255,255,1)');
     grad.addColorStop(0.24, 'rgba(235,244,255,0.68)');
     grad.addColorStop(0.55, 'rgba(180,210,255,0.14)');
@@ -165,7 +147,7 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 64);
 
-    var tex = new THREE.CanvasTexture(sprite);
+    const tex = new THREE.CanvasTexture(sprite);
     if (typeof THREE.SRGBColorSpace !== 'undefined') {
       tex.colorSpace = THREE.SRGBColorSpace;
     }
@@ -179,9 +161,9 @@
         obj.geometry.dispose();
       }
       if (obj.material) {
-        var mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (var i = 0; i < mats.length; i++) {
-          var m = mats[i];
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
           if (m && m.map && typeof m.map.dispose === 'function') {
             m.map.dispose();
           }
@@ -238,10 +220,10 @@
           this._clear();
           if (!this.data.enabled) return;
 
-          var radius = Math.max(50, finiteNumber(this.data.radius, DEFAULT_SKY_CONFIG.radius));
-          var sun = normalizeVec3(this.data.sunDir, DEFAULT_SKY_CONFIG.sunDir);
+          const radius = Math.max(50, finiteNumber(this.data.radius, DEFAULT_SKY_CONFIG.radius));
+          const sun = normalizeVec3(this.data.sunDir, DEFAULT_SKY_CONFIG.sunDir);
 
-          var skyMat = new THREE.ShaderMaterial({
+          const skyMat = new THREE.ShaderMaterial({
             side: THREE.BackSide,
             depthWrite: false,
             uniforms: {
@@ -275,21 +257,21 @@
             ].join('\n')
           });
 
-          var dome = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), skyMat);
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), skyMat);
           dome.name = 'aw-orbit-sky-dome';
           dome.raycast = noopRaycast;
           this._group.add(dome);
 
-          var starMinR = radius * (270 / 420);
-          var starMaxR = radius * (360 / 420);
-          var starData = generateStarfieldData(this.data.starCount, this.data.starSeed, starMinR, starMaxR);
+          const starMinR = radius * (270 / 420);
+          const starMaxR = radius * (360 / 420);
+          const starData = generateStarfieldData(this.data.starCount, this.data.starSeed, starMinR, starMaxR);
           if (starData.count > 0) {
-            var starGeo = new THREE.BufferGeometry();
+            const starGeo = new THREE.BufferGeometry();
             starGeo.setAttribute('position', new THREE.BufferAttribute(starData.positions, 3));
             starGeo.setAttribute('color', new THREE.BufferAttribute(starData.colors, 3));
 
-            var starTex = createStarSpriteTexture(THREE);
-            var starMatOpts = {
+            const starTex = createStarSpriteTexture(THREE);
+            const starMatOpts = {
               size: Math.max(0.1, finiteNumber(this.data.starSize, DEFAULT_SKY_CONFIG.starSize)),
               sizeAttenuation: true,
               vertexColors: true,
@@ -300,7 +282,7 @@
             };
             if (starTex) starMatOpts.map = starTex;
 
-            var stars = new THREE.Points(starGeo, new THREE.PointsMaterial(starMatOpts));
+            const stars = new THREE.Points(starGeo, new THREE.PointsMaterial(starMatOpts));
             stars.name = 'aw-orbit-stars';
             stars.raycast = noopRaycast;
             this._group.add(stars);
@@ -366,12 +348,12 @@
           this._clear();
           if (!this.data.enabled) return;
 
-          var layout = computePlanetLayout(this.data);
-          var center = new THREE.Vector3(layout.center.x, layout.center.y, layout.center.z);
-          var sunVec = new THREE.Vector3(layout.sunDir.x, layout.sunDir.y, layout.sunDir.z);
+          const layout = computePlanetLayout(this.data);
+          const center = new THREE.Vector3(layout.center.x, layout.center.y, layout.center.z);
+          const sunVec = new THREE.Vector3(layout.sunDir.x, layout.sunDir.y, layout.sunDir.z);
 
           if (this.data.corona) {
-            var coronaMat = new THREE.ShaderMaterial({
+            const coronaMat = new THREE.ShaderMaterial({
               transparent: true,
               depthWrite: false,
               blending: THREE.AdditiveBlending,
@@ -409,7 +391,7 @@
                 '}'
               ].join('\n')
             });
-            var corona = new THREE.Mesh(
+            const corona = new THREE.Mesh(
               new THREE.PlaneGeometry(layout.coronaSize, layout.coronaSize),
               coronaMat
             );
@@ -421,7 +403,7 @@
             this._coronaMat = coronaMat;
           }
 
-          var planetMat = new THREE.ShaderMaterial({
+          const planetMat = new THREE.ShaderMaterial({
             uniforms: {
               sunDir: { value: sunVec }
             },
@@ -453,14 +435,14 @@
               '}'
             ].join('\n')
           });
-          var planet = new THREE.Mesh(new THREE.SphereGeometry(layout.radius, 96, 64), planetMat);
+          const planet = new THREE.Mesh(new THREE.SphereGeometry(layout.radius, 96, 64), planetMat);
           planet.name = 'aw-orbit-planet';
           planet.position.copy(center);
           planet.raycast = noopRaycast;
           this._group.add(planet);
 
           if (this.data.ring) {
-            var ringMat = new THREE.ShaderMaterial({
+            const ringMat = new THREE.ShaderMaterial({
               transparent: true,
               depthWrite: false,
               side: THREE.DoubleSide,
@@ -498,14 +480,14 @@
                 '}'
               ].join('\n')
             });
-            var ring = new THREE.Mesh(
+            const ring = new THREE.Mesh(
               new THREE.RingGeometry(layout.ringInner, layout.ringOuter, 128),
               ringMat
             );
             ring.name = 'aw-orbit-ring';
             ring.position.copy(center);
-            var degToRad = Math.PI / 180;
-            var rr = this.data.ringRotation || {};
+            const degToRad = Math.PI / 180;
+            const rr = this.data.ringRotation || {};
             ring.rotation.set(
               finiteNumber(rr.x, DEFAULT_PLANET_CONFIG.ringRotation.x / degToRad) * degToRad,
               finiteNumber(rr.y, DEFAULT_PLANET_CONFIG.ringRotation.y / degToRad) * degToRad,
@@ -530,11 +512,11 @@
   }
 
   return {
-    DEFAULT_SKY_CONFIG: DEFAULT_SKY_CONFIG,
-    DEFAULT_PLANET_CONFIG: DEFAULT_PLANET_CONFIG,
-    createPrng: createPrng,
-    generateStarfieldData: generateStarfieldData,
-    computePlanetLayout: computePlanetLayout,
-    registerComponents: registerComponents
+    DEFAULT_SKY_CONFIG,
+    DEFAULT_PLANET_CONFIG,
+    createPrng,
+    generateStarfieldData,
+    computePlanetLayout,
+    registerComponents
   };
 });

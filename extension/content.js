@@ -1,10 +1,3 @@
-/**
- * A-Worlds Personal Client content script (MV3 ISOLATED world).
- *
- * Registered dynamically per approved HTTPS origin only (never globally).
- * Does not mutate the page DOM or inject a menu; bridges `window.postMessage`
- * (`aw-client:*` and `aw-identity:*`) between page libraries and the extension worker.
- */
 (function () {
   'use strict';
 
@@ -14,7 +7,6 @@
   const exactOrigin = window.location.origin;
   if (!exactOrigin || exactOrigin === 'null' || !exactOrigin.startsWith('https://')) return;
 
-  // Idempotency guard: never install duplicate listeners on repeated injection.
   if (window.__awClientBridgeInstalled === true) return;
   window.__awClientBridgeInstalled = true;
 
@@ -260,7 +252,6 @@
     return false;
   });
 
-  // Announce readiness only if this exact origin (including port) is approved.
   sendToWorker({ type: 'aw-ext:bridge-init' }).then((reply) => {
     if (reply && reply.active && !hasRequested && !readySent) {
       readySent = true;

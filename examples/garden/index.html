@@ -8,13 +8,11 @@
   <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
 </head>
 <body>
-  <!-- Just A-Frame: no accounts, room connection, or build step. -->
   <a-scene background="color: #10152d" fog="type: exponential; color: #242046; density: 0.045">
     <a-entity light="type: hemisphere; color: #b6ceff; groundColor: #896890; intensity: 1.3"></a-entity>
     <a-entity light="type: point; color: #71ffd3; intensity: 17; distance: 7" position="0 1.6 -3"></a-entity>
     <a-plane rotation="-90 0 0" width="100" height="100" color="#18243d"></a-plane>
     <a-cylinder radius="6" height=".15" position="0 -.07 0" color="#274052"></a-cylinder>
-    <!-- The ring is a sculpture, not a portal. -->
     <a-entity position="0 1.5 -3">
       <a-torus radius="1" radius-tubular=".04" material="shader: flat; color: #7cffd5"></a-torus>
       <a-octahedron radius=".38" material="color: #ebae77; emissive: #883821; flatShading: true"
@@ -26,7 +24,6 @@
     <a-camera position="0 1.6 1"></a-camera>
   </a-scene>
   <script>
-    // Leave room to walk. Each tree is one low-poly cone.
     const trees = document.querySelector('#trees');
     for (let i = 0; i < 48; i++) {
       const angle = i * Math.PI / 24;

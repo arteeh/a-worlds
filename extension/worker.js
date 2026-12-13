@@ -1,7 +1,3 @@
-/**
- * Chrome MV3 service worker for the A-Worlds Personal Client extension.
- */
-
 import { createController } from './lib/controller.js';
 import { createIndexedDbKeyStore } from './lib/keystore.js';
 

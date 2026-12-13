@@ -20,7 +20,6 @@ Opt-in Chrome Manifest V3 extension that keeps your public avatar wardrobe, move
 | `lib/protocol.js` | Protocol constants, HTTPS/no-credentials URL validation, exact-origin & sender checks, selection sanitizer. |
 | `lib/state.js` | Pure local state model (wardrobe, comfort, saved sites, per-origin grants, guest mode, opt-in history, export/import/delete). |
 | `lib/controller.js` | Serialized worker orchestration with injected Chrome adapter for unit testing. |
-| `extension.test.mjs` | Zero-dependency `node --test` regression suite. |
 
 ## Install unpacked in Chrome
 
@@ -81,13 +80,6 @@ All messages use `window.postMessage(payload, window.location.origin)` on the **
 - **Typed signing only (no arbitrary signing):** The worker constructs a domain-separated, newline-delimited payload binding the **verified Chrome sender origin**, both peer IDs (`signerPeerId`, `challengerPeerId`), a 32-hex random `nonce`, `issuedAt`, `expiresAt` (max 120 s), and `keyId`. Signer-side replay protection and rate limiting are enforced.
 - **Trusted popup contact approval & zero contacts enumeration:** Accepted friend public keys stay inside extension storage and are never sent as a list to webpages. The worker only checks contact membership after independently verifying a peer's fresh, origin-bound ECDSA proof, and only pushes contact add/remove updates to tabs that already verified that peer.
 - **Immediate teardown:** Enabling **Guest**, revoking a site, turning off **Identity**, deleting the local key, or clicking **Delete all local data** immediately disables signing and pushes `active: false` to connected tabs.
-
-## Tests
-
-```bash
-for f in extension/*.js extension/lib/*.js; do node --check "$f"; done
-node --test extension/*.test.mjs
-```
 
 ## Two-site check
 

@@ -109,13 +109,13 @@ export function readSecretFile(filePath, { minLength = 32, label = 'TURN shared 
   try {
     raw = readFile(filePath.trim(), 'utf8');
   } catch (err) {
-    throw new Error(`Could not read ${label} file (${err.code || err.message})`);
+    throw new Error(`Could not read ${label} file (${err.code || err.message})`, { cause: err });
   }
   const secret = String(raw).replace(/[\r\n]+$/, '');
   if (secret.length < minLength) {
     throw new Error(`${label} must be at least ${minLength} characters`);
   }
-  if (/[\s\u0000-\u001f\u007f]/.test(secret)) {
+  if (/[\s\p{Cc}]/u.test(secret)) {
     throw new Error(`${label} must not contain whitespace or control characters`);
   }
   if (PLACEHOLDER_RE.test(secret)) {
@@ -135,7 +135,7 @@ export function readPemFile(filePath, label, { readFile = readFileSync } = {}) {
   try {
     content = String(readFile(filePath.trim(), 'utf8'));
   } catch (err) {
-    throw new Error(`Could not read ${label} file (${err.code || err.message})`);
+    throw new Error(`Could not read ${label} file (${err.code || err.message})`, { cause: err });
   }
   if (!content.includes('-----BEGIN ') || !content.includes('-----END ')) {
     throw new Error(`${label} file does not contain valid PEM data`);

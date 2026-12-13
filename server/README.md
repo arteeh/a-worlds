@@ -18,7 +18,6 @@ See the full operator walkthrough, verification checklist, diagnosis steps, and 
 | `turn/Containerfile` | Pinned `docker.io/coturn/coturn:4.19.2-r0` image running as `nobody` |
 | `turn/start-turn.sh` | Reads secret file, writes `0600` tmpfs config (never passes secrets on CLI), enforces SSRF peer blocks and privacy logs |
 | `scripts/init-local.sh` | Generates a random 64-hex TURN secret and self-signed certs for local loopback testing |
-| `server.test.mjs` | Zero-dependency `node --test` regression suite |
 
 ## Quick start
 
@@ -54,12 +53,3 @@ See the full operator walkthrough, verification checklist, diagnosis steps, and 
 - **Hardened containers**: Both services run non-root (`node` / `nobody`), `read_only: true`, `cap_drop: [ALL]` (`turn` adds only `NET_BIND_SERVICE`), `no-new-privileges:true`, bounded `tmpfs`, memory, and PID limits.
 - **SSRF protection**: `turn/start-turn.sh` denies RFC 1918, loopback, link-local, CGNAT, metadata, multicast, and IPv6 ULA/link-local peer ranges by default and enforces `unauthorized-ratelimit=enforce`.
 - **Privacy logs**: Coturn defaults to `TURN_LOG_MODE=none` (`simple-log`, `log-file=/dev/null`, `no-stdout-log`). Signalling logs only startup status and error messages, never client IPs, headers, or secrets. Anonymous visit counters are off unless `COUNTS_FILE` is set, and daily unique deduplication keeps its random HMAC key only in memory.
-
-## Tests
-
-No `npm install` is required on the host to run the regression suite:
-
-```bash
-node --check server/signalling/*.mjs
-node --test server/server.test.mjs
-```

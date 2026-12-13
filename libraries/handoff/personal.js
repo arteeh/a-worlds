@@ -1,4 +1,3 @@
-// Optional site menu adapter. This is page UI, not an extension permission prompt.
 (() => {
   const picker = document.currentScript.dataset.picker;
   const client = window.AWorldsClient;

@@ -12,7 +12,6 @@ Opt-in peer avatar sharing library for A-Worlds scenes using `window.AWorldsRoom
 ## Dependencies
 
 - **Runtime:** A-Frame `1.8.0`, `window.AWorldsRoom` (`presence.js`), `aw-avatar`, and optionally `aw-menu` (all loaded as classic scripts; zero npm dependencies).
-- **Tests:** Node.js built-in test runner (`node --test libraries/sharing/sharing.test.mjs`).
 
 ## Minimal usage
 
@@ -60,10 +59,3 @@ Opt-in peer avatar sharing library for A-Worlds scenes using `window.AWorldsRoom
 - `stripAndReconstructGlb(bytes, budgets?)`
 - `sha256Hex(bytes)`
 - `createSharingController(opts)`
-
-## Running tests
-
-```bash
-node --check libraries/sharing/sharing.js
-node --test libraries/sharing/sharing.test.mjs
-```

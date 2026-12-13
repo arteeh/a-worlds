@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-/**
- * Build a local, solo Phase 1 preview of Hub and Greenhouse using only local
- * A-Worlds files. Output is generated into a gitignored directory so no copies
- * of submodule assets or user avatars are committed.
- */
+
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -118,8 +114,6 @@ function resolveAvatarAttr(avatarDest, siteOutDir) {
   return `aw-avatar="src: ${escapeAttr(rel)}"`;
 }
 
-// Use the sites' production rigs and ground rules. Only substitute local libraries,
-// remove presence/telemetry, and redirect Hub's fixed Greenhouse destination.
 function buildSite(name, src, dest, { outDir, aframeOpt, avatarDest }) {
   const index = path.join(src, 'index.html');
   assertFile(index, 'Initialize the site submodules with git submodule update --init.');
@@ -188,7 +182,6 @@ export function buildPreview(opts) {
     assertFile(opts.avatar, 'Pass a valid local .glb/.vrm file to --avatar.');
   }
 
-  // Never recursively delete an arbitrary --out path. Only refresh generated entries.
   const marker = path.join(opts.out, '.aw-preview');
   fs.mkdirSync(opts.out, { recursive: true });
   if (fs.lstatSync(opts.out).isSymbolicLink() ||

@@ -1,30 +1,17 @@
-/*
- * A-Worlds Avatar Sharing (`aw-sharing`)
- *
- * Opt-in peer avatar sharing over `window.AWorldsRoom` (presence.js):
- *   - Disabled by default on load (others see the built-in guest robot).
- *   - Public URL mode: offers HTTPS URL + SHA-256 hash; recipients must
- *     explicitly consent after an IP-exposure warning before any fetch.
- *   - Stripped nearby mode: conservatively reconstructs a metadata-free,
- *     memory-only GLB copy and streams paced chunks over WebRTC only to
- *     consenting peers; discarded on departure, block, or revoke.
- *   - Enforces strict SHA-256 verification, zero embedded external URIs,
- *     binary image header checks, and byte/mesh/texture/light budgets.
- */
 (function (global) {
   'use strict';
 
-  var GLB_MAGIC = 0x46546c67; // 'glTF'
-  var GLB_VERSION = 2;
-  var CHUNK_JSON = 0x4e4f534a; // 'JSON'
-  var CHUNK_BIN = 0x004e4942; // 'BIN\0'
+  const GLB_MAGIC = 0x46546c67;
+  const GLB_VERSION = 2;
+  const CHUNK_JSON = 0x4e4f534a;
+  const CHUNK_BIN = 0x004e4942;
 
-  var WIRE_VERSION = 1;
-  var MAX_WIRE_JSON_BYTES = 12288; // Leave headroom under room's 16 KiB limit
-  var DEFAULT_CHUNK_BYTES = 6144; // 6 KiB raw -> 8192 B base64 -> ~8.3 KiB JSON
-  var MAX_URL_LENGTH = 2048;
+  const WIRE_VERSION = 1;
+  const MAX_WIRE_JSON_BYTES = 12288;
+  const DEFAULT_CHUNK_BYTES = 6144;
+  const MAX_URL_LENGTH = 2048;
 
-  var DEFAULT_BUDGETS = Object.freeze({
+  const DEFAULT_BUDGETS = Object.freeze({
     maxBytes: 4 * 1024 * 1024,
     maxNearbyBytes: 2.5 * 1024 * 1024,
     maxJsonBytes: 512 * 1024,
@@ -48,7 +35,7 @@
     maxLightRange: 10
   });
 
-  var ALLOWED_EXTENSIONS = Object.freeze({
+  const ALLOWED_EXTENSIONS = Object.freeze({
     KHR_materials_unlit: true,
     KHR_materials_emissive_strength: true,
     KHR_materials_specular: true,
@@ -61,16 +48,16 @@
     VRMC_node_constraint: true
   });
 
-  var COMPONENT_BYTES = {
-    5120: 1, // BYTE
-    5121: 1, // UNSIGNED_BYTE
-    5122: 2, // SHORT
-    5123: 2, // UNSIGNED_SHORT
-    5125: 4, // UNSIGNED_INT
-    5126: 4  // FLOAT
+  const COMPONENT_BYTES = {
+    5120: 1,
+    5121: 1,
+    5122: 2,
+    5123: 2,
+    5125: 4,
+    5126: 4
   };
 
-  var TYPE_COMPONENTS = {
+  const TYPE_COMPONENTS = {
     SCALAR: 1,
     VEC2: 2,
     VEC3: 3,
@@ -80,7 +67,7 @@
     MAT4: 16
   };
 
-  var PNG_KEEP_CHUNKS = {
+  const PNG_KEEP_CHUNKS = {
     IHDR: true,
     PLTE: true,
     tRNS: true,
@@ -93,16 +80,16 @@
     IEND: true
   };
 
-  var HEX_SHA256_RE = /^[0-9a-f]{64}$/;
-  var BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+  const HEX_SHA256_RE = /^[0-9a-f]{64}$/;
+  const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
   function mergeBudgets(overrides) {
-    var out = {};
-    var keys = Object.keys(DEFAULT_BUDGETS);
-    for (var i = 0; i < keys.length; i++) {
-      var k = keys[i];
-      var defVal = DEFAULT_BUDGETS[k];
-      var ov = overrides && overrides[k];
+    const out = {};
+    const keys = Object.keys(DEFAULT_BUDGETS);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const defVal = DEFAULT_BUDGETS[k];
+      const ov = overrides && overrides[k];
       out[k] = (typeof ov === 'number' && isFinite(ov) && ov >= 0) ? Math.min(ov, defVal * 2) : defVal;
     }
     return out;
@@ -125,7 +112,7 @@
   }
 
   function shortPeerId(id) {
-    var s = String(id || '').replace(/[^\x20-\x7e]/g, '').trim();
+    const s = String(id || '').replace(/[^\x20-\x7e]/g, '').trim();
     if (!s) return 'peer';
     return s.length > 10 ? s.slice(0, 10) : s;
   }
@@ -135,16 +122,16 @@
   }
 
   function readAscii(bytes, offset, len) {
-    var s = '';
-    for (var i = 0; i < len; i++) s += String.fromCharCode(bytes[offset + i]);
+    let s = '';
+    for (let i = 0; i < len; i++) s += String.fromCharCode(bytes[offset + i]);
     return s;
   }
 
   function bytesToBase64(bytes) {
-    var bin = '';
-    var step = 0x8000;
-    for (var i = 0; i < bytes.length; i += step) {
-      var sub = bytes.subarray(i, Math.min(i + step, bytes.length));
+    let bin = '';
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+      const sub = bytes.subarray(i, Math.min(i + step, bytes.length));
       bin += String.fromCharCode.apply(null, sub);
     }
     return global.btoa(bin);
@@ -153,14 +140,14 @@
   function base64ToBytes(b64, maxDecodedBytes) {
     if (typeof b64 !== 'string' || b64.length === 0 || (b64.length % 4) !== 0) return null;
     if (!BASE64_RE.test(b64)) return null;
-    var pad = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
-    var est = (b64.length / 4) * 3 - pad;
+    const pad = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
+    const est = (b64.length / 4) * 3 - pad;
     if (typeof maxDecodedBytes === 'number' && est > maxDecodedBytes) return null;
     try {
-      var bin = global.atob(b64);
+      const bin = global.atob(b64);
       if (typeof maxDecodedBytes === 'number' && bin.length > maxDecodedBytes) return null;
-      var out = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
       return out;
     } catch (_err) {
       return null;
@@ -168,71 +155,69 @@
   }
 
   function sha256Hex(input) {
-    var bytes = toUint8Array(input);
+    const bytes = toUint8Array(input);
     if (!bytes) return Promise.reject(new Error('Expected binary input for SHA-256'));
-    var subtle = global.crypto && global.crypto.subtle;
+    const subtle = global.crypto && global.crypto.subtle;
     if (!subtle || typeof subtle.digest !== 'function') {
       return Promise.reject(new Error('WebCrypto SHA-256 unavailable'));
     }
-    var copy = new Uint8Array(bytes.byteLength);
+    const copy = new Uint8Array(bytes.byteLength);
     copy.set(bytes);
     return subtle.digest('SHA-256', copy.buffer).then(function (hashBuf) {
-      var arr = new Uint8Array(hashBuf);
-      var hex = '';
-      for (var i = 0; i < arr.length; i++) {
+      const arr = new Uint8Array(hashBuf);
+      let hex = '';
+      for (let i = 0; i < arr.length; i++) {
         hex += arr[i].toString(16).padStart(2, '0');
       }
       return hex;
     });
   }
 
-  /* ---------- Strict public HTTPS URL validation ---------- */
-
   function isPrivateOrLocalHost(hostname) {
-    var h = String(hostname || '').toLowerCase().replace(/\.$/, '');
+    const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
     if (!h) return true;
     if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) {
       return true;
     }
-    // IPv6 literal (URL.hostname keeps brackets in browser/Node)
+
     if (h.startsWith('[') && h.endsWith(']')) {
-      var v6 = h.slice(1, -1).toLowerCase();
+      const v6 = h.slice(1, -1).toLowerCase();
       if (v6 === '::1' || v6 === '::' || v6.startsWith('fe80:') || v6.startsWith('fc') || v6.startsWith('fd')) {
         return true;
       }
       if (v6.startsWith('::ffff:')) {
-        var mapped = v6.slice(7);
+        const mapped = v6.slice(7);
         if (isPrivateOrLocalHost(mapped)) return true;
       }
       return false;
     }
-    // IPv4 dotted quad
-    var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
     if (m) {
-      var a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
+      const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
       if (a > 255 || b > 255 || c > 255 || d > 255) return true;
       if (a === 0 || a === 10 || a === 127) return true;
       if (a === 169 && b === 254) return true;
       if (a === 172 && b >= 16 && b <= 31) return true;
       if (a === 192 && b === 168) return true;
-      if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-      if (a >= 224) return true; // multicast/reserved
+      if (a === 100 && b >= 64 && b <= 127) return true;
+      if (a >= 224) return true;
       return false;
     }
-    // Reject single-label hostnames and integer/hex IP tricks
+
     if (h.indexOf('.') === -1) return true;
     if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
     return false;
   }
 
   function validatePublicAvatarUrl(rawUrl, options) {
-    var allowLocalhost = !!(options && options.allowLocalhost);
+    const allowLocalhost = !!(options && options.allowLocalhost);
     if (typeof rawUrl !== 'string') return { ok: false, reason: 'URL must be a string' };
-    var trimmed = rawUrl.trim();
-    if (!trimmed || trimmed.length > MAX_URL_LENGTH || /[\x00-\x1f\x7f\s]/.test(trimmed)) {
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.length > MAX_URL_LENGTH || /[\p{Cc}\s]/u.test(trimmed)) {
       return { ok: false, reason: 'Invalid URL characters or length' };
     }
-    var parsed;
+    let parsed;
     try {
       parsed = new URL(trimmed);
     } catch (_err) {
@@ -245,8 +230,8 @@
       return { ok: false, reason: 'Embedded URL credentials are not allowed' };
     }
     if (isPrivateOrLocalHost(parsed.hostname)) {
-      var hostLower = parsed.hostname.toLowerCase();
-      var isLoopback = hostLower === 'localhost' || hostLower === '127.0.0.1' || hostLower === '[::1]';
+      const hostLower = parsed.hostname.toLowerCase();
+      const isLoopback = hostLower === 'localhost' || hostLower === '127.0.0.1' || hostLower === '[::1]';
       if (!(allowLocalhost && isLoopback)) {
         return { ok: false, reason: 'Avatar URL must use a public HTTPS host' };
       }
@@ -259,40 +244,38 @@
     };
   }
 
-  /* ---------- Embedded image binary inspection & metadata stripping ---------- */
-
   function inspectPng(bytes) {
     if (bytes.length < 33) return { ok: false, reason: 'PNG truncated' };
-    var sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-    for (var s = 0; s < 8; s++) {
+    const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    for (let s = 0; s < 8; s++) {
       if (bytes[s] !== sig[s]) return { ok: false, reason: 'Invalid PNG signature' };
     }
-    var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    var pos = 8;
-    var width = 0;
-    var height = 0;
-    var sawIhdr = false;
-    var sawIdat = false;
-    var sawIend = false;
-    var chunkCount = 0;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let pos = 8;
+    let width = 0;
+    let height = 0;
+    let sawIhdr = false;
+    let sawIdat = false;
+    let sawIend = false;
+    let chunkCount = 0;
     while (pos < bytes.length) {
       if (pos + 12 > bytes.length) return { ok: false, reason: 'PNG chunk truncated' };
       if (++chunkCount > 4096) return { ok: false, reason: 'Too many PNG chunks' };
-      var len = dv.getUint32(pos, false);
+      const len = dv.getUint32(pos, false);
       if (len > 0x7fffffff || pos + 12 + len > bytes.length) {
         return { ok: false, reason: 'PNG chunk length out of bounds' };
       }
-      var type = readAscii(bytes, pos + 4, 4);
+      const type = readAscii(bytes, pos + 4, 4);
       if (!/^[A-Za-z]{4}$/.test(type)) return { ok: false, reason: 'Invalid PNG chunk type' };
       if (!sawIhdr) {
         if (type !== 'IHDR' || len !== 13) return { ok: false, reason: 'PNG must begin with valid IHDR' };
         width = dv.getUint32(pos + 8, false);
         height = dv.getUint32(pos + 12, false);
-        var bitDepth = bytes[pos + 16];
-        var colorType = bytes[pos + 17];
-        var comp = bytes[pos + 18];
-        var filt = bytes[pos + 19];
-        var interlace = bytes[pos + 20];
+        const bitDepth = bytes[pos + 16];
+        const colorType = bytes[pos + 17];
+        const comp = bytes[pos + 18];
+        const filt = bytes[pos + 19];
+        const interlace = bytes[pos + 20];
         if (comp !== 0 || filt !== 0 || (interlace !== 0 && interlace !== 1)) {
           return { ok: false, reason: 'Invalid PNG IHDR parameters' };
         }
@@ -312,18 +295,18 @@
       pos += 12 + len;
     }
     if (!sawIhdr || !sawIdat || !sawIend) return { ok: false, reason: 'Incomplete PNG stream' };
-    return { ok: true, mimeType: 'image/png', width: width, height: height };
+    return { ok: true, mimeType: 'image/png', width, height };
   }
 
   function stripPngMetadata(bytes) {
-    var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    var kept = [bytes.subarray(0, 8)];
-    var total = 8;
-    var pos = 8;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const kept = [bytes.subarray(0, 8)];
+    let total = 8;
+    let pos = 8;
     while (pos + 12 <= bytes.length) {
-      var len = dv.getUint32(pos, false);
-      var type = readAscii(bytes, pos + 4, 4);
-      var end = pos + 12 + len;
+      const len = dv.getUint32(pos, false);
+      const type = readAscii(bytes, pos + 4, 4);
+      const end = pos + 12 + len;
       if (PNG_KEEP_CHUNKS[type]) {
         kept.push(bytes.subarray(pos, end));
         total += (end - pos);
@@ -331,9 +314,9 @@
       pos = end;
       if (type === 'IEND') break;
     }
-    var out = new Uint8Array(total);
-    var off = 0;
-    for (var i = 0; i < kept.length; i++) {
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (let i = 0; i < kept.length; i++) {
       out.set(kept[i], off);
       off += kept[i].length;
     }
@@ -344,26 +327,26 @@
     if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
       return { ok: false, reason: 'Invalid JPEG SOI' };
     }
-    var pos = 2;
-    var width = 0;
-    var height = 0;
-    var foundSof = false;
-    var foundSos = false;
-    var segCount = 0;
+    let pos = 2;
+    let width = 0;
+    let height = 0;
+    let foundSof = false;
+    let foundSos = false;
+    let segCount = 0;
     while (pos < bytes.length) {
       if (++segCount > 2048) return { ok: false, reason: 'Too many JPEG segments' };
       if (bytes[pos] !== 0xff) return { ok: false, reason: 'Malformed JPEG marker' };
       while (pos < bytes.length && bytes[pos] === 0xff) pos++;
       if (pos >= bytes.length) return { ok: false, reason: 'Truncated JPEG marker' };
-      var marker = bytes[pos++];
-      if (marker === 0xd9) break; // EOI
+      const marker = bytes[pos++];
+      if (marker === 0xd9) break;
       if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8) || marker === 0x01) continue;
       if (pos + 2 > bytes.length) return { ok: false, reason: 'Truncated JPEG segment length' };
-      var segLen = (bytes[pos] << 8) | bytes[pos + 1];
+      const segLen = (bytes[pos] << 8) | bytes[pos + 1];
       if (segLen < 2 || pos + segLen > bytes.length) {
         return { ok: false, reason: 'JPEG segment length out of bounds' };
       }
-      // SOF0..SOF3 (baseline/extended/progressive/lossless)
+
       if ((marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7) ||
         (marker >= 0xc9 && marker <= 0xcb) || (marker >= 0xcd && marker <= 0xcf)) {
         if (segLen < 8) return { ok: false, reason: 'Truncated JPEG SOF' };
@@ -372,63 +355,63 @@
         foundSof = true;
       }
       pos += segLen;
-      if (marker === 0xda) { // SOS - scan entropy stream until EOI
+      if (marker === 0xda) {
         foundSos = true;
         break;
       }
     }
     if (!foundSof || !foundSos) return { ok: false, reason: 'Incomplete JPEG image' };
-    // Verify JPEG ends cleanly with EOI (FF D9)
+
     if (bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) {
       return { ok: false, reason: 'JPEG missing trailing EOI' };
     }
-    return { ok: true, mimeType: 'image/jpeg', width: width, height: height };
+    return { ok: true, mimeType: 'image/jpeg', width, height };
   }
 
   function stripJpegMetadata(bytes) {
-    var parts = [bytes.subarray(0, 2)];
-    var total = 2;
-    var pos = 2;
+    const parts = [bytes.subarray(0, 2)];
+    let total = 2;
+    let pos = 2;
     while (pos < bytes.length) {
-      var segStart = pos;
+      const segStart = pos;
       if (bytes[pos] !== 0xff) break;
       while (pos < bytes.length && bytes[pos] === 0xff) pos++;
       if (pos >= bytes.length) break;
-      var marker = bytes[pos++];
+      const marker = bytes[pos++];
       if (marker === 0xd9) {
-        var eoi = bytes.subarray(segStart, pos);
+        const eoi = bytes.subarray(segStart, pos);
         parts.push(eoi);
         total += eoi.length;
         break;
       }
       if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8) || marker === 0x01) {
-        var standalone = bytes.subarray(segStart, pos);
+        const standalone = bytes.subarray(segStart, pos);
         parts.push(standalone);
         total += standalone.length;
         continue;
       }
       if (pos + 2 > bytes.length) break;
-      var segLen = (bytes[pos] << 8) | bytes[pos + 1];
-      var segEnd = pos + segLen;
+      const segLen = (bytes[pos] << 8) | bytes[pos + 1];
+      const segEnd = pos + segLen;
       if (marker === 0xda) {
-        // Keep SOS and entire entropy stream to EOI
-        var tail = bytes.subarray(segStart);
+
+        const tail = bytes.subarray(segStart);
         parts.push(tail);
         total += tail.length;
         break;
       }
-      // Drop APP1..APP15 (EXIF/XMP/IPTC/ICC) and COM (0xFE)
-      var isMeta = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
+
+      const isMeta = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
       if (!isMeta) {
-        var seg = bytes.subarray(segStart, segEnd);
+        const seg = bytes.subarray(segStart, segEnd);
         parts.push(seg);
         total += seg.length;
       }
       pos = segEnd;
     }
-    var out = new Uint8Array(total);
-    var off = 0;
-    for (var i = 0; i < parts.length; i++) {
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (let i = 0; i < parts.length; i++) {
       out.set(parts[i], off);
       off += parts[i].length;
     }
@@ -440,14 +423,14 @@
     if (readAscii(bytes, 0, 4) !== 'RIFF' || readAscii(bytes, 8, 4) !== 'WEBP') {
       return { ok: false, reason: 'Invalid WebP RIFF header' };
     }
-    var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    var riffSize = dv.getUint32(4, true);
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const riffSize = dv.getUint32(4, true);
     if (riffSize + 8 !== bytes.length) return { ok: false, reason: 'WebP RIFF size mismatch' };
-    var chunkType = readAscii(bytes, 12, 4);
-    var chunkSize = dv.getUint32(16, true);
+    const chunkType = readAscii(bytes, 12, 4);
+    const chunkSize = dv.getUint32(16, true);
     if (20 + chunkSize > bytes.length) return { ok: false, reason: 'WebP chunk truncated' };
-    var width = 0;
-    var height = 0;
+    let width;
+    let height;
     if (chunkType === 'VP8 ') {
       if (chunkSize < 10) return { ok: false, reason: 'WebP VP8 truncated' };
       if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) {
@@ -457,7 +440,7 @@
       height = dv.getUint16(28, true) & 0x3fff;
     } else if (chunkType === 'VP8L') {
       if (chunkSize < 5 || bytes[20] !== 0x2f) return { ok: false, reason: 'Invalid WebP VP8L header' };
-      var bits = dv.getUint32(21, true);
+      const bits = dv.getUint32(21, true);
       width = (bits & 0x3fff) + 1;
       height = ((bits >>> 14) & 0x3fff) + 1;
     } else if (chunkType === 'VP8X') {
@@ -467,24 +450,24 @@
     } else {
       return { ok: false, reason: 'Unsupported WebP chunk: ' + chunkType };
     }
-    return { ok: true, mimeType: 'image/webp', width: width, height: height };
+    return { ok: true, mimeType: 'image/webp', width, height };
   }
 
   function stripWebpMetadata(bytes) {
-    var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    var chunks = [];
-    var total = 12; // RIFF + size + WEBP
-    var pos = 12;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const chunks = [];
+    let total = 12;
+    let pos = 12;
     while (pos + 8 <= bytes.length) {
-      var type = readAscii(bytes, pos, 4);
-      var size = dv.getUint32(pos + 4, true);
-      var padded = size + (size & 1);
-      var end = pos + 8 + padded;
+      const type = readAscii(bytes, pos, 4);
+      const size = dv.getUint32(pos + 4, true);
+      const padded = size + (size & 1);
+      const end = pos + 8 + padded;
       if (end > bytes.length) break;
       if (type !== 'EXIF' && type !== 'XMP ' && type !== 'ICCP') {
-        var copy = bytes.slice(pos, end);
+        const copy = bytes.slice(pos, end);
         if (type === 'VP8X' && copy.length >= 12) {
-          // Clear ICC (bit 5), EXIF (bit 3), XMP (bit 2) flags
+
           copy[8] = copy[8] & ~(0x20 | 0x08 | 0x04);
         }
         chunks.push(copy);
@@ -492,12 +475,12 @@
       }
       pos = end;
     }
-    var out = new Uint8Array(total);
-    out.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+    const out = new Uint8Array(total);
+    out.set([0x52, 0x49, 0x46, 0x46], 0);
     new DataView(out.buffer).setUint32(4, total - 8, true);
-    out.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
-    var off = 12;
-    for (var i = 0; i < chunks.length; i++) {
+    out.set([0x57, 0x45, 0x42, 0x50], 8);
+    let off = 12;
+    for (let i = 0; i < chunks.length; i++) {
       out.set(chunks[i], off);
       off += chunks[i].length;
     }
@@ -525,28 +508,26 @@
     return bytes;
   }
 
-  /* ---------- Strict GLB parser, validator, and budgeter ---------- */
-
   function hasUnsafeJsonKeyOrUri(value, depth) {
     if (depth > 32) return 'JSON nesting too deep';
     if (!value || typeof value !== 'object') return null;
     if (Array.isArray(value)) {
-      for (var i = 0; i < value.length; i++) {
-        var arrErr = hasUnsafeJsonKeyOrUri(value[i], depth + 1);
+      for (let i = 0; i < value.length; i++) {
+        const arrErr = hasUnsafeJsonKeyOrUri(value[i], depth + 1);
         if (arrErr) return arrErr;
       }
       return null;
     }
-    var keys = Object.keys(value);
-    for (var k = 0; k < keys.length; k++) {
-      var key = keys[k];
+    const keys = Object.keys(value);
+    for (let k = 0; k < keys.length; k++) {
+      const key = keys[k];
       if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
         return 'Disallowed prototype key in glTF JSON';
       }
       if (key === 'uri') {
         return 'External or embedded URI references are not allowed in shared GLB';
       }
-      var err = hasUnsafeJsonKeyOrUri(value[key], depth + 1);
+      const err = hasUnsafeJsonKeyOrUri(value[key], depth + 1);
       if (err) return err;
     }
     return null;
@@ -557,8 +538,8 @@
     if (!extObj || typeof extObj !== 'object' || Array.isArray(extObj)) {
       return 'Malformed extensions object';
     }
-    var keys = Object.keys(extObj);
-    for (var i = 0; i < keys.length; i++) {
+    const keys = Object.keys(extObj);
+    for (let i = 0; i < keys.length; i++) {
       if (!ALLOWED_EXTENSIONS[keys[i]]) {
         return 'Unsupported glTF extension: ' + keys[i];
       }
@@ -567,8 +548,8 @@
   }
 
   function parseAndValidateGlb(input, budgetOverrides) {
-    var budgets = mergeBudgets(budgetOverrides);
-    var bytes = toUint8Array(input);
+    const budgets = mergeBudgets(budgetOverrides);
+    const bytes = toUint8Array(input);
     if (!bytes || bytes.byteLength < 12) {
       return { ok: false, code: 'MALFORMED', reason: 'GLB smaller than 12-byte header' };
     }
@@ -578,7 +559,7 @@
     if ((bytes.byteLength % 4) !== 0) {
       return { ok: false, code: 'MALFORMED', reason: 'GLB byte length is not 4-byte aligned' };
     }
-    var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (dv.getUint32(0, true) !== GLB_MAGIC) {
       return { ok: false, code: 'MALFORMED', reason: 'Invalid GLB magic header' };
     }
@@ -592,8 +573,8 @@
       return { ok: false, code: 'MALFORMED', reason: 'Missing GLB JSON chunk' };
     }
 
-    var jsonLen = dv.getUint32(12, true);
-    var jsonType = dv.getUint32(16, true);
+    const jsonLen = dv.getUint32(12, true);
+    const jsonType = dv.getUint32(16, true);
     if (jsonType !== CHUNK_JSON || (jsonLen % 4) !== 0 || jsonLen === 0) {
       return { ok: false, code: 'MALFORMED', reason: 'First GLB chunk must be aligned JSON' };
     }
@@ -604,14 +585,14 @@
       return { ok: false, code: 'MALFORMED', reason: 'GLB JSON chunk out of bounds' };
     }
 
-    var bin = new Uint8Array(0);
-    var binOffset = 20 + jsonLen;
+    let bin = new Uint8Array(0);
+    const binOffset = 20 + jsonLen;
     if (binOffset < bytes.byteLength) {
       if (binOffset + 8 > bytes.byteLength) {
         return { ok: false, code: 'MALFORMED', reason: 'Truncated BIN chunk header' };
       }
-      var binLen = dv.getUint32(binOffset, true);
-      var binType = dv.getUint32(binOffset + 4, true);
+      const binLen = dv.getUint32(binOffset, true);
+      const binType = dv.getUint32(binOffset + 4, true);
       if (binType !== CHUNK_BIN || (binLen % 4) !== 0) {
         return { ok: false, code: 'MALFORMED', reason: 'Second GLB chunk must be aligned BIN' };
       }
@@ -621,14 +602,14 @@
       bin = bytes.subarray(binOffset + 8, binOffset + 8 + binLen);
     }
 
-    var jsonText;
+    let jsonText;
     try {
       jsonText = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(20, 20 + jsonLen));
     } catch (_err) {
       return { ok: false, code: 'MALFORMED', reason: 'Invalid UTF-8 in GLB JSON chunk' };
     }
 
-    var json;
+    let json;
     try {
       json = JSON.parse(jsonText);
     } catch (_err) {
@@ -638,7 +619,7 @@
       return { ok: false, code: 'MALFORMED', reason: 'GLB JSON root must be an object' };
     }
 
-    var keyErr = hasUnsafeJsonKeyOrUri(json, 0);
+    const keyErr = hasUnsafeJsonKeyOrUri(json, 0);
     if (keyErr) {
       return { ok: false, code: 'EXTERNAL_URI', reason: keyErr };
     }
@@ -653,29 +634,27 @@
       return { ok: false, code: 'UNSUPPORTED', reason: 'Embedded glTF cameras are not allowed in avatars' };
     }
 
-    // Strict extensions allowlist
-    var extLists = [json.extensionsRequired, json.extensionsUsed];
-    for (var el = 0; el < extLists.length; el++) {
-      var list = extLists[el];
+    const extLists = [json.extensionsRequired, json.extensionsUsed];
+    for (let el = 0; el < extLists.length; el++) {
+      const list = extLists[el];
       if (list === undefined) continue;
       if (!Array.isArray(list)) return { ok: false, code: 'MALFORMED', reason: 'Malformed extension list' };
-      for (var ei = 0; ei < list.length; ei++) {
+      for (let ei = 0; ei < list.length; ei++) {
         if (typeof list[ei] !== 'string' || !ALLOWED_EXTENSIONS[list[ei]]) {
           return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: 'Unsupported glTF extension: ' + String(list[ei]) };
         }
       }
     }
-    var topExtErr = checkExtensionsObject(json.extensions);
+    const topExtErr = checkExtensionsObject(json.extensions);
     if (topExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: topExtErr };
 
-    // Buffers
-    var buffers = json.buffers || [];
+    const buffers = json.buffers || [];
     if (!Array.isArray(buffers) || buffers.length > 1) {
       return { ok: false, code: 'UNSUPPORTED', reason: 'Shared GLB may contain at most one embedded buffer' };
     }
-    var declaredBinLen = 0;
+    let declaredBinLen = 0;
     if (buffers.length === 1) {
-      var b0 = buffers[0];
+      const b0 = buffers[0];
       if (!b0 || typeof b0 !== 'object' || b0.uri !== undefined || !isSafeInt(b0.byteLength)) {
         return { ok: false, code: 'MALFORMED', reason: 'Invalid embedded buffer descriptor' };
       }
@@ -685,22 +664,21 @@
       declaredBinLen = b0.byteLength;
     }
 
-    // BufferViews
-    var bufferViews = json.bufferViews || [];
+    const bufferViews = json.bufferViews || [];
     if (!Array.isArray(bufferViews)) return { ok: false, code: 'MALFORMED', reason: 'Malformed bufferViews' };
     if (bufferViews.length > budgets.maxBufferViews) {
       return { ok: false, code: 'BUDGET_BUFFERVIEWS', reason: 'Too many bufferViews' };
     }
-    for (var bvi = 0; bvi < bufferViews.length; bvi++) {
-      var bv = bufferViews[bvi];
+    for (let bvi = 0; bvi < bufferViews.length; bvi++) {
+      const bv = bufferViews[bvi];
       if (!bv || typeof bv !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid bufferView' };
-      var bvExtErr = checkExtensionsObject(bv.extensions);
+      const bvExtErr = checkExtensionsObject(bv.extensions);
       if (bvExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: bvExtErr };
       if (bv.buffer !== 0 || buffers.length !== 1) {
         return { ok: false, code: 'MALFORMED', reason: 'bufferView references missing buffer' };
       }
-      var bvOff = bv.byteOffset === undefined ? 0 : bv.byteOffset;
-      var bvLen = bv.byteLength;
+      const bvOff = bv.byteOffset === undefined ? 0 : bv.byteOffset;
+      const bvLen = bv.byteLength;
       if (!isSafeInt(bvOff) || !isSafeInt(bvLen) || bvOff + bvLen > declaredBinLen) {
         return { ok: false, code: 'MALFORMED', reason: 'bufferView out of bounds' };
       }
@@ -711,117 +689,115 @@
       }
     }
 
-    // Accessors
-    var accessors = json.accessors || [];
+    const accessors = json.accessors || [];
     if (!Array.isArray(accessors)) return { ok: false, code: 'MALFORMED', reason: 'Malformed accessors' };
     if (accessors.length > budgets.maxAccessors) {
       return { ok: false, code: 'BUDGET_ACCESSORS', reason: 'Too many accessors' };
     }
-    for (var ai = 0; ai < accessors.length; ai++) {
-      var acc = accessors[ai];
+    for (let ai = 0; ai < accessors.length; ai++) {
+      const acc = accessors[ai];
       if (!acc || typeof acc !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid accessor' };
-      var accExtErr = checkExtensionsObject(acc.extensions);
+      const accExtErr = checkExtensionsObject(acc.extensions);
       if (accExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: accExtErr };
-      var cBytes = COMPONENT_BYTES[acc.componentType];
-      var nComps = TYPE_COMPONENTS[acc.type];
+      const cBytes = COMPONENT_BYTES[acc.componentType];
+      const nComps = TYPE_COMPONENTS[acc.type];
       if (!cBytes || !nComps || !isSafeInt(acc.count)) {
         return { ok: false, code: 'MALFORMED', reason: 'Invalid accessor componentType/type/count' };
       }
-      var elemSize = cBytes * nComps;
+      const elemSize = cBytes * nComps;
       if (acc.bufferView !== undefined) {
         if (!isSafeInt(acc.bufferView) || acc.bufferView >= bufferViews.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Accessor bufferView out of range' };
         }
-        var accBv = bufferViews[acc.bufferView];
-        var accOff = acc.byteOffset === undefined ? 0 : acc.byteOffset;
+        const accBv = bufferViews[acc.bufferView];
+        const accOff = acc.byteOffset === undefined ? 0 : acc.byteOffset;
         if (!isSafeInt(accOff)) return { ok: false, code: 'MALFORMED', reason: 'Invalid accessor byteOffset' };
-        var stride = accBv.byteStride !== undefined ? accBv.byteStride : elemSize;
+        const stride = accBv.byteStride !== undefined ? accBv.byteStride : elemSize;
         if (stride < elemSize) return { ok: false, code: 'MALFORMED', reason: 'Accessor stride smaller than element' };
-        var span = acc.count === 0 ? 0 : (acc.count - 1) * stride + elemSize;
+        const span = acc.count === 0 ? 0 : (acc.count - 1) * stride + elemSize;
         if (accOff + span > accBv.byteLength) {
           return { ok: false, code: 'MALFORMED', reason: 'Accessor exceeds bufferView bounds' };
         }
       }
       if (acc.sparse !== undefined) {
-        var sp = acc.sparse;
+        const sp = acc.sparse;
         if (!sp || typeof sp !== 'object' || !isSafeInt(sp.count) || sp.count > acc.count ||
           !sp.indices || !sp.values) {
           return { ok: false, code: 'MALFORMED', reason: 'Malformed sparse accessor' };
         }
-        var spIdxBytes = (sp.indices.componentType === 5121 ? 1 :
+        const spIdxBytes = (sp.indices.componentType === 5121 ? 1 :
           (sp.indices.componentType === 5123 ? 2 : (sp.indices.componentType === 5125 ? 4 : 0)));
         if (!spIdxBytes || !isSafeInt(sp.indices.bufferView) || sp.indices.bufferView >= bufferViews.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid sparse indices bufferView' };
         }
-        var spIdxOff = sp.indices.byteOffset === undefined ? 0 : sp.indices.byteOffset;
+        const spIdxOff = sp.indices.byteOffset === undefined ? 0 : sp.indices.byteOffset;
         if (!isSafeInt(spIdxOff) || spIdxOff + sp.count * spIdxBytes > bufferViews[sp.indices.bufferView].byteLength) {
           return { ok: false, code: 'MALFORMED', reason: 'Sparse indices out of bounds' };
         }
         if (!isSafeInt(sp.values.bufferView) || sp.values.bufferView >= bufferViews.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid sparse values bufferView' };
         }
-        var spValOff = sp.values.byteOffset === undefined ? 0 : sp.values.byteOffset;
+        const spValOff = sp.values.byteOffset === undefined ? 0 : sp.values.byteOffset;
         if (!isSafeInt(spValOff) || spValOff + sp.count * elemSize > bufferViews[sp.values.bufferView].byteLength) {
           return { ok: false, code: 'MALFORMED', reason: 'Sparse values out of bounds' };
         }
       }
     }
 
-    // Meshes, primitives, vertices, triangles, morph targets
-    var meshes = json.meshes || [];
+    const meshes = json.meshes || [];
     if (!Array.isArray(meshes)) return { ok: false, code: 'MALFORMED', reason: 'Malformed meshes' };
     if (meshes.length > budgets.maxMeshes) {
       return { ok: false, code: 'BUDGET_MESHES', reason: 'Mesh count exceeds budget' };
     }
-    var materials = json.materials || [];
+    const materials = json.materials || [];
     if (!Array.isArray(materials) || materials.length > budgets.maxMaterials) {
       return { ok: false, code: 'BUDGET_MATERIALS', reason: 'Material count invalid or exceeds budget' };
     }
 
-    var totalPrimitives = 0;
-    var totalVertices = 0;
-    var totalTriangles = 0;
-    var totalIndices = 0;
-    var totalMorphTargets = 0;
-    for (var mi = 0; mi < meshes.length; mi++) {
-      var mesh = meshes[mi];
+    let totalPrimitives = 0;
+    let totalVertices = 0;
+    let totalTriangles = 0;
+    let totalIndices = 0;
+    let totalMorphTargets = 0;
+    for (let mi = 0; mi < meshes.length; mi++) {
+      const mesh = meshes[mi];
       if (!mesh || typeof mesh !== 'object' || !Array.isArray(mesh.primitives)) {
         return { ok: false, code: 'MALFORMED', reason: 'Malformed mesh' };
       }
-      var mExtErr = checkExtensionsObject(mesh.extensions);
+      const mExtErr = checkExtensionsObject(mesh.extensions);
       if (mExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: mExtErr };
-      for (var pi = 0; pi < mesh.primitives.length; pi++) {
-        var prim = mesh.primitives[pi];
+      for (let pi = 0; pi < mesh.primitives.length; pi++) {
+        const prim = mesh.primitives[pi];
         if (!prim || typeof prim !== 'object' || !prim.attributes || typeof prim.attributes !== 'object') {
           return { ok: false, code: 'MALFORMED', reason: 'Malformed mesh primitive' };
         }
-        var pExtErr = checkExtensionsObject(prim.extensions);
+        const pExtErr = checkExtensionsObject(prim.extensions);
         if (pExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: pExtErr };
         totalPrimitives++;
         if (totalPrimitives > budgets.maxPrimitives) {
           return { ok: false, code: 'BUDGET_PRIMITIVES', reason: 'Primitive count exceeds budget' };
         }
-        var mode = prim.mode === undefined ? 4 : prim.mode;
+        const mode = prim.mode === undefined ? 4 : prim.mode;
         if (!isSafeInt(mode) || mode > 6) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid primitive mode' };
         }
-        var attrKeys = Object.keys(prim.attributes);
-        var posAccIdx = prim.attributes.POSITION;
+        const attrKeys = Object.keys(prim.attributes);
+        const posAccIdx = prim.attributes.POSITION;
         if (!isSafeInt(posAccIdx) || posAccIdx >= accessors.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Primitive missing valid POSITION accessor' };
         }
-        for (var ak = 0; ak < attrKeys.length; ak++) {
-          var aIdx = prim.attributes[attrKeys[ak]];
+        for (let ak = 0; ak < attrKeys.length; ak++) {
+          const aIdx = prim.attributes[attrKeys[ak]];
           if (!isSafeInt(aIdx) || aIdx >= accessors.length) {
             return { ok: false, code: 'MALFORMED', reason: 'Invalid primitive attribute accessor' };
           }
         }
-        var vCount = accessors[posAccIdx].count;
+        const vCount = accessors[posAccIdx].count;
         totalVertices += vCount;
         if (totalVertices > budgets.maxVertices) {
           return { ok: false, code: 'BUDGET_VERTICES', reason: 'Vertex count exceeds budget' };
         }
-        var drawCount = vCount;
+        let drawCount = vCount;
         if (prim.indices !== undefined) {
           if (!isSafeInt(prim.indices) || prim.indices >= accessors.length) {
             return { ok: false, code: 'MALFORMED', reason: 'Invalid primitive indices accessor' };
@@ -832,7 +808,7 @@
         if (totalIndices > budgets.maxTriangles * 3) {
           return { ok: false, code: 'BUDGET_TRIANGLES', reason: 'Index/geometry count exceeds triangle budget' };
         }
-        var tris = 0;
+        let tris;
         if (mode === 4) tris = Math.floor(drawCount / 3);
         else if (mode === 5 || mode === 6) tris = Math.max(0, drawCount - 2);
         else tris = Math.floor(drawCount / 3);
@@ -849,12 +825,12 @@
           if (totalMorphTargets > budgets.maxMorphTargets) {
             return { ok: false, code: 'BUDGET_MORPHS', reason: 'Morph target count exceeds budget' };
           }
-          for (var ti = 0; ti < prim.targets.length; ti++) {
-            var tgt = prim.targets[ti];
+          for (let ti = 0; ti < prim.targets.length; ti++) {
+            const tgt = prim.targets[ti];
             if (!tgt || typeof tgt !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid morph target' };
-            var tKeys = Object.keys(tgt);
-            for (var tk = 0; tk < tKeys.length; tk++) {
-              var tAcc = tgt[tKeys[tk]];
+            const tKeys = Object.keys(tgt);
+            for (let tk = 0; tk < tKeys.length; tk++) {
+              const tAcc = tgt[tKeys[tk]];
               if (!isSafeInt(tAcc) || tAcc >= accessors.length) {
                 return { ok: false, code: 'MALFORMED', reason: 'Invalid morph target accessor' };
               }
@@ -864,10 +840,9 @@
       }
     }
 
-    // Lights (KHR_lights_punctual)
-    var lightDefs = [];
+    let lightDefs = [];
     if (json.extensions && json.extensions.KHR_lights_punctual) {
-      var lp = json.extensions.KHR_lights_punctual;
+      const lp = json.extensions.KHR_lights_punctual;
       if (!lp || typeof lp !== 'object' || !Array.isArray(lp.lights)) {
         return { ok: false, code: 'MALFORMED', reason: 'Malformed KHR_lights_punctual' };
       }
@@ -875,13 +850,13 @@
       if (lightDefs.length > budgets.maxLights) {
         return { ok: false, code: 'BUDGET_LIGHTS', reason: 'Light count exceeds budget' };
       }
-      for (var li = 0; li < lightDefs.length; li++) {
-        var lt = lightDefs[li];
+      for (let li = 0; li < lightDefs.length; li++) {
+        const lt = lightDefs[li];
         if (!lt || typeof lt !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid light entry' };
         if (lt.type !== 'point' && lt.type !== 'spot' && lt.type !== 'directional') {
           return { ok: false, code: 'MALFORMED', reason: 'Unsupported light type' };
         }
-        var intensity = lt.intensity === undefined ? 1 : lt.intensity;
+        const intensity = lt.intensity === undefined ? 1 : lt.intensity;
         if (typeof intensity !== 'number' || !isFinite(intensity) || intensity < 0 || intensity > budgets.maxLightIntensity) {
           return { ok: false, code: 'BUDGET_LIGHTS', reason: 'Light intensity exceeds budget' };
         }
@@ -894,7 +869,7 @@
           if (!Array.isArray(lt.color) || lt.color.length !== 3) {
             return { ok: false, code: 'MALFORMED', reason: 'Invalid light color' };
           }
-          for (var ci = 0; ci < 3; ci++) {
+          for (let ci = 0; ci < 3; ci++) {
             if (typeof lt.color[ci] !== 'number' || !isFinite(lt.color[ci]) || lt.color[ci] < 0 || lt.color[ci] > 1) {
               return { ok: false, code: 'MALFORMED', reason: 'Invalid light color channel' };
             }
@@ -903,22 +878,21 @@
       }
     }
 
-    // Nodes, hierarchy acyclicity, and light instances
-    var nodes = json.nodes || [];
+    const nodes = json.nodes || [];
     if (!Array.isArray(nodes) || nodes.length > budgets.maxNodes) {
       return { ok: false, code: 'BUDGET_NODES', reason: 'Node count invalid or exceeds budget' };
     }
-    var skins = json.skins || [];
+    const skins = json.skins || [];
     if (!Array.isArray(skins) || skins.length > budgets.maxSkins) {
       return { ok: false, code: 'BUDGET_SKINS', reason: 'Skin count invalid or exceeds budget' };
     }
-    var parentOf = new Int32Array(nodes.length);
+    const parentOf = new Int32Array(nodes.length);
     parentOf.fill(-1);
-    var lightInstances = 0;
-    for (var ni = 0; ni < nodes.length; ni++) {
-      var node = nodes[ni];
+    let lightInstances = 0;
+    for (let ni = 0; ni < nodes.length; ni++) {
+      const node = nodes[ni];
       if (!node || typeof node !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid node' };
-      var nExtErr = checkExtensionsObject(node.extensions);
+      const nExtErr = checkExtensionsObject(node.extensions);
       if (nExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: nExtErr };
       if (node.camera !== undefined) {
         return { ok: false, code: 'UNSUPPORTED', reason: 'Node camera references are not allowed' };
@@ -930,7 +904,7 @@
         return { ok: false, code: 'MALFORMED', reason: 'Invalid node skin index' };
       }
       if (node.extensions && node.extensions.KHR_lights_punctual) {
-        var lIdx = node.extensions.KHR_lights_punctual.light;
+        const lIdx = node.extensions.KHR_lights_punctual.light;
         if (!isSafeInt(lIdx) || lIdx >= lightDefs.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid node light index' };
         }
@@ -941,8 +915,8 @@
       }
       if (node.children !== undefined) {
         if (!Array.isArray(node.children)) return { ok: false, code: 'MALFORMED', reason: 'Invalid node children' };
-        for (var nci = 0; nci < node.children.length; nci++) {
-          var ch = node.children[nci];
+        for (let nci = 0; nci < node.children.length; nci++) {
+          const ch = node.children[nci];
           if (!isSafeInt(ch) || ch >= nodes.length || ch === ni) {
             return { ok: false, code: 'MALFORMED', reason: 'Invalid node child index' };
           }
@@ -953,20 +927,20 @@
         }
       }
     }
-    // 3-color cycle check (covers disconnected cycles too)
-    var color = new Uint8Array(nodes.length);
-    for (var start = 0; start < nodes.length; start++) {
+
+    const color = new Uint8Array(nodes.length);
+    for (let start = 0; start < nodes.length; start++) {
       if (color[start] !== 0) continue;
-      var stack = [[start, 0]];
+      const stack = [[start, 0]];
       color[start] = 1;
       while (stack.length > 0) {
-        var top = stack[stack.length - 1];
-        var curr = top[0];
-        var cIdx = top[1];
-        var chList = nodes[curr].children || [];
+        const top = stack[stack.length - 1];
+        const curr = top[0];
+        const cIdx = top[1];
+        const chList = nodes[curr].children || [];
         if (cIdx < chList.length) {
           top[1]++;
-          var nxt = chList[cIdx];
+          const nxt = chList[cIdx];
           if (color[nxt] === 1) {
             return { ok: false, code: 'MALFORMED', reason: 'Cyclic node hierarchy detected' };
           }
@@ -981,10 +955,9 @@
       }
     }
 
-    // Skins
-    var totalJoints = 0;
-    for (var si = 0; si < skins.length; si++) {
-      var sk = skins[si];
+    let totalJoints = 0;
+    for (let si = 0; si < skins.length; si++) {
+      const sk = skins[si];
       if (!sk || typeof sk !== 'object' || !Array.isArray(sk.joints)) {
         return { ok: false, code: 'MALFORMED', reason: 'Invalid skin' };
       }
@@ -992,7 +965,7 @@
       if (totalJoints > budgets.maxJoints) {
         return { ok: false, code: 'BUDGET_JOINTS', reason: 'Joint count exceeds budget' };
       }
-      for (var ji = 0; ji < sk.joints.length; ji++) {
+      for (let ji = 0; ji < sk.joints.length; ji++) {
         if (!isSafeInt(sk.joints[ji]) || sk.joints[ji] >= nodes.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid skin joint node index' };
         }
@@ -1003,25 +976,24 @@
       }
     }
 
-    // Animations
-    var animations = json.animations || [];
+    const animations = json.animations || [];
     if (!Array.isArray(animations) || animations.length > budgets.maxAnimations) {
       return { ok: false, code: 'BUDGET_ANIMATIONS', reason: 'Animation count invalid or exceeds budget' };
     }
-    for (var ani = 0; ani < animations.length; ani++) {
-      var anim = animations[ani];
+    for (let ani = 0; ani < animations.length; ani++) {
+      const anim = animations[ani];
       if (!anim || typeof anim !== 'object' || !Array.isArray(anim.channels) || !Array.isArray(anim.samplers)) {
         return { ok: false, code: 'MALFORMED', reason: 'Invalid animation' };
       }
-      for (var asi = 0; asi < anim.samplers.length; asi++) {
-        var asmp = anim.samplers[asi];
+      for (let asi = 0; asi < anim.samplers.length; asi++) {
+        const asmp = anim.samplers[asi];
         if (!asmp || !isSafeInt(asmp.input) || asmp.input >= accessors.length ||
           !isSafeInt(asmp.output) || asmp.output >= accessors.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid animation sampler accessor' };
         }
       }
-      for (var aci = 0; aci < anim.channels.length; aci++) {
-        var ach = anim.channels[aci];
+      for (let aci = 0; aci < anim.channels.length; aci++) {
+        const ach = anim.channels[aci];
         if (!ach || !isSafeInt(ach.sampler) || ach.sampler >= anim.samplers.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid animation channel sampler' };
         }
@@ -1032,15 +1004,14 @@
       }
     }
 
-    // Scenes
-    var scenes = json.scenes || [];
+    const scenes = json.scenes || [];
     if (!Array.isArray(scenes)) return { ok: false, code: 'MALFORMED', reason: 'Malformed scenes' };
-    for (var sci = 0; sci < scenes.length; sci++) {
-      var sc = scenes[sci];
+    for (let sci = 0; sci < scenes.length; sci++) {
+      const sc = scenes[sci];
       if (!sc || typeof sc !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid scene' };
       if (sc.nodes !== undefined) {
         if (!Array.isArray(sc.nodes)) return { ok: false, code: 'MALFORMED', reason: 'Malformed scene nodes' };
-        for (var scni = 0; scni < sc.nodes.length; scni++) {
+        for (let scni = 0; scni < sc.nodes.length; scni++) {
           if (!isSafeInt(sc.nodes[scni]) || sc.nodes[scni] >= nodes.length) {
             return { ok: false, code: 'MALFORMED', reason: 'Invalid scene node index' };
           }
@@ -1048,10 +1019,9 @@
       }
     }
 
-    // Materials & Textures & Embedded Images
-    var images = json.images || [];
-    var textures = json.textures || [];
-    var samplers = json.samplers || [];
+    const images = json.images || [];
+    const textures = json.textures || [];
+    const samplers = json.samplers || [];
     if (!Array.isArray(images) || !Array.isArray(textures) || !Array.isArray(samplers)) {
       return { ok: false, code: 'MALFORMED', reason: 'Malformed images/textures/samplers' };
     }
@@ -1059,22 +1029,22 @@
       return { ok: false, code: 'BUDGET_TEXTURES', reason: 'Texture/image count exceeds budget' };
     }
 
-    var totalPixels = 0;
-    var imageInfos = [];
-    for (var ii = 0; ii < images.length; ii++) {
-      var img = images[ii];
+    let totalPixels = 0;
+    const imageInfos = [];
+    for (let ii = 0; ii < images.length; ii++) {
+      const img = images[ii];
       if (!img || typeof img !== 'object' || img.uri !== undefined) {
         return { ok: false, code: 'EXTERNAL_URI', reason: 'Images must be embedded via bufferView without URI' };
       }
-      var iExtErr = checkExtensionsObject(img.extensions);
+      const iExtErr = checkExtensionsObject(img.extensions);
       if (iExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: iExtErr };
       if (!isSafeInt(img.bufferView) || img.bufferView >= bufferViews.length) {
         return { ok: false, code: 'MALFORMED', reason: 'Image bufferView out of range' };
       }
-      var imgBv = bufferViews[img.bufferView];
-      var imgOff = imgBv.byteOffset === undefined ? 0 : imgBv.byteOffset;
-      var imgSlice = bin.subarray(imgOff, imgOff + imgBv.byteLength);
-      var info = inspectImageBytes(imgSlice);
+      const imgBv = bufferViews[img.bufferView];
+      const imgOff = imgBv.byteOffset === undefined ? 0 : imgBv.byteOffset;
+      const imgSlice = bin.subarray(imgOff, imgOff + imgBv.byteLength);
+      const info = inspectImageBytes(imgSlice);
       if (!info.ok) {
         return { ok: false, code: 'MALFORMED_IMAGE', reason: info.reason };
       }
@@ -1092,10 +1062,10 @@
       imageInfos.push(info);
     }
 
-    for (var txi = 0; txi < textures.length; txi++) {
-      var tx = textures[txi];
+    for (let txi = 0; txi < textures.length; txi++) {
+      const tx = textures[txi];
       if (!tx || typeof tx !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid texture' };
-      var tExtErr = checkExtensionsObject(tx.extensions);
+      const tExtErr = checkExtensionsObject(tx.extensions);
       if (tExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: tExtErr };
       if (tx.source !== undefined && (!isSafeInt(tx.source) || tx.source >= images.length)) {
         return { ok: false, code: 'MALFORMED', reason: 'Invalid texture source image index' };
@@ -1105,12 +1075,12 @@
       }
     }
 
-    for (var mati = 0; mati < materials.length; mati++) {
-      var mat = materials[mati];
+    for (let mati = 0; mati < materials.length; mati++) {
+      const mat = materials[mati];
       if (!mat || typeof mat !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid material' };
-      var matExtErr = checkExtensionsObject(mat.extensions);
+      const matExtErr = checkExtensionsObject(mat.extensions);
       if (matExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: matExtErr };
-      var badTexRef = false;
+      let badTexRef = false;
       collectMaterialTextureRefs(mat, function (texInfo) {
         if (!texInfo || !isSafeInt(texInfo.index) || texInfo.index >= textures.length) badTexRef = true;
       });
@@ -1135,37 +1105,35 @@
         images: images.length,
         texturePixels: totalPixels,
         lights: lightDefs.length,
-        lightInstances: lightInstances
+        lightInstances
       },
       parsed: {
-        json: json,
-        bin: bin,
-        imageInfos: imageInfos
+        json,
+        bin,
+        imageInfos
       }
     };
   }
 
   function validateGlb(input, budgetOverrides) {
-    var res = parseAndValidateGlb(input, budgetOverrides);
+    const res = parseAndValidateGlb(input, budgetOverrides);
     if (!res.ok) return res;
     return { ok: true, stats: res.stats };
   }
 
-  /* ---------- Conservative GLB stripping & binary reconstruction ---------- */
-
   function cloneStrippingExtras(value, counter) {
     if (value === null || typeof value !== 'object') return value;
     if (Array.isArray(value)) {
-      var arr = new Array(value.length);
-      for (var i = 0; i < value.length; i++) {
+      const arr = new Array(value.length);
+      for (let i = 0; i < value.length; i++) {
         arr[i] = cloneStrippingExtras(value[i], counter);
       }
       return arr;
     }
-    var out = {};
-    var keys = Object.keys(value);
-    for (var k = 0; k < keys.length; k++) {
-      var key = keys[k];
+    const out = {};
+    const keys = Object.keys(value);
+    for (let k = 0; k < keys.length; k++) {
+      const key = keys[k];
       if (key === 'extras') {
         counter.removedExtras++;
         continue;
@@ -1177,14 +1145,14 @@
 
   function sanitizeBoneName(name) {
     if (typeof name !== 'string') return undefined;
-    var s = name.replace(/[^\x20-\x7e]/g, '').trim();
+    const s = name.replace(/[^\x20-\x7e]/g, '').trim();
     if (!s) return undefined;
     return s.length > 64 ? s.slice(0, 64) : s;
   }
 
   function collectMaterialTextureRefs(mat, callback) {
     if (!mat || typeof mat !== 'object') return;
-    var pbr = mat.pbrMetallicRoughness;
+    const pbr = mat.pbrMetallicRoughness;
     if (pbr) {
       if (pbr.baseColorTexture) callback(pbr.baseColorTexture);
       if (pbr.metallicRoughnessTexture) callback(pbr.metallicRoughnessTexture);
@@ -1193,12 +1161,12 @@
     if (mat.occlusionTexture) callback(mat.occlusionTexture);
     if (mat.emissiveTexture) callback(mat.emissiveTexture);
     if (mat.extensions) {
-      var spec = mat.extensions.KHR_materials_specular;
+      const spec = mat.extensions.KHR_materials_specular;
       if (spec) {
         if (spec.specularTexture) callback(spec.specularTexture);
         if (spec.specularColorTexture) callback(spec.specularColorTexture);
       }
-      var sg = mat.extensions.KHR_materials_pbrSpecularGlossiness;
+      const sg = mat.extensions.KHR_materials_pbrSpecularGlossiness;
       if (sg) {
         if (sg.diffuseTexture) callback(sg.diffuseTexture);
         if (sg.specularGlossinessTexture) callback(sg.specularGlossinessTexture);
@@ -1209,15 +1177,15 @@
   function collectUsedExtensions(value, set) {
     if (!value || typeof value !== 'object') return;
     if (Array.isArray(value)) {
-      for (var i = 0; i < value.length; i++) collectUsedExtensions(value[i], set);
+      for (let i = 0; i < value.length; i++) collectUsedExtensions(value[i], set);
       return;
     }
     if (value.extensions && typeof value.extensions === 'object') {
-      var ek = Object.keys(value.extensions);
-      for (var j = 0; j < ek.length; j++) set[ek[j]] = true;
+      const ek = Object.keys(value.extensions);
+      for (let j = 0; j < ek.length; j++) set[ek[j]] = true;
     }
-    var keys = Object.keys(value);
-    for (var k = 0; k < keys.length; k++) {
+    const keys = Object.keys(value);
+    for (let k = 0; k < keys.length; k++) {
       if (keys[k] !== 'extensionsUsed' && keys[k] !== 'extensionsRequired') {
         collectUsedExtensions(value[keys[k]], set);
       }
@@ -1225,77 +1193,73 @@
   }
 
   function stripAndReconstructGlb(input, budgetOverrides) {
-    var budgets = mergeBudgets(budgetOverrides);
-    var res = parseAndValidateGlb(input, budgets);
+    const budgets = mergeBudgets(budgetOverrides);
+    const res = parseAndValidateGlb(input, budgets);
     if (!res.ok) return res;
 
-    var origBytes = toUint8Array(input).byteLength;
-    var origBin = res.parsed.bin;
-    var origImageInfos = res.parsed.imageInfos;
-    var counter = { removedExtras: 0 };
-    var clean = cloneStrippingExtras(res.parsed.json, counter);
+    const origBytes = toUint8Array(input).byteLength;
+    const origBin = res.parsed.bin;
+    const origImageInfos = res.parsed.imageInfos;
+    const counter = { removedExtras: 0 };
+    const clean = cloneStrippingExtras(res.parsed.json, counter);
 
-    // Minimal asset block (strips generator, copyright, extras)
     clean.asset = { version: '2.0' };
     delete clean.cameras;
 
-    // Strip identifying metadata & thumbnails from VRM extensions if present
     if (clean.extensions) {
       if (clean.extensions.VRMC_vrm) {
-        var v1 = clean.extensions.VRMC_vrm;
-        var cleanV1 = {};
+        const v1 = clean.extensions.VRMC_vrm;
+        const cleanV1 = {};
         if (typeof v1.specVersion === 'string') cleanV1.specVersion = v1.specVersion;
         if (v1.humanoid) cleanV1.humanoid = v1.humanoid;
         if (v1.firstPerson) cleanV1.firstPerson = v1.firstPerson;
         clean.extensions.VRMC_vrm = cleanV1;
       }
       if (clean.extensions.VRM) {
-        var v0 = clean.extensions.VRM;
-        var cleanV0 = {};
+        const v0 = clean.extensions.VRM;
+        const cleanV0 = {};
         if (typeof v0.specVersion === 'string') cleanV0.specVersion = v0.specVersion;
         if (v0.humanoid) cleanV0.humanoid = v0.humanoid;
         if (v0.firstPerson) cleanV0.firstPerson = v0.firstPerson;
         clean.extensions.VRM = cleanV0;
       }
       if (clean.extensions.KHR_lights_punctual && Array.isArray(clean.extensions.KHR_lights_punctual.lights)) {
-        for (var li = 0; li < clean.extensions.KHR_lights_punctual.lights.length; li++) {
+        for (let li = 0; li < clean.extensions.KHR_lights_punctual.lights.length; li++) {
           delete clean.extensions.KHR_lights_punctual.lights[li].name;
         }
       }
     }
 
-    // Strip non-bone names; sanitize node names (needed for humanoid bone detection)
-    var stripNameArrays = ['scenes', 'meshes', 'materials', 'textures', 'images', 'samplers', 'skins', 'animations', 'accessors', 'bufferViews', 'buffers'];
-    for (var sni = 0; sni < stripNameArrays.length; sni++) {
-      var list = clean[stripNameArrays[sni]];
+    const stripNameArrays = ['scenes', 'meshes', 'materials', 'textures', 'images', 'samplers', 'skins', 'animations', 'accessors', 'bufferViews', 'buffers'];
+    for (let sni = 0; sni < stripNameArrays.length; sni++) {
+      const list = clean[stripNameArrays[sni]];
       if (Array.isArray(list)) {
-        for (var j = 0; j < list.length; j++) {
+        for (let j = 0; j < list.length; j++) {
           if (list[j] && typeof list[j] === 'object') delete list[j].name;
         }
       }
     }
     if (Array.isArray(clean.nodes)) {
-      for (var ni = 0; ni < clean.nodes.length; ni++) {
-        var safeName = sanitizeBoneName(clean.nodes[ni].name);
+      for (let ni = 0; ni < clean.nodes.length; ni++) {
+        const safeName = sanitizeBoneName(clean.nodes[ni].name);
         if (safeName) clean.nodes[ni].name = safeName;
         else delete clean.nodes[ni].name;
       }
     }
 
-    // Reachability analysis for accessors, textures, images, samplers
-    var usedAccessors = {};
-    var usedTextures = {};
-    var usedImages = {};
-    var usedSamplers = {};
+    const usedAccessors = {};
+    const usedTextures = {};
+    const usedImages = {};
+    const usedSamplers = {};
 
     (clean.meshes || []).forEach(function (mesh) {
       (mesh.primitives || []).forEach(function (prim) {
         if (prim.indices !== undefined) usedAccessors[prim.indices] = true;
-        var ak = Object.keys(prim.attributes || {});
-        for (var i = 0; i < ak.length; i++) usedAccessors[prim.attributes[ak[i]]] = true;
+        const ak = Object.keys(prim.attributes || {});
+        for (let i = 0; i < ak.length; i++) usedAccessors[prim.attributes[ak[i]]] = true;
         (prim.targets || []).forEach(function (t) {
-          var tk = Object.keys(t);
-          for (var i = 0; i < tk.length; i++) usedAccessors[t[tk[i]]] = true;
+          const tk = Object.keys(t);
+          for (let i = 0; i < tk.length; i++) usedAccessors[t[tk[i]]] = true;
         });
       });
     });
@@ -1314,38 +1278,36 @@
       });
     });
 
-    var origTextures = clean.textures || [];
+    const origTextures = clean.textures || [];
     Object.keys(usedTextures).forEach(function (k) {
-      var tx = origTextures[Number(k)];
+      const tx = origTextures[Number(k)];
       if (tx) {
         if (isSafeInt(tx.source)) usedImages[tx.source] = true;
         if (isSafeInt(tx.sampler)) usedSamplers[tx.sampler] = true;
       }
     });
 
-    // Compact accessors
-    var origAccessors = clean.accessors || [];
-    var newAccessors = [];
-    var accMap = {};
-    for (var ai = 0; ai < origAccessors.length; ai++) {
+    const origAccessors = clean.accessors || [];
+    const newAccessors = [];
+    const accMap = {};
+    for (let ai = 0; ai < origAccessors.length; ai++) {
       if (usedAccessors[ai]) {
         accMap[ai] = newAccessors.length;
         newAccessors.push(origAccessors[ai]);
       }
     }
-    var removedAccessors = origAccessors.length - newAccessors.length;
+    const removedAccessors = origAccessors.length - newAccessors.length;
     if (newAccessors.length > 0) clean.accessors = newAccessors;
     else delete clean.accessors;
 
-    // Remap accessor indices
     (clean.meshes || []).forEach(function (mesh) {
       (mesh.primitives || []).forEach(function (prim) {
         if (prim.indices !== undefined) prim.indices = accMap[prim.indices];
-        var ak = Object.keys(prim.attributes || {});
-        for (var i = 0; i < ak.length; i++) prim.attributes[ak[i]] = accMap[prim.attributes[ak[i]]];
+        const ak = Object.keys(prim.attributes || {});
+        for (let i = 0; i < ak.length; i++) prim.attributes[ak[i]] = accMap[prim.attributes[ak[i]]];
         (prim.targets || []).forEach(function (t) {
-          var tk = Object.keys(t);
-          for (var i = 0; i < tk.length; i++) t[tk[i]] = accMap[t[tk[i]]];
+          const tk = Object.keys(t);
+          for (let i = 0; i < tk.length; i++) t[tk[i]] = accMap[t[tk[i]]];
         });
       });
     });
@@ -1359,11 +1321,10 @@
       });
     });
 
-    // Compact samplers, images (stripping metadata), and textures
-    var origSamplers = clean.samplers || [];
-    var newSamplers = [];
-    var smpMap = {};
-    for (var spi = 0; spi < origSamplers.length; spi++) {
+    const origSamplers = clean.samplers || [];
+    const newSamplers = [];
+    const smpMap = {};
+    for (let spi = 0; spi < origSamplers.length; spi++) {
       if (usedSamplers[spi]) {
         smpMap[spi] = newSamplers.length;
         newSamplers.push(origSamplers[spi]);
@@ -1372,31 +1333,31 @@
     if (newSamplers.length > 0) clean.samplers = newSamplers;
     else delete clean.samplers;
 
-    var origImages = clean.images || [];
-    var origBvs = clean.bufferViews || [];
-    var newImages = [];
-    var strippedImagePayloads = [];
-    var imgMap = {};
-    var strippedImageBytes = 0;
-    for (var ii = 0; ii < origImages.length; ii++) {
+    const origImages = clean.images || [];
+    const origBvs = clean.bufferViews || [];
+    const newImages = [];
+    const strippedImagePayloads = [];
+    const imgMap = {};
+    let strippedImageBytes = 0;
+    for (let ii = 0; ii < origImages.length; ii++) {
       if (!usedImages[ii]) continue;
-      var oldBv = origBvs[origImages[ii].bufferView];
-      var oldOff = oldBv.byteOffset === undefined ? 0 : oldBv.byteOffset;
-      var rawImg = origBin.subarray(oldOff, oldOff + oldBv.byteLength);
-      var mime = origImageInfos[ii].mimeType;
-      var strippedImg = stripImageMetadata(rawImg, mime);
+      const oldBv = origBvs[origImages[ii].bufferView];
+      const oldOff = oldBv.byteOffset === undefined ? 0 : oldBv.byteOffset;
+      const rawImg = origBin.subarray(oldOff, oldOff + oldBv.byteLength);
+      const mime = origImageInfos[ii].mimeType;
+      const strippedImg = stripImageMetadata(rawImg, mime);
       strippedImageBytes += Math.max(0, rawImg.byteLength - strippedImg.byteLength);
       imgMap[ii] = newImages.length;
       newImages.push({ mimeType: mime, bufferView: -1 });
       strippedImagePayloads.push(strippedImg);
     }
-    var removedImages = origImages.length - newImages.length;
+    const removedImages = origImages.length - newImages.length;
 
-    var newTextures = [];
-    var texMap = {};
-    for (var txi = 0; txi < origTextures.length; txi++) {
+    const newTextures = [];
+    const texMap = {};
+    for (let txi = 0; txi < origTextures.length; txi++) {
       if (!usedTextures[txi]) continue;
-      var tClone = Object.assign({}, origTextures[txi]);
+      const tClone = Object.assign({}, origTextures[txi]);
       if (tClone.source !== undefined) tClone.source = imgMap[tClone.source];
       if (tClone.sampler !== undefined) tClone.sampler = smpMap[tClone.sampler];
       texMap[txi] = newTextures.length;
@@ -1411,22 +1372,21 @@
       });
     });
 
-    // Repack BIN chunk tightly from scratch: accessor bufferViews + stripped image payloads
-    var newBvs = [];
-    var bvMap = {};
-    var binParts = [];
-    var cursor = 0;
+    const newBvs = [];
+    const bvMap = {};
+    const binParts = [];
+    let cursor = 0;
 
     function appendAligned(slice, target, byteStride) {
-      var pad = (4 - (cursor % 4)) % 4;
+      const pad = (4 - (cursor % 4)) % 4;
       if (pad > 0) {
         binParts.push(new Uint8Array(pad));
         cursor += pad;
       }
-      var entry = { buffer: 0, byteOffset: cursor, byteLength: slice.byteLength };
+      const entry = { buffer: 0, byteOffset: cursor, byteLength: slice.byteLength };
       if (byteStride !== undefined) entry.byteStride = byteStride;
       if (target !== undefined) entry.target = target;
-      var idx = newBvs.length;
+      const idx = newBvs.length;
       newBvs.push(entry);
       binParts.push(slice);
       cursor += slice.byteLength;
@@ -1435,33 +1395,33 @@
 
     function ensureAccessorBv(oldBvIdx) {
       if (bvMap[oldBvIdx] !== undefined) return bvMap[oldBvIdx];
-      var oldBv = origBvs[oldBvIdx];
-      var off = oldBv.byteOffset === undefined ? 0 : oldBv.byteOffset;
-      var slice = origBin.subarray(off, off + oldBv.byteLength);
-      var newIdx = appendAligned(slice, oldBv.target, oldBv.byteStride);
+      const oldBv = origBvs[oldBvIdx];
+      const off = oldBv.byteOffset === undefined ? 0 : oldBv.byteOffset;
+      const slice = origBin.subarray(off, off + oldBv.byteLength);
+      const newIdx = appendAligned(slice, oldBv.target, oldBv.byteStride);
       bvMap[oldBvIdx] = newIdx;
       return newIdx;
     }
 
-    for (var na = 0; na < newAccessors.length; na++) {
-      var a = newAccessors[na];
+    for (let na = 0; na < newAccessors.length; na++) {
+      const a = newAccessors[na];
       if (a.bufferView !== undefined) a.bufferView = ensureAccessorBv(a.bufferView);
       if (a.sparse) {
         a.sparse.indices.bufferView = ensureAccessorBv(a.sparse.indices.bufferView);
         a.sparse.values.bufferView = ensureAccessorBv(a.sparse.values.bufferView);
       }
     }
-    for (var ni2 = 0; ni2 < newImages.length; ni2++) {
+    for (let ni2 = 0; ni2 < newImages.length; ni2++) {
       newImages[ni2].bufferView = appendAligned(strippedImagePayloads[ni2], undefined, undefined);
     }
 
     if (newImages.length > 0) clean.images = newImages;
     else delete clean.images;
 
-    var removedBufferViews = origBvs.length - newBvs.length;
+    const removedBufferViews = origBvs.length - newBvs.length;
     if (newBvs.length > 0) {
       clean.bufferViews = newBvs;
-      var tailPad = (4 - (cursor % 4)) % 4;
+      const tailPad = (4 - (cursor % 4)) % 4;
       if (tailPad > 0) {
         binParts.push(new Uint8Array(tailPad));
         cursor += tailPad;
@@ -1472,14 +1432,13 @@
       delete clean.buffers;
     }
 
-    // Recompute extensionsUsed / extensionsRequired strictly from remaining extensions
-    var remainingExtSet = {};
+    const remainingExtSet = {};
     collectUsedExtensions(clean, remainingExtSet);
-    var remExts = Object.keys(remainingExtSet);
+    const remExts = Object.keys(remainingExtSet);
     if (remExts.length > 0) {
       clean.extensionsUsed = remExts;
-      var prevReq = Array.isArray(clean.extensionsRequired) ? clean.extensionsRequired : [];
-      var nextReq = prevReq.filter(function (e) { return !!remainingExtSet[e]; });
+      const prevReq = Array.isArray(clean.extensionsRequired) ? clean.extensionsRequired : [];
+      const nextReq = prevReq.filter(function (e) { return !!remainingExtSet[e]; });
       if (nextReq.length > 0) clean.extensionsRequired = nextReq;
       else delete clean.extensionsRequired;
     } else {
@@ -1487,35 +1446,34 @@
       delete clean.extensionsRequired;
     }
 
-    // Assemble fresh GLB binary
-    var jsonRaw = new TextEncoder().encode(JSON.stringify(clean));
-    var jsonPad = (4 - (jsonRaw.byteLength % 4)) % 4;
-    var jsonChunkLen = jsonRaw.byteLength + jsonPad;
-    var hasBin = cursor > 0;
-    var totalLen = 12 + 8 + jsonChunkLen + (hasBin ? 8 + cursor : 0);
+    const jsonRaw = new TextEncoder().encode(JSON.stringify(clean));
+    const jsonPad = (4 - (jsonRaw.byteLength % 4)) % 4;
+    const jsonChunkLen = jsonRaw.byteLength + jsonPad;
+    const hasBin = cursor > 0;
+    const totalLen = 12 + 8 + jsonChunkLen + (hasBin ? 8 + cursor : 0);
 
-    var out = new Uint8Array(totalLen);
-    var outDv = new DataView(out.buffer);
+    const out = new Uint8Array(totalLen);
+    const outDv = new DataView(out.buffer);
     outDv.setUint32(0, GLB_MAGIC, true);
     outDv.setUint32(4, GLB_VERSION, true);
     outDv.setUint32(8, totalLen, true);
     outDv.setUint32(12, jsonChunkLen, true);
     outDv.setUint32(16, CHUNK_JSON, true);
     out.set(jsonRaw, 20);
-    for (var jp = 0; jp < jsonPad; jp++) out[20 + jsonRaw.byteLength + jp] = 0x20;
+    for (let jp = 0; jp < jsonPad; jp++) out[20 + jsonRaw.byteLength + jp] = 0x20;
 
     if (hasBin) {
-      var binHdr = 20 + jsonChunkLen;
+      const binHdr = 20 + jsonChunkLen;
       outDv.setUint32(binHdr, cursor, true);
       outDv.setUint32(binHdr + 4, CHUNK_BIN, true);
-      var binOff = binHdr + 8;
-      for (var bp = 0; bp < binParts.length; bp++) {
+      let binOff = binHdr + 8;
+      for (let bp = 0; bp < binParts.length; bp++) {
         out.set(binParts[bp], binOff);
         binOff += binParts[bp].byteLength;
       }
     }
 
-    var verify = parseAndValidateGlb(out, budgets);
+    const verify = parseAndValidateGlb(out, budgets);
     if (!verify.ok) {
       return { ok: false, code: 'RECONSTRUCT_FAILED', reason: 'Reconstructed GLB failed validation: ' + verify.reason };
     }
@@ -1526,16 +1484,14 @@
       stats: verify.stats,
       stripped: {
         bytesSaved: Math.max(0, origBytes - out.byteLength),
-        removedImages: removedImages,
-        removedBufferViews: removedBufferViews,
-        removedAccessors: removedAccessors,
+        removedImages,
+        removedBufferViews,
+        removedAccessors,
         removedExtras: counter.removedExtras,
-        strippedImageBytes: strippedImageBytes
+        strippedImageBytes
       }
     };
   }
-
-  /* ---------- Bounded HTTPS fetch (no cookies, no redirects, hard byte cap) ---------- */
 
   function fetchBoundedGlb(fetchImpl, url, maxBytes, signal) {
     if (typeof fetchImpl !== 'function') {
@@ -1548,7 +1504,7 @@
       referrerPolicy: 'no-referrer',
       cache: 'no-store',
       redirect: 'error',
-      signal: signal
+      signal
     }).then(function (resp) {
       if (!resp || !resp.ok) {
         throw new Error('HTTP ' + (resp ? resp.status : 'error') + ' loading avatar');
@@ -1556,26 +1512,26 @@
       if (resp.redirected) {
         throw new Error('Redirects are not allowed for avatar fetches');
       }
-      var cl = resp.headers && typeof resp.headers.get === 'function' ? resp.headers.get('content-length') : null;
+      const cl = resp.headers && typeof resp.headers.get === 'function' ? resp.headers.get('content-length') : null;
       if (cl !== null && /^\d+$/.test(cl.trim()) && Number(cl.trim()) > maxBytes) {
         throw new Error('Avatar response Content-Length exceeds byte budget');
       }
       if (resp.body && typeof resp.body.getReader === 'function') {
-        var reader = resp.body.getReader();
-        var chunks = [];
-        var total = 0;
+        const reader = resp.body.getReader();
+        const chunks = [];
+        let total = 0;
         function pump() {
           return reader.read().then(function (step) {
             if (step.done) {
-              var merged = new Uint8Array(total);
-              var off = 0;
-              for (var i = 0; i < chunks.length; i++) {
+              const merged = new Uint8Array(total);
+              let off = 0;
+              for (let i = 0; i < chunks.length; i++) {
                 merged.set(chunks[i], off);
                 off += chunks[i].byteLength;
               }
               return merged;
             }
-            var val = toUint8Array(step.value);
+            const val = toUint8Array(step.value);
             if (!val) return pump();
             total += val.byteLength;
             if (total > maxBytes) {
@@ -1597,57 +1553,54 @@
     });
   }
 
-  /* ---------- Core Sharing Controller (room + consent + chunking + menu) ---------- */
-
   function createSharingController(options) {
-    var opts = options || {};
-    var budgets = mergeBudgets(opts.budgets);
-    var allowLocalhost = !!opts.allowLocalhost;
-    var chunkSize = isSafeInt(opts.chunkSize) && opts.chunkSize >= 512 && opts.chunkSize <= 8192
+    const opts = options || {};
+    const budgets = mergeBudgets(opts.budgets);
+    const allowLocalhost = !!opts.allowLocalhost;
+    const chunkSize = isSafeInt(opts.chunkSize) && opts.chunkSize >= 512 && opts.chunkSize <= 8192
       ? opts.chunkSize
       : DEFAULT_CHUNK_BYTES;
-    var chunkIntervalMs = typeof opts.chunkIntervalMs === 'number' && opts.chunkIntervalMs >= 0
+    const chunkIntervalMs = typeof opts.chunkIntervalMs === 'number' && opts.chunkIntervalMs >= 0
       ? opts.chunkIntervalMs : 25;
-    var maxBackpressureRetries = typeof opts.maxBackpressureRetries === 'number' ? opts.maxBackpressureRetries : 40;
-    var maxConcurrentOutgoing = typeof opts.maxConcurrentOutgoing === 'number' ? opts.maxConcurrentOutgoing : 2;
-    var maxConcurrentIncoming = typeof opts.maxConcurrentIncoming === 'number' ? opts.maxConcurrentIncoming : 3;
-    var maxTotalIncomingBytes = typeof opts.maxTotalIncomingBytes === 'number'
+    const maxBackpressureRetries = typeof opts.maxBackpressureRetries === 'number' ? opts.maxBackpressureRetries : 40;
+    const maxConcurrentOutgoing = typeof opts.maxConcurrentOutgoing === 'number' ? opts.maxConcurrentOutgoing : 2;
+    const maxConcurrentIncoming = typeof opts.maxConcurrentIncoming === 'number' ? opts.maxConcurrentIncoming : 3;
+    const maxTotalIncomingBytes = typeof opts.maxTotalIncomingBytes === 'number'
       ? opts.maxTotalIncomingBytes : 8 * 1024 * 1024;
-    var transferTimeoutMs = typeof opts.transferTimeoutMs === 'number' ? opts.transferTimeoutMs : 30000;
-    var controlWindowMs = typeof opts.controlWindowMs === 'number' ? opts.controlWindowMs : 10000;
-    var maxControlPerWindow = typeof opts.maxControlPerWindow === 'number' ? opts.maxControlPerWindow : 12;
+    const transferTimeoutMs = typeof opts.transferTimeoutMs === 'number' ? opts.transferTimeoutMs : 30000;
+    const controlWindowMs = typeof opts.controlWindowMs === 'number' ? opts.controlWindowMs : 10000;
+    const maxControlPerWindow = typeof opts.maxControlPerWindow === 'number' ? opts.maxControlPerWindow : 12;
 
-    var fetchImpl = opts.fetch || (typeof global.fetch === 'function' ? global.fetch.bind(global) : null);
-    var urlApi = opts.URL || global.URL;
-    var BlobCtor = opts.Blob || global.Blob;
-    var nowFn = opts.now || function () { return Date.now(); };
-    var setTimer = opts.setTimeout || function (fn, ms) { return global.setTimeout(fn, ms); };
-    var clearTimer = opts.clearTimeout || function (id) { global.clearTimeout(id); };
+    const fetchImpl = opts.fetch || (typeof global.fetch === 'function' ? global.fetch.bind(global) : null);
+    const urlApi = opts.URL || global.URL;
+    const BlobCtor = opts.Blob || global.Blob;
+    const nowFn = opts.now || function () { return Date.now(); };
+    const setTimer = opts.setTimeout || function (fn, ms) { return global.setTimeout(fn, ms); };
+    const clearTimer = opts.clearTimeout || function (id) { global.clearTimeout(id); };
 
-    var getRoom = opts.getRoom || function () { return global.AWorldsRoom || null; };
-    var getLocalAvatarSrc = opts.getLocalAvatarSrc || function () { return ''; };
-    var applyRemoteAvatar = opts.applyRemoteAvatar || function () {};
-    var emitEvent = opts.emitEvent || function () {};
-    var onStateChange = opts.onStateChange || function () {};
+    const getRoom = opts.getRoom || function () { return global.AWorldsRoom || null; };
+    const getLocalAvatarSrc = opts.getLocalAvatarSrc || function () { return ''; };
+    const applyRemoteAvatar = opts.applyRemoteAvatar || function () {};
+    const emitEvent = opts.emitEvent || function () {};
+    const onStateChange = opts.onStateChange || function () {};
 
-    var shareMode = 'off'; // 'off' | 'public-url' | 'nearby' — NEVER auto-enabled!
-    var preparedOffer = null; // { mode, url?, sha256, bytes, totalChunks?, chunkSize?, strippedBytes?, stats }
-    var lastError = '';
-    var destroyed = false;
-    var shareGen = 0;
+    let shareMode = 'off';
+    let preparedOffer = null;
+    let lastError = '';
+    let destroyed = false;
+    let shareGen = 0;
 
-    // Peer state maps (memory only; cleared on leave/block/destroy)
-    var peerOffers = new Map(); // peerId -> { peerId, mode, url?, host?, sha256, bytes, chunks?, chunkSize?, receivedAt }
-    var peerLoaded = new Map(); // peerId -> { mode, sha256, blobUrl, host? }
-    var incomingTransfers = new Map(); // peerId -> { sha256, totalBytes, totalChunks, chunkSize, chunks: Array, receivedChunks, receivedBytes, timer }
-    var incomingFetches = new Map(); // peerId -> AbortController
-    var outgoingTransfers = new Map(); // peerId -> { sha256, bytes, totalChunks, chunkSize, nextIdx, retries, timer }
-    var outgoingQueue = []; // [{ peerId, sha256 }]
-    var controlRate = new Map(); // peerId -> number[] timestamps
-    var peerGen = new Map(); // peerId -> monotonic generation counter
+    const peerOffers = new Map();
+    const peerLoaded = new Map();
+    const incomingTransfers = new Map();
+    const incomingFetches = new Map();
+    const outgoingTransfers = new Map();
+    let outgoingQueue = [];
+    const controlRate = new Map();
+    const peerGen = new Map();
 
     function bumpPeerGen(peerId) {
-      var next = (peerGen.get(peerId) || 0) + 1;
+      const next = (peerGen.get(peerId) || 0) + 1;
       peerGen.set(peerId, next);
       return next;
     }
@@ -1670,37 +1623,37 @@
       if (!BlobCtor || !urlApi || typeof urlApi.createObjectURL !== 'function') {
         throw new Error('Blob/URL API unavailable');
       }
-      var blob = new BlobCtor([bytes], { type: 'model/gltf-binary' });
+      const blob = new BlobCtor([bytes], { type: 'model/gltf-binary' });
       return urlApi.createObjectURL(blob);
     }
 
     function safeSend(peerId, payload) {
-      var room = getRoom();
+      const room = getRoom();
       if (!room || typeof room.send !== 'function') return false;
       if (typeof room.isBlocked === 'function' && room.isBlocked(peerId)) return false;
-      var encoded = JSON.stringify(payload);
+      const encoded = JSON.stringify(payload);
       if (encoded.length > MAX_WIRE_JSON_BYTES) return false;
       return !!room.send(peerId, 'avatar', payload);
     }
 
     function isKnownUnblockedPeer(peerId) {
-      var room = getRoom();
+      const room = getRoom();
       if (!room || typeof peerId !== 'string' || !peerId) return false;
       if (typeof room.localId === 'function' && peerId === room.localId()) return false;
       if (typeof room.isBlocked === 'function' && room.isBlocked(peerId)) return false;
       if (typeof room.peers === 'function') {
-        var list = room.peers();
+        const list = room.peers();
         if (Array.isArray(list) && list.indexOf(peerId) === -1) return false;
       }
       return true;
     }
 
     function checkControlRate(peerId) {
-      var t = nowFn();
-      var list = controlRate.get(peerId) || [];
-      var cutoff = t - controlWindowMs;
-      var kept = [];
-      for (var i = 0; i < list.length; i++) {
+      const t = nowFn();
+      const list = controlRate.get(peerId) || [];
+      const cutoff = t - controlWindowMs;
+      const kept = [];
+      for (let i = 0; i < list.length; i++) {
         if (list[i] >= cutoff) kept.push(list[i]);
       }
       if (kept.length >= maxControlPerWindow) {
@@ -1713,19 +1666,19 @@
     }
 
     function totalIncomingBufferedBytes() {
-      var sum = 0;
+      let sum = 0;
       incomingTransfers.forEach(function (tr) { sum += tr.totalBytes; });
       return sum;
     }
 
     function cancelIncoming(peerId) {
       bumpPeerGen(peerId);
-      var tr = incomingTransfers.get(peerId);
+      const tr = incomingTransfers.get(peerId);
       if (tr) {
         if (tr.timer) clearTimer(tr.timer);
         incomingTransfers.delete(peerId);
       }
-      var ac = incomingFetches.get(peerId);
+      const ac = incomingFetches.get(peerId);
       if (ac) {
         try { ac.abort(); } catch (_e) {}
         incomingFetches.delete(peerId);
@@ -1733,7 +1686,7 @@
     }
 
     function cancelOutgoing(peerId) {
-      var out = outgoingTransfers.get(peerId);
+      const out = outgoingTransfers.get(peerId);
       if (out) {
         if (out.timer) clearTimer(out.timer);
         outgoingTransfers.delete(peerId);
@@ -1753,7 +1706,7 @@
     function resetPeerAvatar(peerId, keepOffer) {
       cancelIncoming(peerId);
       if (!keepOffer) peerOffers.delete(peerId);
-      var loaded = peerLoaded.get(peerId);
+      const loaded = peerLoaded.get(peerId);
       if (loaded) {
         revokeBlobUrl(loaded.blobUrl);
         peerLoaded.delete(peerId);
@@ -1789,36 +1742,34 @@
     }
 
     function broadcastCurrentOffer() {
-      var room = getRoom();
+      const room = getRoom();
       if (!room || !preparedOffer || shareMode === 'off') return;
-      var msg = buildOfferWireMessage(preparedOffer);
+      const msg = buildOfferWireMessage(preparedOffer);
       if (!msg) return;
-      var peers = typeof room.peers === 'function' ? room.peers() : [];
-      for (var i = 0; i < peers.length; i++) {
+      const peers = typeof room.peers === 'function' ? room.peers() : [];
+      for (let i = 0; i < peers.length; i++) {
         if (typeof room.isBlocked === 'function' && room.isBlocked(peers[i])) continue;
         safeSend(peers[i], msg);
       }
     }
 
     function broadcastRevoke() {
-      var room = getRoom();
+      const room = getRoom();
       if (!room) return;
-      var peers = typeof room.peers === 'function' ? room.peers() : [];
-      for (var i = 0; i < peers.length; i++) {
+      const peers = typeof room.peers === 'function' ? room.peers() : [];
+      for (let i = 0; i < peers.length; i++) {
         if (typeof room.isBlocked === 'function' && room.isBlocked(peers[i])) continue;
         safeSend(peers[i], { v: WIRE_VERSION, t: 'revoke' });
       }
     }
 
-    /* ---------- Sender: explicit opt-in modes ---------- */
-
     function setShareMode(mode, modeOpts) {
-      var mOpts = modeOpts || {};
-      var gen = ++shareGen;
+      const mOpts = modeOpts || {};
+      const gen = ++shareGen;
       lastError = '';
 
       if (mode === 'off') {
-        var wasActive = shareMode !== 'off' || preparedOffer !== null;
+        const wasActive = shareMode !== 'off' || preparedOffer !== null;
         shareMode = 'off';
         preparedOffer = null;
         cancelAllOutgoing();
@@ -1834,33 +1785,33 @@
 
       cancelAllOutgoing();
 
-      var srcRaw = typeof mOpts.url === 'string' && mOpts.url.trim()
+      const srcRaw = typeof mOpts.url === 'string' && mOpts.url.trim()
         ? mOpts.url.trim()
         : String(getLocalAvatarSrc() || '').trim();
 
-      var loadSourcePromise;
+      let loadSourcePromise;
       if (mode === 'nearby' && mOpts.bytes) {
-        // Explicit in-memory binary override (e.g. caller/test supplied bytes)
-        var raw = toUint8Array(mOpts.bytes);
+
+        const raw = toUint8Array(mOpts.bytes);
         if (!raw) return Promise.resolve({ ok: false, reason: 'Invalid binary avatar input' });
         loadSourcePromise = Promise.resolve({ bytes: raw, url: null });
       } else {
-        var urlCheck = validatePublicAvatarUrl(srcRaw, { allowLocalhost: allowLocalhost });
+        const urlCheck = validatePublicAvatarUrl(srcRaw, { allowLocalhost });
         if (!urlCheck.ok) {
           lastError = urlCheck.reason;
           notify();
           return Promise.resolve({ ok: false, reason: urlCheck.reason });
         }
-        var maxFetch = mode === 'nearby' ? budgets.maxNearbyBytes : budgets.maxBytes;
+        const maxFetch = mode === 'nearby' ? budgets.maxNearbyBytes : budgets.maxBytes;
         loadSourcePromise = fetchBoundedGlb(fetchImpl, urlCheck.url, maxFetch, undefined).then(function (bytes) {
-          return { bytes: bytes, url: urlCheck.url };
+          return { bytes, url: urlCheck.url };
         });
       }
 
       return loadSourcePromise.then(function (src) {
         if (destroyed || gen !== shareGen) return { ok: false, reason: 'Superseded' };
         if (mode === 'public-url') {
-          var vRes = validateGlb(src.bytes, budgets);
+          const vRes = validateGlb(src.bytes, budgets);
           if (!vRes.ok) {
             lastError = vRes.reason;
             notify();
@@ -1883,9 +1834,8 @@
           });
         }
 
-        // mode === 'nearby': conservatively strip & reconstruct in memory
-        var nearbyBudgets = Object.assign({}, budgets, { maxBytes: Math.min(budgets.maxBytes, budgets.maxNearbyBytes) });
-        var sRes = stripAndReconstructGlb(src.bytes, nearbyBudgets);
+        const nearbyBudgets = Object.assign({}, budgets, { maxBytes: Math.min(budgets.maxBytes, budgets.maxNearbyBytes) });
+        const sRes = stripAndReconstructGlb(src.bytes, nearbyBudgets);
         if (!sRes.ok) {
           lastError = sRes.reason;
           notify();
@@ -1893,14 +1843,14 @@
         }
         return sha256Hex(sRes.bytes).then(function (hash) {
           if (destroyed || gen !== shareGen) return { ok: false, reason: 'Superseded' };
-          var totalChunks = Math.ceil(sRes.bytes.byteLength / chunkSize);
+          const totalChunks = Math.ceil(sRes.bytes.byteLength / chunkSize);
           shareMode = 'nearby';
           preparedOffer = {
             mode: 'nearby',
             sha256: hash,
             bytes: sRes.bytes.byteLength,
-            totalChunks: totalChunks,
-            chunkSize: chunkSize,
+            totalChunks,
+            chunkSize,
             strippedBytes: sRes.bytes,
             stats: sRes.stats,
             stripped: sRes.stripped
@@ -1923,19 +1873,17 @@
           };
         });
       }).catch(function (err) {
-        var reason = (err && err.message) ? err.message : 'Failed to prepare avatar for sharing';
+        const reason = (err && err.message) ? err.message : 'Failed to prepare avatar for sharing';
         lastError = reason;
         notify();
-        return { ok: false, reason: reason };
+        return { ok: false, reason };
       });
     }
-
-    /* ---------- Sender: voice-friendly paced chunk streamer ---------- */
 
     function pumpOutgoingQueue() {
       if (destroyed || shareMode !== 'nearby' || !preparedOffer) return;
       while (outgoingTransfers.size < maxConcurrentOutgoing && outgoingQueue.length > 0) {
-        var next = outgoingQueue.shift();
+        const next = outgoingQueue.shift();
         if (!isKnownUnblockedPeer(next.peerId)) continue;
         if (next.sha256 !== preparedOffer.sha256) continue;
         if (outgoingTransfers.has(next.peerId)) continue;
@@ -1945,7 +1893,7 @@
 
     function startOutgoingTransfer(peerId) {
       if (!preparedOffer || shareMode !== 'nearby' || !preparedOffer.strippedBytes) return;
-      var tr = {
+      const tr = {
         sha256: preparedOffer.sha256,
         bytes: preparedOffer.strippedBytes,
         totalChunks: preparedOffer.totalChunks,
@@ -1970,10 +1918,10 @@
           pumpOutgoingQueue();
           return;
         }
-        var start = tr.nextIdx * tr.chunkSize;
-        var end = Math.min(start + tr.chunkSize, tr.bytes.byteLength);
-        var slice = tr.bytes.subarray(start, end);
-        var ok = safeSend(peerId, {
+        const start = tr.nextIdx * tr.chunkSize;
+        const end = Math.min(start + tr.chunkSize, tr.bytes.byteLength);
+        const slice = tr.bytes.subarray(start, end);
+        const ok = safeSend(peerId, {
           v: WIRE_VERSION,
           t: 'chunk',
           sha256: tr.sha256,
@@ -1992,14 +1940,14 @@
             tr.timer = setTimer(step, chunkIntervalMs);
           }
         } else {
-          // Backpressure: yield cleanly so voice/pose traffic is not starved
+
           tr.retries++;
           if (tr.retries > maxBackpressureRetries) {
             outgoingTransfers.delete(peerId);
             pumpOutgoingQueue();
             return;
           }
-          var backoff = Math.min(500, Math.max(chunkIntervalMs, 25) * Math.pow(2, Math.min(tr.retries - 1, 4)));
+          const backoff = Math.min(500, Math.max(chunkIntervalMs, 25) * Math.pow(2, Math.min(tr.retries - 1, 4)));
           tr.timer = setTimer(step, backoff);
         }
       }
@@ -2007,21 +1955,19 @@
       tr.timer = setTimer(step, 0);
     }
 
-    /* ---------- Recipient: explicit consent before fetch or transfer ---------- */
-
     function acceptOffer(peerId) {
       if (destroyed || !isKnownUnblockedPeer(peerId)) {
         return Promise.resolve({ ok: false, reason: 'Peer unavailable' });
       }
-      var offer = peerOffers.get(peerId);
+      const offer = peerOffers.get(peerId);
       if (!offer) {
         return Promise.resolve({ ok: false, reason: 'No pending offer from peer' });
       }
 
       if (offer.mode === 'public-url') {
         cancelIncoming(peerId);
-        var fGen = currentPeerGen(peerId);
-        var ac = typeof global.AbortController === 'function' ? new global.AbortController() : null;
+        const fGen = currentPeerGen(peerId);
+        const ac = typeof global.AbortController === 'function' ? new global.AbortController() : null;
         if (ac) incomingFetches.set(peerId, ac);
         notify();
         return fetchBoundedGlb(fetchImpl, offer.url, budgets.maxBytes, ac ? ac.signal : undefined)
@@ -2034,10 +1980,10 @@
           })
           .catch(function (err) {
             incomingFetches.delete(peerId);
-            var reason = (err && err.message) ? err.message : 'Fetch failed';
-            emitEvent('aw-avatar-share-rejected', { id: peerId, reason: reason });
+            const reason = (err && err.message) ? err.message : 'Fetch failed';
+            emitEvent('aw-avatar-share-rejected', { id: peerId, reason });
             notify();
-            return { ok: false, reason: reason };
+            return { ok: false, reason };
           });
       }
 
@@ -2049,7 +1995,7 @@
           return Promise.resolve({ ok: false, reason: 'Incoming avatar memory budget exceeded' });
         }
         cancelIncoming(peerId);
-        var tr = {
+        const tr = {
           gen: currentPeerGen(peerId),
           sha256: offer.sha256,
           totalBytes: offer.bytes,
@@ -2058,7 +2004,7 @@
           chunks: new Array(offer.chunks),
           receivedChunks: 0,
           receivedBytes: 0,
-          offer: offer,
+          offer,
           timer: null
         };
         tr.timer = setTimer(function () {
@@ -2069,7 +2015,7 @@
           }
         }, transferTimeoutMs);
         incomingTransfers.set(peerId, tr);
-        var sent = safeSend(peerId, {
+        const sent = safeSend(peerId, {
           v: WIRE_VERSION,
           t: 'accept',
           mode: 'nearby',
@@ -2088,7 +2034,7 @@
     }
 
     function declineOffer(peerId) {
-      var offer = peerOffers.get(peerId);
+      const offer = peerOffers.get(peerId);
       cancelIncoming(peerId);
       peerOffers.delete(peerId);
       if (offer && isKnownUnblockedPeer(peerId)) {
@@ -2099,7 +2045,7 @@
     }
 
     function verifyAndApplyRemoteBytes(peerId, bytes, offer, expectedGen) {
-      var gen = expectedGen !== undefined ? expectedGen : currentPeerGen(peerId);
+      const gen = expectedGen !== undefined ? expectedGen : currentPeerGen(peerId);
       if (bytes.byteLength !== offer.bytes) {
         emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'Avatar byte length mismatch' });
         notify();
@@ -2114,22 +2060,22 @@
           notify();
           return { ok: false, code: 'HASH_MISMATCH', reason: 'SHA-256 content hash mismatch' };
         }
-        var activeBudgets = offer.mode === 'nearby'
+        const activeBudgets = offer.mode === 'nearby'
           ? Object.assign({}, budgets, { maxBytes: Math.min(budgets.maxBytes, budgets.maxNearbyBytes) })
           : budgets;
-        var vRes = validateGlb(bytes, activeBudgets);
+        const vRes = validateGlb(bytes, activeBudgets);
         if (!vRes.ok) {
           emitEvent('aw-avatar-share-rejected', { id: peerId, code: vRes.code, reason: vRes.reason });
           notify();
           return { ok: false, code: vRes.code, reason: vRes.reason };
         }
-        var blobUrl = createBlobUrl(bytes);
-        var prev = peerLoaded.get(peerId);
+        const blobUrl = createBlobUrl(bytes);
+        const prev = peerLoaded.get(peerId);
         if (prev) revokeBlobUrl(prev.blobUrl);
         peerLoaded.set(peerId, {
           mode: offer.mode,
           sha256: actualHash,
-          blobUrl: blobUrl,
+          blobUrl,
           host: offer.host || null
         });
         peerOffers.delete(peerId);
@@ -2141,16 +2087,14 @@
           stats: vRes.stats
         });
         notify();
-        return { ok: true, sha256: actualHash, blobUrl: blobUrl, stats: vRes.stats };
+        return { ok: true, sha256: actualHash, blobUrl, stats: vRes.stats };
       });
     }
-
-    /* ---------- Room event handlers ---------- */
 
     function handlePeerJoin(peerId) {
       if (destroyed || !isKnownUnblockedPeer(peerId)) return;
       if (shareMode !== 'off' && preparedOffer) {
-        var msg = buildOfferWireMessage(preparedOffer);
+        const msg = buildOfferWireMessage(preparedOffer);
         if (msg) safeSend(peerId, msg);
       }
     }
@@ -2173,7 +2117,7 @@
       if (destroyed || !data || typeof data !== 'object' || data.v !== WIRE_VERSION) return;
       if (!isKnownUnblockedPeer(peerId)) return;
 
-      var t = data.t;
+      const t = data.t;
       if (t !== 'chunk' && !checkControlRate(peerId)) return;
 
       if (t === 'offer') {
@@ -2182,11 +2126,11 @@
 
         if (data.mode === 'public-url') {
           if (data.bytes > budgets.maxBytes) return;
-          var urlCheck = validatePublicAvatarUrl(data.url, { allowLocalhost: allowLocalhost });
+          const urlCheck = validatePublicAvatarUrl(data.url, { allowLocalhost });
           if (!urlCheck.ok) return;
-          // Do NOT fetch automatically! Record offer for explicit recipient consent.
+
           peerOffers.set(peerId, {
-            peerId: peerId,
+            peerId,
             mode: 'public-url',
             url: urlCheck.url,
             host: urlCheck.host,
@@ -2208,10 +2152,10 @@
         if (data.mode === 'nearby') {
           if (data.bytes > Math.min(budgets.maxBytes, budgets.maxNearbyBytes)) return;
           if (!isSafeInt(data.chunkSize) || data.chunkSize < 512 || data.chunkSize > 8192) return;
-          var expectedChunks = Math.ceil(data.bytes / data.chunkSize);
+          const expectedChunks = Math.ceil(data.bytes / data.chunkSize);
           if (!isSafeInt(data.chunks) || data.chunks !== expectedChunks || data.chunks > 600) return;
           peerOffers.set(peerId, {
-            peerId: peerId,
+            peerId,
             mode: 'nearby',
             sha256: data.sha256,
             bytes: data.bytes,
@@ -2236,11 +2180,11 @@
         if (shareMode !== 'nearby' || !preparedOffer) return;
         if (data.mode !== 'nearby' || data.sha256 !== preparedOffer.sha256) return;
         if (outgoingTransfers.has(peerId)) return;
-        for (var qi = 0; qi < outgoingQueue.length; qi++) {
+        for (let qi = 0; qi < outgoingQueue.length; qi++) {
           if (outgoingQueue[qi].peerId === peerId) return;
         }
         if (outgoingQueue.length >= 8) return;
-        outgoingQueue.push({ peerId: peerId, sha256: data.sha256 });
+        outgoingQueue.push({ peerId, sha256: data.sha256 });
         pumpOutgoingQueue();
         return;
       }
@@ -2256,8 +2200,8 @@
       }
 
       if (t === 'chunk') {
-        // Reject unsolicited chunks: transfer MUST have been explicitly accepted!
-        var tr = incomingTransfers.get(peerId);
+
+        const tr = incomingTransfers.get(peerId);
         if (!tr) return;
         if (data.sha256 !== tr.sha256 || data.n !== tr.totalChunks) return;
         if (!isSafeInt(data.i) || data.i >= tr.totalChunks) {
@@ -2266,8 +2210,8 @@
           notify();
           return;
         }
-        if (tr.chunks[data.i] !== undefined) return; // Ignore duplicate chunk cleanly
-        var decoded = base64ToBytes(data.b64, tr.chunkSize);
+        if (tr.chunks[data.i] !== undefined) return;
+        const decoded = base64ToBytes(data.b64, tr.chunkSize);
         if (!decoded || decoded.byteLength === 0) {
           cancelIncoming(peerId);
           emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'Malformed or oversized chunk' });
@@ -2284,7 +2228,6 @@
         tr.receivedChunks++;
         tr.receivedBytes += decoded.byteLength;
 
-        // Refresh inactivity timer
         if (tr.timer) clearTimer(tr.timer);
         if (tr.receivedChunks < tr.totalChunks) {
           tr.timer = setTimer(function () {
@@ -2298,16 +2241,15 @@
           return;
         }
 
-        // Complete! Reassemble and verify hash + GLB budgets
         incomingTransfers.delete(peerId);
         if (tr.receivedBytes !== tr.totalBytes) {
           emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'Reassembled size mismatch' });
           notify();
           return;
         }
-        var merged = new Uint8Array(tr.totalBytes);
-        var off = 0;
-        for (var ci = 0; ci < tr.totalChunks; ci++) {
+        const merged = new Uint8Array(tr.totalBytes);
+        let off = 0;
+        for (let ci = 0; ci < tr.totalChunks; ci++) {
           merged.set(tr.chunks[ci], off);
           off += tr.chunks[ci].byteLength;
         }
@@ -2315,10 +2257,8 @@
       }
     }
 
-    /* ---------- Menu panel items (`aw-menu` -> 'Avatars') ---------- */
-
     function getMenuItems() {
-      var items = [
+      const items = [
         { type: 'heading', text: 'Your avatar sharing' },
         {
           type: 'text',
@@ -2363,16 +2303,16 @@
       });
 
       items.push({ type: 'heading', text: 'Peer avatars' });
-      var anyPeerRow = false;
+      let anyPeerRow = false;
 
       peerOffers.forEach(function (offer, peerId) {
         if (!isKnownUnblockedPeer(peerId)) return;
         anyPeerRow = true;
-        var labelId = shortPeerId(peerId);
-        var inProg = incomingTransfers.get(peerId);
-        var fetching = incomingFetches.has(peerId);
+        const labelId = shortPeerId(peerId);
+        const inProg = incomingTransfers.get(peerId);
+        const fetching = incomingFetches.has(peerId);
         if (inProg) {
-          var pct = Math.round((inProg.receivedChunks / Math.max(1, inProg.totalChunks)) * 100);
+          const pct = Math.round((inProg.receivedChunks / Math.max(1, inProg.totalChunks)) * 100);
           items.push({ type: 'text', text: labelId + ': receiving nearby copy (' + pct + '%)' });
           items.push({
             type: 'button',
@@ -2389,7 +2329,7 @@
             onClick: function () { declineOffer(peerId); }
           });
         } else {
-          var desc = offer.mode === 'public-url'
+          const desc = offer.mode === 'public-url'
             ? labelId + ': ' + offer.host + ' (' + formatBytes(offer.bytes) + ') - exposes your IP to host.'
             : labelId + ': nearby stripped copy (' + formatBytes(offer.bytes) + ', memory-only).';
           items.push({ type: 'text', text: desc });
@@ -2412,7 +2352,7 @@
       peerLoaded.forEach(function (info, peerId) {
         if (!isKnownUnblockedPeer(peerId)) return;
         anyPeerRow = true;
-        var labelId = shortPeerId(peerId);
+        const labelId = shortPeerId(peerId);
         items.push({
           type: 'text',
           text: labelId + ': showing ' + (info.mode === 'public-url' ? info.host : 'nearby copy')
@@ -2432,7 +2372,7 @@
     }
 
     function getState() {
-      var offers = [];
+      const offers = [];
       peerOffers.forEach(function (o) {
         offers.push({
           peerId: o.peerId,
@@ -2442,12 +2382,12 @@
           sha256: o.sha256
         });
       });
-      var loaded = [];
+      const loaded = [];
       peerLoaded.forEach(function (l, id) {
         loaded.push({ peerId: id, mode: l.mode, sha256: l.sha256, host: l.host });
       });
       return {
-        shareMode: shareMode,
+        shareMode,
         prepared: preparedOffer ? {
           mode: preparedOffer.mode,
           sha256: preparedOffer.sha256,
@@ -2455,11 +2395,11 @@
           url: preparedOffer.url || null,
           chunks: preparedOffer.totalChunks || 0
         } : null,
-        offers: offers,
-        loaded: loaded,
+        offers,
+        loaded,
         incomingCount: incomingTransfers.size + incomingFetches.size,
         outgoingCount: outgoingTransfers.size,
-        lastError: lastError
+        lastError
       };
     }
 
@@ -2484,21 +2424,19 @@
     }
 
     return {
-      setShareMode: setShareMode,
-      acceptOffer: acceptOffer,
-      declineOffer: declineOffer,
-      resetPeerAvatar: resetPeerAvatar,
-      handlePeerJoin: handlePeerJoin,
-      handlePeerLeave: handlePeerLeave,
-      handlePeerBlock: handlePeerBlock,
-      handlePeerMessage: handlePeerMessage,
-      getMenuItems: getMenuItems,
-      getState: getState,
-      destroy: destroy
+      setShareMode,
+      acceptOffer,
+      declineOffer,
+      resetPeerAvatar,
+      handlePeerJoin,
+      handlePeerLeave,
+      handlePeerBlock,
+      handlePeerMessage,
+      getMenuItems,
+      getState,
+      destroy
     };
   }
-
-  /* ---------- A-Frame Scene Component (`aw-sharing`) ---------- */
 
   if (global.AFRAME && typeof global.AFRAME.registerComponent === 'function') {
     global.AFRAME.registerComponent('aw-sharing', {
@@ -2514,8 +2452,8 @@
       },
 
       init: function () {
-        var self = this;
-        var scene = this.el;
+        const self = this;
+        const scene = this.el;
         this._panelRegistered = false;
 
         this._controller = createSharingController({
@@ -2532,14 +2470,14 @@
             return global.AWorldsRoom || null;
           },
           getLocalAvatarSrc: function () {
-            var rig = scene.querySelector(self.data.rig);
-            var comp = rig && rig.components && rig.components['aw-avatar'];
+            const rig = scene.querySelector(self.data.rig);
+            const comp = rig && rig.components && rig.components['aw-avatar'];
             return (comp && comp.data && comp.data.src) ? comp.data.src : '';
           },
           applyRemoteAvatar: function (peerId, url) {
-            var room = global.AWorldsRoom;
+            const room = global.AWorldsRoom;
             if (!room || typeof room.rig !== 'function') return;
-            var rigEl = room.rig(peerId);
+            const rigEl = room.rig(peerId);
             if (!rigEl) return;
             if (rigEl.components && rigEl.components['aw-avatar'] && typeof rigEl.components['aw-avatar'].load === 'function') {
               rigEl.components['aw-avatar'].load(url);
@@ -2555,8 +2493,6 @@
           }
         });
 
-        // Consent is for the current model in this session, not a future
-        // wardrobe choice. Invalidate pending preparations as well as offers.
         this._stopSharing = function () { self._controller.setShareMode('off'); };
         this._onAvatarChange = function (e) {
           if (e.target !== scene.querySelector(self.data.rig)) return;
@@ -2568,19 +2504,19 @@
           if (e.detail && e.detail.source === 'none') self._stopSharing();
         };
         this._onPeerJoin = function (e) {
-          var d = e && e.detail;
+          const d = e && e.detail;
           if (d && d.id) self._controller.handlePeerJoin(d.id);
         };
         this._onPeerLeave = function (e) {
-          var d = e && e.detail;
+          const d = e && e.detail;
           if (d && d.id) self._controller.handlePeerLeave(d.id);
         };
         this._onPeerBlock = function (e) {
-          var d = e && e.detail;
+          const d = e && e.detail;
           if (d && d.id) self._controller.handlePeerBlock(d.id, !!d.blocked);
         };
         this._onPeerMessage = function (e) {
-          var d = e && e.detail;
+          const d = e && e.detail;
           if (d && d.kind === 'avatar' && d.id) {
             self._controller.handlePeerMessage(d.id, d.data);
           }
@@ -2608,9 +2544,9 @@
       },
 
       _registerMenuPanel: function () {
-        var menu = this.el.components && this.el.components['aw-menu'];
+        const menu = this.el.components && this.el.components['aw-menu'];
         if (!menu || typeof menu.registerPanel !== 'function') return;
-        var self = this;
+        const self = this;
         menu.registerPanel({
           id: 'avatars',
           title: 'Avatars',
@@ -2624,7 +2560,7 @@
 
       _syncMenu: function () {
         if (!this._panelRegistered) this._registerMenuPanel();
-        var menu = this.el.components && this.el.components['aw-menu'];
+        const menu = this.el.components && this.el.components['aw-menu'];
         if (menu && typeof menu.refresh === 'function') menu.refresh();
       },
 
@@ -2645,7 +2581,7 @@
       },
 
       remove: function () {
-        var scene = this.el;
+        const scene = this.el;
         scene.removeEventListener('aw-peer-join', this._onPeerJoin);
         scene.removeEventListener('aw-room-disconnect', this._stopSharing);
         scene.removeEventListener('componentchanged', this._onAvatarChange);
@@ -2656,7 +2592,7 @@
         scene.removeEventListener('aw-room-ready', this._onRoomReady);
         scene.removeEventListener('componentinitialized', this._onComponentInitialized);
         scene.removeEventListener('loaded', this._onRoomReady);
-        var menu = scene.components && scene.components['aw-menu'];
+        const menu = scene.components && scene.components['aw-menu'];
         if (menu && typeof menu.unregisterPanel === 'function') {
           menu.unregisterPanel('avatars');
         }
@@ -2669,15 +2605,15 @@
   }
 
   global.AWorldsSharing = {
-    DEFAULT_BUDGETS: DEFAULT_BUDGETS,
-    ALLOWED_EXTENSIONS: ALLOWED_EXTENSIONS,
-    MAX_WIRE_JSON_BYTES: MAX_WIRE_JSON_BYTES,
-    validatePublicAvatarUrl: validatePublicAvatarUrl,
-    validateGlb: validateGlb,
-    stripAndReconstructGlb: stripAndReconstructGlb,
-    inspectImageBytes: inspectImageBytes,
-    stripImageMetadata: stripImageMetadata,
-    sha256Hex: sha256Hex,
-    createSharingController: createSharingController
+    DEFAULT_BUDGETS,
+    ALLOWED_EXTENSIONS,
+    MAX_WIRE_JSON_BYTES,
+    validatePublicAvatarUrl,
+    validateGlb,
+    stripAndReconstructGlb,
+    inspectImageBytes,
+    stripImageMetadata,
+    sha256Hex,
+    createSharingController
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

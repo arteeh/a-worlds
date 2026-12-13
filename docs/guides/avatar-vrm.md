@@ -161,7 +161,7 @@ Confirm:
 
 ### Manual verification status
 
-This repository does not bundle a third-party VRChat Unity source project. Automated checks cover the VRM 1.0 inspector/wrapper (`tools/vrm/vrm-tool.test.mjs`) and local humanoid GLB -> VRM 1.0 probes against `aw-avatar`, `aw-mirror`, and `aw-sharing`; **end-to-end Unity + UniVRM export from a real VRChat avatar project and visual checks in a physical VR headset remain manual verification steps.**
+This repository does not bundle a third-party VRChat Unity source project. Local checks have exercised humanoid GLB -> VRM 1.0 probes against `aw-avatar`, `aw-mirror`, and `aw-sharing`; **end-to-end Unity + UniVRM export from a real VRChat avatar project and visual checks in a physical VR headset remain manual verification steps.**
 
 ## References
 

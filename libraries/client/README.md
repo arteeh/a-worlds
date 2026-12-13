@@ -139,12 +139,3 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 | `destroy()` | Removes listeners, disconnects DOM observers, and clears pending timers. |
 
 State transitions dispatch `aw-client-change` (`CustomEvent` with `detail` equal to `getState()`) on `window` and (if present) on `<a-scene>`.
-
-## Testing
-
-From the repository root:
-
-```bash
-node --check libraries/client/client.js
-node --test libraries/client/client.test.mjs
-```

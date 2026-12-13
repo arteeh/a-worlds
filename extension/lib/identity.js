@@ -1,8 +1,3 @@
-/**
- * Portable identity cryptography and validation helpers (WebCrypto ECDSA P-256).
- * Pure ESM, zero external dependencies. Works in Chrome MV3 service workers and Node.js.
- */
-
 import { isPlainObject, parseExactOrigin } from './protocol.js';
 
 export const IDENTITY_PROTOCOL_VERSION = 1;
@@ -19,7 +14,7 @@ const NONCE_RE = /^[0-9a-f]{32}$/;
 const KEY_ID_RE = /^[0-9a-f]{64}$/;
 const PEER_ID_RE = /^[A-Za-z0-9._:@-]{1,96}$/;
 const B64URL_RE = /^[A-Za-z0-9_-]+$/;
-const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+const CONTROL_CHARS_RE = /[\p{Cc}]/u;
 
 const ECDSA_KEY_PARAMS = Object.freeze({ name: 'ECDSA', namedCurve: 'P-256' });
 const ECDSA_SIGN_PARAMS = Object.freeze({ name: 'ECDSA', hash: 'SHA-256' });

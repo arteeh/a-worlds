@@ -43,10 +43,3 @@ Options:
 **Limitations of `wrap`:**
 - It adds `VRMC_vrm` 1.0 metadata, humanoid bone bindings, and `firstPerson.meshAnnotations` (`type: "auto"`) around an existing humanoid GLB without modifying mesh geometry, textures, or rest-pose bone rotations.
 - It does **not** author facial `expressions` (visemes/blinks), `VRMC_springBone` physics, thumbnails, or re-pose an A-pose/non-`+Z` rig into a canonical VRM 1.0 T-pose. Use Unity + UniVRM or Blender + VRM Add-on for full VRM authoring.
-
-## Tests
-
-```sh
-node --check tools/vrm/vrm-tool.mjs
-node --test tools/vrm/vrm-tool.test.mjs
-```

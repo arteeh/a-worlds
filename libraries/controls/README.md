@@ -5,7 +5,6 @@ Shared locomotion and input component (`aw-controls`) for A-Worlds player rigs. 
 ## Dependencies and tested versions
 
 - **A-Frame**: `1.8.0` (loaded as a classic `<script>` before `controls.js`; uses `AFRAME` and `AFRAME.THREE` only, no other global dependencies).
-- **Tests**: Node.js built-in test runner (`node --test libraries/controls/*.test.mjs`, zero external dependencies).
 
 ## Minimal example
 
@@ -139,9 +138,3 @@ document.querySelector('#rig').removeAttribute('aw-controls');
 ```
 
 `remove()` detaches all listeners from `window`, `document`, `a-scene`, `#rig`, both controllers, and `#joy`, releases active pointer capture, and resets `#knob`'s transform. Calling `rig.pause()` / `rig.play()` similarly suspends and resumes input cleanly.
-
-## Running tests
-
-```sh
-node --test libraries/controls/*.test.mjs
-```

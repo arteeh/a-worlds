@@ -1,10 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 
-// Optional privacy-preserving daily aggregate counters.
-// Disabled unless COUNTS_FILE is explicitly configured.
-// Never persists IP addresses, user IDs, or timestamps: daily unique visitor
-// deduplication uses a random 32-byte in-memory HMAC key rotated each day.
 export function createCounterStore({
   file = '',
   timeZone = 'UTC',

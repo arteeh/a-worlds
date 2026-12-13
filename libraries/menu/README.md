@@ -13,7 +13,6 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 ## Dependencies and tested versions
 
 - **Runtime dependency:** A-Frame `1.8.0` (loaded as a classic script before `menu.js`). No other global or external dependencies.
-- **Tests:** Node.js built-in test runner (`node --test *.test.mjs`, tested on Node v26.15.0; zero npm dependencies).
 
 ## Minimal example
 
@@ -135,10 +134,3 @@ document.querySelector('a-scene').removeAttribute('aw-menu');
 ```
 
 Removing `aw-menu` closes the menu (emitting `aw-menu-change` `{ open: false }` if it was open), removes all injected 3D entities and the HUD toggle button, disposes canvas textures/materials/geometries, refreshes scene raycasters, and detaches all window, scene, and canvas event listeners.
-
-## Running tests
-
-```bash
-cd libraries/menu
-node --test *.test.mjs
-```

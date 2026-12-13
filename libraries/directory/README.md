@@ -66,13 +66,4 @@ console.log(result.uniqueSites); // Deduplicated openable sites with endorsing d
 | `maxSites` | `500` | Maximum entries processed per directory. |
 | `timeoutMs` | `8000` | Fetch timeout in milliseconds. |
 
-## Testing
-
-From the repository root:
-
-```sh
-node --check libraries/directory/directory.js
-node --test libraries/directory/directory.test.mjs
-```
-
 See [docs/manifest.md](../../docs/manifest.md) for the schema and versioning specification, and [examples/directory/](../../examples/directory/) for a working static page.

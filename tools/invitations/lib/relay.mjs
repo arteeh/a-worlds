@@ -73,7 +73,7 @@ export async function publishToRelays(
       try {
         relay?.close();
       } catch {
-        // Ignore close errors.
+
       }
     }
   }
@@ -135,7 +135,7 @@ export async function fetchInvitesFromRelays(
       try {
         relay?.close();
       } catch {
-        // Ignore close errors.
+
       }
     }
   }

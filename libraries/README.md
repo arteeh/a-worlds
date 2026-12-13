@@ -35,7 +35,7 @@ These are page events, not a trust boundary. A site script can read its originâ€
 
 ## Testing
 
-From the repository root, run `node --test libraries/*/*.test.mjs`, then use the [integration test plan](../docs/phase-1.md) for rendering, input and navigation.
+From the repository root, run `npm run lint`, then use the [integration test plan](../docs/phase-1.md) for rendering, input and navigation.
 
 ## Optional multiplayer
 

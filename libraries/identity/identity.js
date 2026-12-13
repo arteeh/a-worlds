@@ -1,80 +1,63 @@
-/**
- * A-Worlds Portable Identity & Local Friends Library (window.AWorldsIdentity + aw-identity)
- *
- * Standalone classic browser script (no build step, no external dependencies).
- * Integrates with A-WorldsRoom (`presence.js`), `aw-menu`, and the A-Worlds Personal Client
- * MV3 extension (`aw-identity:*` exact-origin postMessage bridge).
- *
- * Security model:
- * - Anonymous by default: works with zero errors and no extension installed.
- * - Private keys remain non-extractable (ECDSA P-256) inside extension IndexedDB.
- * - Challenges are origin-bound, peer-ID-bound (both challenger and signer), random, expiring,
- *   and single-use (replay rejected).
- * - Display names are strictly separated from cryptographically verified identities.
- * - Full contacts lists and keys never leave the extension; friendship requires mutual approval
- *   in each user's trusted extension popup. Blocking, removal, guest mode, and revocation take
- *   effect immediately and fail closed.
- */
 (function (global) {
   'use strict';
 
-  var PROTOCOL_VERSION = 1;
-  var DEFAULT_CHALLENGE_TTL_MS = 60000;
-  var MIN_CHALLENGE_TTL_MS = 10000;
-  var MAX_CHALLENGE_TTL_MS = 120000;
-  var MAX_CLOCK_SKEW_MS = 30000;
-  var MAX_PEER_ID_LENGTH = 96;
-  var MAX_LABEL_LENGTH = 48;
-  var MAX_SEEN_NONCES = 512;
-  var MAX_QUEUED_PER_PEER = 8;
-  var EXT_REQUEST_TIMEOUT_MS = 2500;
-  var RETRY_DELAYS_MS = [150, 400, 900, 1800];
+  const PROTOCOL_VERSION = 1;
+  const DEFAULT_CHALLENGE_TTL_MS = 60000;
+  const MIN_CHALLENGE_TTL_MS = 10000;
+  const MAX_CHALLENGE_TTL_MS = 120000;
+  const MAX_CLOCK_SKEW_MS = 30000;
+  const MAX_PEER_ID_LENGTH = 96;
+  const MAX_LABEL_LENGTH = 48;
+  const MAX_SEEN_NONCES = 512;
+  const MAX_QUEUED_PER_PEER = 8;
+  const EXT_REQUEST_TIMEOUT_MS = 2500;
+  const RETRY_DELAYS_MS = [150, 400, 900, 1800];
 
-  var PROOF_DOMAIN = 'aw-identity-proof-v1';
-  var FRIEND_ATTEST_DOMAIN = 'aw-friend-attest-v1';
+  const PROOF_DOMAIN = 'aw-identity-proof-v1';
+  const FRIEND_ATTEST_DOMAIN = 'aw-friend-attest-v1';
 
-  var MSG_CLIENT_READY = 'aw-client:ready';
-  var MSG_ID_STATUS_REQ = 'aw-identity:status-request';
-  var MSG_ID_SIGN_PROOF = 'aw-identity:sign-proof';
-  var MSG_ID_VERIFY_PEER = 'aw-identity:verify-peer';
-  var MSG_ID_PROPOSE_CONTACT = 'aw-identity:propose-contact';
-  var MSG_ID_PEER_LEFT = 'aw-identity:peer-left';
-  var MSG_ID_REPLY = 'aw-identity:reply';
-  var MSG_ID_STATUS = 'aw-identity:status';
-  var MSG_ID_PEER_CONTACT_UPDATE = 'aw-identity:peer-contact-update';
+  const MSG_CLIENT_READY = 'aw-client:ready';
+  const MSG_ID_STATUS_REQ = 'aw-identity:status-request';
+  const MSG_ID_SIGN_PROOF = 'aw-identity:sign-proof';
+  const MSG_ID_VERIFY_PEER = 'aw-identity:verify-peer';
+  const MSG_ID_PROPOSE_CONTACT = 'aw-identity:propose-contact';
+  const MSG_ID_PEER_LEFT = 'aw-identity:peer-left';
+  const MSG_ID_REPLY = 'aw-identity:reply';
+  const MSG_ID_STATUS = 'aw-identity:status';
+  const MSG_ID_PEER_CONTACT_UPDATE = 'aw-identity:peer-contact-update';
 
-  var NONCE_RE = /^[0-9a-f]{32}$/;
-  var KEY_ID_RE = /^[0-9a-f]{64}$/;
-  var PEER_ID_RE = /^[A-Za-z0-9._:@-]{1,96}$/;
-  var B64URL_RE = /^[A-Za-z0-9_-]+$/;
-  var CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+  const NONCE_RE = /^[0-9a-f]{32}$/;
+  const KEY_ID_RE = /^[0-9a-f]{64}$/;
+  const PEER_ID_RE = /^[A-Za-z0-9._:@-]{1,96}$/;
+  const B64URL_RE = /^[A-Za-z0-9_-]+$/;
+  const CONTROL_CHARS_RE = /[\p{Cc}]/u;
 
-  var ECDSA_KEY_PARAMS = Object.freeze({ name: 'ECDSA', namedCurve: 'P-256' });
-  var ECDSA_SIGN_PARAMS = Object.freeze({ name: 'ECDSA', hash: 'SHA-256' });
+  const ECDSA_KEY_PARAMS = Object.freeze({ name: 'ECDSA', namedCurve: 'P-256' });
+  const ECDSA_SIGN_PARAMS = Object.freeze({ name: 'ECDSA', hash: 'SHA-256' });
 
-  var textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+  const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 
   function isPlainObject(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-    var proto = Object.getPrototypeOf(value);
+    const proto = Object.getPrototypeOf(value);
     return proto === Object.prototype || proto === null ||
       (Object.getPrototypeOf(proto) === null && Object.prototype.toString.call(value) === '[object Object]');
   }
 
   function bytesToHex(bytes) {
-    var view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    var out = '';
-    for (var i = 0; i < view.length; i++) {
-      var h = view[i].toString(16);
+    const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let out = '';
+    for (let i = 0; i < view.length; i++) {
+      const h = view[i].toString(16);
       out += h.length === 1 ? '0' + h : h;
     }
     return out;
   }
 
   function bytesToBase64Url(bytes) {
-    var view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    var bin = '';
-    for (var i = 0; i < view.length; i++) {
+    const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let bin = '';
+    for (let i = 0; i < view.length; i++) {
       bin += String.fromCharCode(view[i]);
     }
     return global.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -82,12 +65,12 @@
 
   function base64UrlToBytes(str) {
     if (typeof str !== 'string' || !str || !B64URL_RE.test(str)) return null;
-    var padLen = (4 - (str.length % 4)) % 4;
-    var padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice(0, padLen);
+    const padLen = (4 - (str.length % 4)) % 4;
+    const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice(0, padLen);
     try {
-      var bin = global.atob(padded);
-      var out = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) {
+      const bin = global.atob(padded);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
         out[i] = bin.charCodeAt(i);
       }
       return out;
@@ -97,18 +80,18 @@
   }
 
   function randomHex16(cryptoObj) {
-    var c = cryptoObj || global.crypto;
-    var bytes = new Uint8Array(16);
+    const c = cryptoObj || global.crypto;
+    const bytes = new Uint8Array(16);
     c.getRandomValues(bytes);
     return bytesToHex(bytes);
   }
 
   function parseExactOrigin(value) {
     if (typeof value !== 'string') return null;
-    var trimmed = value.trim();
+    const trimmed = value.trim();
     if (!trimmed || CONTROL_CHARS_RE.test(trimmed)) return null;
     try {
-      var parsed = new URL(trimmed);
+      const parsed = new URL(trimmed);
       if (parsed.protocol !== 'https:') return null;
       if (parsed.username !== '' || parsed.password !== '') return null;
       if (!parsed.hostname || parsed.origin === 'null') return null;
@@ -132,7 +115,7 @@
 
   function sanitizeLabel(value) {
     if (typeof value !== 'string') return '';
-    var trimmed = value.trim().replace(/\s+/g, ' ');
+    const trimmed = value.trim().replace(/\s+/g, ' ');
     if (!trimmed || CONTROL_CHARS_RE.test(trimmed)) return '';
     return trimmed.slice(0, MAX_LABEL_LENGTH);
   }
@@ -140,8 +123,8 @@
   function sanitizePublicJwk(raw) {
     if (!isPlainObject(raw)) return null;
     if (raw.kty !== 'EC' || raw.crv !== 'P-256') return null;
-    var xBytes = base64UrlToBytes(raw.x);
-    var yBytes = base64UrlToBytes(raw.y);
+    const xBytes = base64UrlToBytes(raw.x);
+    const yBytes = base64UrlToBytes(raw.y);
     if (!xBytes || !yBytes || xBytes.length !== 32 || yBytes.length !== 32) return null;
     return {
       kty: 'EC',
@@ -152,21 +135,21 @@
   }
 
   function canonicalPublicKeyJson(jwk) {
-    var clean = sanitizePublicJwk(jwk);
+    const clean = sanitizePublicJwk(jwk);
     if (!clean) return null;
     return '{"crv":"P-256","kty":"EC","x":"' + clean.x + '","y":"' + clean.y + '"}';
   }
 
   function encodeUtf8(str) {
     if (textEncoder) return textEncoder.encode(str);
-    var arr = new Uint8Array(str.length);
-    for (var i = 0; i < str.length; i++) arr[i] = str.charCodeAt(i) & 0xff;
+    const arr = new Uint8Array(str.length);
+    for (let i = 0; i < str.length; i++) arr[i] = str.charCodeAt(i) & 0xff;
     return arr;
   }
 
   function computeKeyId(jwk, cryptoObj) {
-    var canonical = canonicalPublicKeyJson(jwk);
-    var c = cryptoObj || global.crypto;
+    const canonical = canonicalPublicKeyJson(jwk);
+    const c = cryptoObj || global.crypto;
     if (!canonical || !c || !c.subtle) return Promise.resolve(null);
     return c.subtle.digest('SHA-256', encodeUtf8(canonical)).then(function (buf) {
       return bytesToHex(new Uint8Array(buf));
@@ -175,9 +158,9 @@
 
   function formatFingerprint(keyId) {
     if (!isValidKeyId(keyId)) return '';
-    var upper = keyId.slice(0, 32).toUpperCase();
-    var groups = [];
-    for (var i = 0; i < upper.length; i += 4) {
+    const upper = keyId.slice(0, 32).toUpperCase();
+    const groups = [];
+    for (let i = 0; i < upper.length; i += 4) {
       groups.push(upper.slice(i, i + 4));
     }
     return groups.join('-');
@@ -228,14 +211,14 @@
 
   function verifyChallengeProof(rawProof, opts) {
     opts = opts || {};
-    var now = typeof opts.now === 'number' ? opts.now : Date.now();
-    var c = opts.cryptoObj || global.crypto;
+    const now = typeof opts.now === 'number' ? opts.now : Date.now();
+    const c = opts.cryptoObj || global.crypto;
     if (!c || !c.subtle) return Promise.resolve({ ok: false, reason: 'no-webcrypto' });
     if (!isPlainObject(rawProof)) return Promise.resolve({ ok: false, reason: 'malformed-proof' });
     if (rawProof.v !== PROTOCOL_VERSION) return Promise.resolve({ ok: false, reason: 'unsupported-version' });
 
-    var exactExpected = parseExactOrigin(opts.expectedOrigin);
-    var proofOrigin = parseExactOrigin(rawProof.origin);
+    const exactExpected = parseExactOrigin(opts.expectedOrigin);
+    const proofOrigin = parseExactOrigin(rawProof.origin);
     if (!exactExpected || !proofOrigin || proofOrigin !== exactExpected) {
       return Promise.resolve({ ok: false, reason: 'origin-mismatch' });
     }
@@ -261,10 +244,10 @@
       return Promise.resolve({ ok: false, reason: 'expired-or-invalid-time' });
     }
 
-    var publicKey = sanitizePublicJwk(rawProof.publicKey);
+    const publicKey = sanitizePublicJwk(rawProof.publicKey);
     if (!publicKey) return Promise.resolve({ ok: false, reason: 'invalid-public-key' });
 
-    var sigBytes = base64UrlToBytes(rawProof.signature);
+    const sigBytes = base64UrlToBytes(rawProof.signature);
     if (!sigBytes || sigBytes.length !== 64) {
       return Promise.resolve({ ok: false, reason: 'invalid-signature-format' });
     }
@@ -273,12 +256,12 @@
       if (!computedKeyId || rawProof.keyId !== computedKeyId) {
         return { ok: false, reason: 'key-id-mismatch' };
       }
-      var computedFp = formatFingerprint(computedKeyId);
+      const computedFp = formatFingerprint(computedKeyId);
       if (rawProof.fingerprint !== computedFp) {
         return { ok: false, reason: 'fingerprint-mismatch' };
       }
 
-      var payload = buildProofSigningPayload({
+      const payload = buildProofSigningPayload({
         origin: proofOrigin,
         signerPeerId: rawProof.signerPeerId,
         challengerPeerId: rawProof.challengerPeerId,
@@ -303,7 +286,7 @@
             nonce: rawProof.nonce,
             issuedAt: rawProof.issuedAt,
             expiresAt: rawProof.expiresAt,
-            publicKey: publicKey,
+            publicKey,
             keyId: computedKeyId,
             fingerprint: computedFp
           };
@@ -316,14 +299,14 @@
 
   function verifyFriendAttest(rawAttest, opts) {
     opts = opts || {};
-    var now = typeof opts.now === 'number' ? opts.now : Date.now();
-    var c = opts.cryptoObj || global.crypto;
+    const now = typeof opts.now === 'number' ? opts.now : Date.now();
+    const c = opts.cryptoObj || global.crypto;
     if (!c || !c.subtle) return Promise.resolve({ ok: false, reason: 'no-webcrypto' });
     if (!isPlainObject(rawAttest)) return Promise.resolve({ ok: false, reason: 'malformed-attest' });
     if (rawAttest.v !== PROTOCOL_VERSION) return Promise.resolve({ ok: false, reason: 'unsupported-version' });
 
-    var exactExpected = parseExactOrigin(opts.expectedOrigin);
-    var attestOrigin = parseExactOrigin(rawAttest.origin);
+    const exactExpected = parseExactOrigin(opts.expectedOrigin);
+    const attestOrigin = parseExactOrigin(rawAttest.origin);
     if (!exactExpected || !attestOrigin || attestOrigin !== exactExpected) {
       return Promise.resolve({ ok: false, reason: 'origin-mismatch' });
     }
@@ -349,15 +332,15 @@
       return Promise.resolve({ ok: false, reason: 'expired-or-invalid-time' });
     }
 
-    var cleanPub = sanitizePublicJwk(opts.signerPublicKey);
+    const cleanPub = sanitizePublicJwk(opts.signerPublicKey);
     if (!cleanPub) return Promise.resolve({ ok: false, reason: 'invalid-signer-key' });
 
-    var sigBytes = base64UrlToBytes(rawAttest.signature);
+    const sigBytes = base64UrlToBytes(rawAttest.signature);
     if (!sigBytes || sigBytes.length !== 64) {
       return Promise.resolve({ ok: false, reason: 'invalid-signature-format' });
     }
 
-    var payload = buildFriendAttestSigningPayload({
+    const payload = buildFriendAttestSigningPayload({
       origin: attestOrigin,
       signerPeerId: rawAttest.signerPeerId,
       targetPeerId: rawAttest.targetPeerId,
@@ -386,7 +369,7 @@
   function addBoundedSet(set, value, maxSize) {
     if (set.has(value)) return false;
     if (set.size >= maxSize) {
-      var oldest = set.values().next().value;
+      const oldest = set.values().next().value;
       if (oldest !== undefined) set.delete(oldest);
     }
     set.add(value);
@@ -395,77 +378,74 @@
 
   function emitEvent(target, type, detail) {
     if (!target || typeof target.dispatchEvent !== 'function') return;
-    var EventCtor = global.CustomEvent;
-    var evt;
+    const EventCtor = global.CustomEvent;
+    let evt;
     if (typeof EventCtor === 'function') {
-      evt = new EventCtor(type, { detail: detail, bubbles: true });
+      evt = new EventCtor(type, { detail, bubbles: true });
     } else {
-      evt = { type: type, detail: detail, bubbles: true };
+      evt = { type, detail, bubbles: true };
     }
     target.dispatchEvent(evt);
   }
 
-  /**
-   * Creates an identity manager bound to a scene, room, and exact HTTPS origin.
-   */
   function createIdentityController(options) {
     options = options || {};
-    var win = options.window || global;
-    var scene = options.scene || null;
-    var cryptoObj = options.crypto || win.crypto || global.crypto;
-    var nowFn = typeof options.now === 'function' ? options.now : function () { return Date.now(); };
-    var getRoom = typeof options.getRoom === 'function'
+    const win = options.window || global;
+    const scene = options.scene || null;
+    const cryptoObj = options.crypto || win.crypto || global.crypto;
+    const nowFn = typeof options.now === 'function' ? options.now : function () { return Date.now(); };
+    const getRoom = typeof options.getRoom === 'function'
       ? options.getRoom
       : function () { return options.room || win.AWorldsRoom || null; };
-    var challengeTtlMs = Math.min(
+    const challengeTtlMs = Math.min(
       MAX_CHALLENGE_TTL_MS,
       Math.max(MIN_CHALLENGE_TTL_MS, Number(options.challengeTtlMs) || DEFAULT_CHALLENGE_TTL_MS)
     );
-    var registerMenuOpt = options.registerMenu !== false;
-    var localDisplayName = sanitizeLabel(options.displayName || '');
+    const registerMenuOpt = options.registerMenu !== false;
+    let localDisplayName = sanitizeLabel(options.displayName || '');
 
-    var isTopWindow = Boolean(win && win === win.top);
-    var exactOrigin = isTopWindow && win.location ? parseExactOrigin(win.location.origin) : null;
+    const isTopWindow = Boolean(win && win === win.top);
+    const exactOrigin = isTopWindow && win.location ? parseExactOrigin(win.location.origin) : null;
 
-    var destroyed = false;
-    var local = {
+    let destroyed = false;
+    const local = {
       active: false,
       keyId: null,
       fingerprint: null,
       origin: exactOrigin
     };
 
-    var peers = new Map(); // peerId -> peerRecord
-    var seenProofNonces = new Set();
-    var seenAttestNonces = new Set();
-    var pendingExtRequests = new Map(); // requestId -> { resolve, timer }
-    var sendQueues = new Map(); // peerId -> { items: [], timer: null, attempt: 0 }
-    var lastFriendsSnapshot = '';
-    var menuRegistered = false;
+    const peers = new Map();
+    const seenProofNonces = new Set();
+    const seenAttestNonces = new Set();
+    const pendingExtRequests = new Map();
+    const sendQueues = new Map();
+    let lastFriendsSnapshot = '';
+    let menuRegistered = false;
 
     function now() {
       return nowFn();
     }
 
     function roomRef() {
-      var r = getRoom();
+      const r = getRoom();
       return r && typeof r.send === 'function' ? r : null;
     }
 
     function localPeerId() {
-      var r = roomRef();
+      const r = roomRef();
       if (!r || typeof r.localId !== 'function') return null;
-      var id = r.localId();
+      const id = r.localId();
       return isValidPeerId(id) ? id : null;
     }
 
     function isPeerBlocked(peerId) {
-      var r = roomRef();
+      const r = roomRef();
       return Boolean(r && typeof r.isBlocked === 'function' && r.isBlocked(peerId));
     }
 
     function ensurePeer(peerId) {
-      var rec = peers.get(peerId);
+      let rec = peers.get(peerId);
       if (!rec) {
         rec = {
           id: peerId,
@@ -493,13 +473,13 @@
     function computeIsFriend(peerId) {
       if (!local.active || !exactOrigin) return false;
       if (!isValidPeerId(peerId) || isPeerBlocked(peerId)) return false;
-      var rec = peers.get(peerId);
+      const rec = peers.get(peerId);
       if (!rec || !rec.verified || !rec.keyId) return false;
       return Boolean(rec.localFriend && rec.remoteFriend);
     }
 
     function getFriends() {
-      var out = [];
+      const out = [];
       peers.forEach(function (_, peerId) {
         if (computeIsFriend(peerId)) out.push(peerId);
       });
@@ -509,7 +489,7 @@
 
     function peerSnapshot(rec) {
       if (!rec) return null;
-      var friend = computeIsFriend(rec.id);
+      const friend = computeIsFriend(rec.id);
       return {
         id: rec.id,
         verified: Boolean(rec.verified),
@@ -525,8 +505,8 @@
     }
 
     function emitFriendsChangeIfChanged() {
-      var list = getFriends();
-      var sig = list.join(',');
+      const list = getFriends();
+      const sig = list.join(',');
       if (sig === lastFriendsSnapshot) return;
       lastFriendsSnapshot = sig;
       emitEvent(scene, 'aw-friends-change', {
@@ -555,18 +535,18 @@
     }
 
     function clearQueue(peerId) {
-      var q = sendQueues.get(peerId);
+      const q = sendQueues.get(peerId);
       if (q && q.timer) clearTimeout(q.timer);
       sendQueues.delete(peerId);
     }
 
     function sendToPeer(peerId, payload) {
       if (destroyed || !isValidPeerId(peerId) || isPeerBlocked(peerId)) return false;
-      var r = roomRef();
+      const r = roomRef();
       if (!r) return false;
       if (r.send(peerId, 'identity', payload)) return true;
 
-      var q = sendQueues.get(peerId);
+      let q = sendQueues.get(peerId);
       if (!q) {
         q = { items: [], timer: null, attempt: 0 };
         sendQueues.set(peerId, q);
@@ -578,9 +558,9 @@
     }
 
     function scheduleQueueFlush(peerId) {
-      var q = sendQueues.get(peerId);
+      const q = sendQueues.get(peerId);
       if (!q || q.timer || q.items.length === 0) return;
-      var delay = RETRY_DELAYS_MS[Math.min(q.attempt, RETRY_DELAYS_MS.length - 1)];
+      const delay = RETRY_DELAYS_MS[Math.min(q.attempt, RETRY_DELAYS_MS.length - 1)];
       q.timer = setTimeout(function () {
         q.timer = null;
         flushQueue(peerId);
@@ -589,9 +569,9 @@
 
     function flushQueue(peerId) {
       if (destroyed) return;
-      var q = sendQueues.get(peerId);
+      const q = sendQueues.get(peerId);
       if (!q || q.items.length === 0) return;
-      var r = roomRef();
+      const r = roomRef();
       if (!r || isPeerBlocked(peerId)) {
         clearQueue(peerId);
         return;
@@ -625,23 +605,23 @@
       if (destroyed || !isTopWindow || !exactOrigin) {
         return Promise.resolve({ status: 'unavailable' });
       }
-      var requestId = randomHex16(cryptoObj);
+      const requestId = randomHex16(cryptoObj);
       return new Promise(function (resolve) {
-        var timer = setTimeout(function () {
+        const timer = setTimeout(function () {
           pendingExtRequests.delete(requestId);
           resolve({ status: 'timeout' });
         }, EXT_REQUEST_TIMEOUT_MS);
 
-        pendingExtRequests.set(requestId, { resolve: resolve, timer: timer });
+        pendingExtRequests.set(requestId, { resolve, timer });
 
-        var msg = {
-          type: type,
+        const msg = {
+          type,
           version: PROTOCOL_VERSION,
-          requestId: requestId
+          requestId
         };
         if (body) {
-          var keys = Object.keys(body);
-          for (var i = 0; i < keys.length; i++) {
+          const keys = Object.keys(body);
+          for (let i = 0; i < keys.length; i++) {
             msg[keys[i]] = body[keys[i]];
           }
         }
@@ -658,27 +638,27 @@
       postToExtension({
         type: MSG_ID_PEER_LEFT,
         version: PROTOCOL_VERSION,
-        peerId: peerId
+        peerId
       });
     }
 
     function sendChallengeToPeer(peerId) {
       if (destroyed || !exactOrigin || !isValidPeerId(peerId) || isPeerBlocked(peerId)) return false;
-      var myId = localPeerId();
+      const myId = localPeerId();
       if (!myId || peerId === myId) return false;
-      var rec = ensurePeer(peerId);
-      var issuedAt = Math.floor(now());
-      var expiresAt = issuedAt + challengeTtlMs;
-      var nonce = randomHex16(cryptoObj);
-      rec.sentChallenge = { nonce: nonce, issuedAt: issuedAt, expiresAt: expiresAt, used: false };
+      const rec = ensurePeer(peerId);
+      const issuedAt = Math.floor(now());
+      const expiresAt = issuedAt + challengeTtlMs;
+      const nonce = randomHex16(cryptoObj);
+      rec.sentChallenge = { nonce, issuedAt, expiresAt, used: false };
       rec.sentSessionNonce = nonce;
 
-      var msg = {
+      const msg = {
         t: 'chal',
         v: PROTOCOL_VERSION,
-        nonce: nonce,
-        issuedAt: issuedAt,
-        expiresAt: expiresAt
+        nonce,
+        issuedAt,
+        expiresAt
       };
       if (localDisplayName) msg.label = localDisplayName;
       sendToPeer(peerId, msg);
@@ -686,10 +666,10 @@
     }
 
     function answerChallenge(peerId, challenge) {
-      var myId = localPeerId();
+      const myId = localPeerId();
       if (!myId || peerId === myId || isPeerBlocked(peerId)) return Promise.resolve();
       if (!local.active) {
-        var anonMsg = { t: 'anon', v: PROTOCOL_VERSION };
+        const anonMsg = { t: 'anon', v: PROTOCOL_VERSION };
         if (localDisplayName) anonMsg.label = localDisplayName;
         sendToPeer(peerId, anonMsg);
         return Promise.resolve();
@@ -705,7 +685,7 @@
       }).then(function (reply) {
         if (destroyed || !reply || reply.status !== 'ok' || !reply.proof) return;
         if (!local.active || isPeerBlocked(peerId)) return;
-        var out = {
+        const out = {
           t: 'proof',
           v: PROTOCOL_VERSION,
           proof: reply.proof
@@ -719,13 +699,13 @@
       if (destroyed || !local.active || !rec || !rec.verified || !rec.lastProof) {
         return Promise.resolve();
       }
-      var myId = localPeerId();
-      var sessionNonce = rec.incomingChallenge ? rec.incomingChallenge.nonce : null;
+      const myId = localPeerId();
+      const sessionNonce = rec.incomingChallenge ? rec.incomingChallenge.nonce : null;
       return requestExtension(MSG_ID_VERIFY_PEER, {
         peerId: rec.id,
         proof: rec.lastProof,
         localPeerId: myId,
-        sessionNonce: sessionNonce
+        sessionNonce
       }).then(function (reply) {
         if (destroyed || !peers.has(rec.id) || isPeerBlocked(rec.id)) return;
         if (!reply || reply.status !== 'ok') {
@@ -754,7 +734,7 @@
       if (!local.active || !local.keyId || !rec || !rec.verified || !rec.publicKey || !rec.sentSessionNonce) {
         return Promise.resolve(false);
       }
-      var myId = localPeerId();
+      const myId = localPeerId();
       if (!myId || isPeerBlocked(rec.id)) return Promise.resolve(false);
 
       if (!isPlainObject(attest) || !isValidNonce(attest.attestNonce) || seenAttestNonces.has(attest.attestNonce)) {
@@ -770,7 +750,7 @@
         expectedSignerKeyId: rec.keyId,
         signerPublicKey: rec.publicKey,
         now: now(),
-        cryptoObj: cryptoObj
+        cryptoObj
       }).then(function (res) {
         if (destroyed || !res.ok || !peers.has(rec.id) || isPeerBlocked(rec.id)) return false;
         if (!addBoundedSet(seenAttestNonces, res.attestNonce, MAX_SEEN_NONCES)) return false;
@@ -783,13 +763,13 @@
 
     function handlePeerMessage(peerId, data) {
       if (destroyed || !exactOrigin || !isValidPeerId(peerId) || isPeerBlocked(peerId)) return;
-      var myId = localPeerId();
+      const myId = localPeerId();
       if (!myId || peerId === myId) return;
       if (!isPlainObject(data) || data.v !== PROTOCOL_VERSION || typeof data.t !== 'string') return;
 
-      var rec = ensurePeer(peerId);
+      const rec = ensurePeer(peerId);
       if (typeof data.label === 'string') {
-        var cleanLabel = sanitizeLabel(data.label);
+        const cleanLabel = sanitizeLabel(data.label);
         if (cleanLabel) rec.unverifiedLabel = cleanLabel;
       }
 
@@ -811,13 +791,12 @@
       }
 
       if (data.t === 'proof') {
-        var pending = rec.sentChallenge;
+        const pending = rec.sentChallenge;
         if (!pending || pending.used) return;
         if (!isPlainObject(data.proof) || data.proof.nonce !== pending.nonce) return;
         if (data.proof.issuedAt !== pending.issuedAt || data.proof.expiresAt !== pending.expiresAt) return;
         if (seenProofNonces.has(data.proof.nonce)) return;
 
-        // Mark single-use BEFORE async crypto verification to block concurrent replay.
         pending.used = true;
         addBoundedSet(seenProofNonces, pending.nonce, MAX_SEEN_NONCES);
 
@@ -827,12 +806,12 @@
           expectedChallengerPeerId: myId,
           expectedNonce: pending.nonce,
           now: now(),
-          cryptoObj: cryptoObj
+          cryptoObj
         }).then(function (res) {
           if (destroyed || !res.ok || !peers.has(peerId) || isPeerBlocked(peerId)) return;
           if (local.active && local.keyId && res.keyId === local.keyId) return;
 
-          var keyChanged = rec.keyId && rec.keyId !== res.keyId;
+          const keyChanged = rec.keyId && rec.keyId !== res.keyId;
           rec.verified = true;
           rec.keyId = res.keyId;
           rec.fingerprint = res.fingerprint;
@@ -853,7 +832,7 @@
             syncVerifiedPeerWithExtension(rec);
           }
           if (rec.pendingFack) {
-            var stashed = rec.pendingFack;
+            const stashed = rec.pendingFack;
             rec.pendingFack = null;
             processIncomingFack(rec, stashed);
           }
@@ -873,7 +852,7 @@
       if (data.t === 'freq') {
         if (!local.active || !rec.verified) return;
         requestExtension(MSG_ID_PROPOSE_CONTACT, {
-          peerId: peerId,
+          peerId,
           direction: 'incoming',
           label: rec.unverifiedLabel || ''
         });
@@ -890,7 +869,7 @@
       }
 
       if (data.t === 'bye') {
-        var wasVerified = rec.verified;
+        const wasVerified = rec.verified;
         rec.verified = false;
         rec.keyId = null;
         rec.fingerprint = null;
@@ -923,9 +902,9 @@
     }
 
     function applyLocalStatus(active, keyId, fingerprint, reason) {
-      var nextActive = Boolean(active && isValidKeyId(keyId) && typeof fingerprint === 'string' && fingerprint);
-      var wasActive = local.active;
-      var keyChanged = local.keyId !== (nextActive ? keyId : null);
+      const nextActive = Boolean(active && isValidKeyId(keyId) && typeof fingerprint === 'string' && fingerprint);
+      const wasActive = local.active;
+      const keyChanged = local.keyId !== (nextActive ? keyId : null);
 
       if (!nextActive) {
         local.active = false;
@@ -955,7 +934,7 @@
 
       if (!wasActive || keyChanged) {
         emitLocalChange(null);
-        // Re-handshake with connected peers so both sides verify fresh proofs and mutual friendship.
+
         peers.forEach(function (rec, peerId) {
           if (isPeerBlocked(peerId)) return;
           if (keyChanged) {
@@ -980,11 +959,11 @@
       if (!event || event.source !== win) return;
       if (event.origin !== exactOrigin || !win.location || win.location.origin !== exactOrigin) return;
 
-      var data = event.data;
+      const data = event.data;
       if (!isPlainObject(data) || typeof data.type !== 'string') return;
 
       if (data.type === MSG_ID_REPLY && data.version === PROTOCOL_VERSION && isValidNonce(data.requestId)) {
-        var entry = pendingExtRequests.get(data.requestId);
+        const entry = pendingExtRequests.get(data.requestId);
         if (entry) {
           clearTimeout(entry.timer);
           pendingExtRequests.delete(data.requestId);
@@ -1000,7 +979,7 @@
 
       if (data.type === MSG_ID_PEER_CONTACT_UPDATE && data.version === PROTOCOL_VERSION) {
         if (!local.active || !isValidPeerId(data.peerId)) return;
-        var rec = peers.get(data.peerId);
+        const rec = peers.get(data.peerId);
         if (!rec || !rec.verified || rec.keyId !== data.keyId || isPeerBlocked(data.peerId)) return;
 
         if (data.isContact) {
@@ -1046,11 +1025,11 @@
     }
 
     function onRoomReady() {
-      var r = roomRef();
+      const r = roomRef();
       if (!r || typeof r.peers !== 'function') return;
-      var list = r.peers() || [];
-      for (var i = 0; i < list.length; i++) {
-        var pid = list[i];
+      const list = r.peers() || [];
+      for (let i = 0; i < list.length; i++) {
+        const pid = list[i];
         if (isValidPeerId(pid) && !isPeerBlocked(pid)) {
           ensurePeer(pid);
           sendChallengeToPeer(pid);
@@ -1070,7 +1049,7 @@
     }
 
     function onPeerJoin(evt) {
-      var peerId = evt && evt.detail ? evt.detail.id : null;
+      const peerId = evt && evt.detail ? evt.detail.id : null;
       if (!isValidPeerId(peerId) || isPeerBlocked(peerId)) return;
       ensurePeer(peerId);
       sendChallengeToPeer(peerId);
@@ -1078,20 +1057,20 @@
     }
 
     function onPeerChannelOpen(evt) {
-      var peerId = evt && evt.detail ? evt.detail.id : null;
+      const peerId = evt && evt.detail ? evt.detail.id : null;
       if (!isValidPeerId(peerId) || isPeerBlocked(peerId)) return;
       flushQueue(peerId);
-      var rec = peers.get(peerId);
+      const rec = peers.get(peerId);
       if (rec && !rec.sentChallenge) {
         sendChallengeToPeer(peerId);
       }
     }
 
     function onPeerLeave(evt) {
-      var peerId = evt && evt.detail ? evt.detail.id : null;
+      const peerId = evt && evt.detail ? evt.detail.id : null;
       if (!isValidPeerId(peerId)) return;
       clearQueue(peerId);
-      var existed = peers.delete(peerId);
+      const existed = peers.delete(peerId);
       notifyExtensionPeerLeft(peerId);
       if (existed) {
         emitEvent(scene, 'aw-peer-identity-change', {
@@ -1111,18 +1090,18 @@
     }
 
     function onPeerMessage(evt) {
-      var detail = evt && evt.detail;
+      const detail = evt && evt.detail;
       if (!detail || detail.kind !== 'identity') return;
       handlePeerMessage(detail.id, detail.data);
     }
 
     function onPeerBlock(evt) {
-      var detail = evt && evt.detail;
+      const detail = evt && evt.detail;
       if (!detail || !isValidPeerId(detail.id)) return;
-      var peerId = detail.id;
+      const peerId = detail.id;
       if (detail.blocked) {
         clearQueue(peerId);
-        var rec = peers.get(peerId);
+        const rec = peers.get(peerId);
         if (rec) {
           rec.verified = false;
           rec.keyId = null;
@@ -1140,7 +1119,7 @@
         }
         emitFriendsChangeIfChanged();
       } else {
-        var r = roomRef();
+        const r = roomRef();
         if (r && typeof r.peers === 'function' && (r.peers() || []).indexOf(peerId) !== -1) {
           ensurePeer(peerId);
           sendChallengeToPeer(peerId);
@@ -1149,7 +1128,7 @@
     }
 
     function buildMenuItems() {
-      var items = [
+      const items = [
         { type: 'heading', text: 'Your identity' },
         {
           type: 'text',
@@ -1160,7 +1139,7 @@
         { type: 'heading', text: 'People here' }
       ];
 
-      var list = [];
+      const list = [];
       peers.forEach(function (rec) {
         if (!isPeerBlocked(rec.id)) list.push(rec);
       });
@@ -1170,17 +1149,17 @@
         return items;
       }
 
-      for (var i = 0; i < list.length; i++) {
-        var rec = list[i];
-        var friend = computeIsFriend(rec.id);
+      for (let i = 0; i < list.length; i++) {
+        const rec = list[i];
+        const friend = computeIsFriend(rec.id);
         if (friend) {
-          var nick = rec.localNickname || shortFingerprint(rec.fingerprint);
+          const nick = rec.localNickname || shortFingerprint(rec.fingerprint);
           items.push({
             type: 'text',
             text: '[Friend] ' + nick + ' · ' + shortFingerprint(rec.fingerprint)
           });
         } else if (rec.verified) {
-          var desc = 'Verified · ' + shortFingerprint(rec.fingerprint);
+          let desc = 'Verified · ' + shortFingerprint(rec.fingerprint);
           if (rec.unverifiedLabel) desc += ' (unverified: ' + rec.unverifiedLabel + ')';
           items.push({ type: 'text', text: desc });
           if (local.active && !rec.localFriend) {
@@ -1196,7 +1175,7 @@
             })(rec.id);
           }
         } else {
-          var anonDesc = 'Anonymous · ' + rec.id.slice(0, 12);
+          let anonDesc = 'Anonymous · ' + rec.id.slice(0, 12);
           if (rec.unverifiedLabel) anonDesc += ' (unverified: ' + rec.unverifiedLabel + ')';
           items.push({ type: 'text', text: anonDesc });
         }
@@ -1206,7 +1185,7 @@
 
     function ensureMenuPanel() {
       if (!registerMenuOpt || !scene || !scene.components || !scene.components['aw-menu']) return;
-      var menu = scene.components['aw-menu'];
+      const menu = scene.components['aw-menu'];
       if (typeof menu.registerPanel !== 'function') return;
       menu.registerPanel({
         id: 'identity',
@@ -1223,7 +1202,7 @@
         ensureMenuPanel();
         return;
       }
-      var menu = scene.components['aw-menu'];
+      const menu = scene.components['aw-menu'];
       if (typeof menu.refresh === 'function') menu.refresh();
     }
 
@@ -1234,18 +1213,17 @@
       if (!isValidPeerId(peerId) || isPeerBlocked(peerId)) {
         return Promise.resolve({ ok: false, reason: 'invalid-or-blocked' });
       }
-      var rec = peers.get(peerId);
+      const rec = peers.get(peerId);
       if (!rec || !rec.verified) {
         return Promise.resolve({ ok: false, reason: 'peer-unverified' });
       }
 
-      var freq = { t: 'freq', v: PROTOCOL_VERSION };
+      const freq = { t: 'freq', v: PROTOCOL_VERSION };
       if (localDisplayName) freq.label = localDisplayName;
       sendToPeer(peerId, freq);
 
-      // Queue explicit user approval in the local trusted extension popup (never auto-adds).
       return requestExtension(MSG_ID_PROPOSE_CONTACT, {
-        peerId: peerId,
+        peerId,
         direction: 'outgoing',
         label: rec.unverifiedLabel || ''
       }).then(function (reply) {
@@ -1294,7 +1272,7 @@
         scene.removeEventListener('aw-peer-block', onPeerBlock);
       }
       if (menuRegistered && scene && scene.components && scene.components['aw-menu']) {
-        var menu = scene.components['aw-menu'];
+        const menu = scene.components['aw-menu'];
         if (typeof menu.unregisterPanel === 'function') menu.unregisterPanel('identity');
       }
       pendingExtRequests.forEach(function (entry) {
@@ -1310,15 +1288,15 @@
       local.fingerprint = null;
     }
 
-    var api = {
+    const api = {
       isFriend: computeIsFriend,
-      getFriends: getFriends,
+      getFriends,
       getPeer: function (peerId) {
         if (!isValidPeerId(peerId)) return null;
         return peerSnapshot(peers.get(peerId) || null);
       },
       getPeers: function () {
-        var out = [];
+        const out = [];
         peers.forEach(function (rec) {
           out.push(peerSnapshot(rec));
         });
@@ -1333,37 +1311,37 @@
           origin: exactOrigin
         };
       },
-      requestFriend: requestFriend,
+      requestFriend,
       reverifyPeer: sendChallengeToPeer,
       setDisplayName: function (name) {
         localDisplayName = sanitizeLabel(name);
       },
       refreshStatus: refreshExtensionStatus,
-      destroy: destroy
+      destroy
     };
 
     start();
     return api;
   }
 
-  var protocolExports = Object.freeze({
-    PROTOCOL_VERSION: PROTOCOL_VERSION,
-    PROOF_DOMAIN: PROOF_DOMAIN,
-    FRIEND_ATTEST_DOMAIN: FRIEND_ATTEST_DOMAIN,
-    sanitizePublicJwk: sanitizePublicJwk,
-    canonicalPublicKeyJson: canonicalPublicKeyJson,
-    computeKeyId: computeKeyId,
-    formatFingerprint: formatFingerprint,
-    shortFingerprint: shortFingerprint,
-    buildProofSigningPayload: buildProofSigningPayload,
-    buildFriendAttestSigningPayload: buildFriendAttestSigningPayload,
-    verifyChallengeProof: verifyChallengeProof,
-    verifyFriendAttest: verifyFriendAttest
+  const protocolExports = Object.freeze({
+    PROTOCOL_VERSION,
+    PROOF_DOMAIN,
+    FRIEND_ATTEST_DOMAIN,
+    sanitizePublicJwk,
+    canonicalPublicKeyJson,
+    computeKeyId,
+    formatFingerprint,
+    shortFingerprint,
+    buildProofSigningPayload,
+    buildFriendAttestSigningPayload,
+    verifyChallengeProof,
+    verifyFriendAttest
   });
 
-  var activeInstance = null;
+  let activeInstance = null;
 
-  var facade = {
+  const facade = {
     protocol: protocolExports,
     createController: createIdentityController,
     isFriend: function (peerId) {

@@ -1,4 +1,3 @@
-// One-shot IWER client. No MCP transport, browser automation driver or Ki config.
 import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import {

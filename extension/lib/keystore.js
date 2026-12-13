@@ -1,8 +1,3 @@
-/**
- * IndexedDB storage for non-extractable WebCrypto ECDSA P-256 identity keys.
- * Never exports private keys; stores CryptoKey objects natively via structured clone.
- */
-
 const DEFAULT_DB_NAME = 'aw-identity-keys';
 const DEFAULT_STORE_NAME = 'keys';
 const DEFAULT_RECORD_KEY = 'primary';

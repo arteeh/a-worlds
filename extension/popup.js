@@ -1,8 +1,3 @@
-/**
- * Trusted extension popup UI for the A-Worlds Personal Client.
- * All browser host permissions are requested strictly on explicit user click.
- */
-
 import {
   originToHostPattern,
   parseExactOrigin,
@@ -359,7 +354,6 @@ function renderPrivacyPanel() {
   delBtn.textContent = confirmDeleteArmed ? 'Click again to confirm deletion' : 'Delete all local data';
 }
 
-
 function renderIdentityPanel() {
   const badge = $('identity-badge');
   const fpEl = $('identity-fingerprint');
@@ -381,7 +375,6 @@ function renderIdentityPanel() {
     delBtn.classList.add('hidden');
   }
 
-  // Pending friend requests
   const pendingBlock = $('pending-requests-block');
   const pendingList = $('pending-requests-list');
   pendingList.textContent = '';
@@ -439,7 +432,6 @@ function renderIdentityPanel() {
     pendingList.appendChild(li);
   }
 
-  // Verified peers in current tab (not yet contacts)
   const peerBlock = $('tab-peers-block');
   const peerList = $('tab-peers-list');
   peerList.textContent = '';
@@ -482,7 +474,6 @@ function renderIdentityPanel() {
     peerList.appendChild(li);
   }
 
-  // Accepted contacts
   const contactsList = $('contacts-list');
   contactsList.textContent = '';
   const contacts = Object.values(currentState.contacts || {});
@@ -555,7 +546,7 @@ async function saveCurrentTabBookmark() {
 }
 
 function wireEvents() {
-  // Navigation tabs
+
   for (const tabBtn of document.querySelectorAll('.tab')) {
     tabBtn.addEventListener('click', () => {
       const target = tabBtn.dataset.tab;
@@ -570,7 +561,6 @@ function wireEvents() {
     });
   }
 
-  // Guest mode toggle
   $('toggle-guest').addEventListener('change', async (e) => {
     const res = await send('aw-ext:set-guest-mode', { enabled: e.target.checked });
     if (!res.ok) return showToast(res.error, 'error');
@@ -579,7 +569,6 @@ function wireEvents() {
     showToast(e.target.checked ? 'Guest mode enabled.' : 'Guest mode disabled.');
   });
 
-  // Explicit click-only site approval: MUST call chrome.permissions.request before any await.
   $('btn-allow-site').addEventListener('click', async () => {
     if (!activeOrigin || !activeTab) return;
     const pattern = originToHostPattern(activeOrigin);
@@ -592,7 +581,7 @@ function wireEvents() {
       identity: $('new-cap-identity').checked
     };
 
-    let granted = false;
+    let granted;
     try {
       granted = await chrome.permissions.request({ origins: [pattern] });
     } catch (err) {
@@ -616,7 +605,6 @@ function wireEvents() {
     showToast(`Connected ${activeOrigin}.`, 'ok');
   });
 
-  // Live per-site capability toggles
   async function updateCurrentGrant() {
     if (!activeOrigin) return;
     const res = await send('aw-ext:update-grant', {
@@ -654,7 +642,6 @@ function wireEvents() {
   $('btn-save-tab-granted').addEventListener('click', saveCurrentTabBookmark);
   $('btn-save-current').addEventListener('click', saveCurrentTabBookmark);
 
-  // Wardrobe
   $('btn-use-robot').addEventListener('click', async () => {
     const res = await send('aw-ext:select-avatar', { id: null });
     if (!res.ok) return showToast(res.error, 'error');
@@ -676,7 +663,6 @@ function wireEvents() {
     showToast(`Added and selected "${res.avatar.name}".`, 'ok');
   });
 
-  // Comfort preferences
   $('pref-speed').addEventListener('input', (e) => {
     $('pref-speed-value').textContent = `${Number(e.target.value).toFixed(1)} m/s`;
   });
@@ -704,8 +690,6 @@ function wireEvents() {
     });
   }
 
-
-  // Identity key controls
   $('btn-generate-identity').addEventListener('click', async () => {
     const res = await send('aw-ext:generate-identity');
     if (!res.ok) return showToast(res.error, 'error');
@@ -736,7 +720,6 @@ function wireEvents() {
     showToast('Local identity key deleted.');
   });
 
-  // Saved sites
   $('form-add-site').addEventListener('submit', async (e) => {
     e.preventDefault();
     const url = $('saved-url').value;
@@ -751,7 +734,6 @@ function wireEvents() {
     showToast(`Saved "${res.site.name}".`, 'ok');
   });
 
-  // Privacy & Data
   $('btn-revoke-all').addEventListener('click', async () => {
     const res = await send('aw-ext:revoke-all');
     if (!res.ok) return showToast(res.error, 'error');

@@ -1,0 +1,14 @@
+{
+  "name": "a-worlds",
+  "private": true,
+  "scripts": {
+    "lint": "eslint . --max-warnings 0 --no-inline-config && node tools/policy.mjs",
+    "integration": "node --test tools/invitations/room-server.integration.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-html": "8.2.1",
+    "globals": "17.15.0"
+  }
+}

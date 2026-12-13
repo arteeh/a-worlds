@@ -1,16 +1,3 @@
-/**
- * A-Worlds Portals Library (Phase 1 — Standalone personal portals)
- *
- * Classic script for A-Frame 1.8.0. Registers the `aw-portals` component on `<a-scene>`.
- * Zero external dependencies beyond A-Frame 1.8.0 (and its bundled THREE).
- *
- * Scene DOM events (bubbling):
- *  - Consumes: `aw-portal-place` ({ url, title?, audience?, ttl? })
- *  - Consumes: `aw-menu-change` ({ open: boolean }) — cancels active placement on open
- *  - Emits:    `aw-portal-placement-start`, `aw-portal-placement-cancel`,
- *              `aw-portal-placed`, `aw-portal-enter` (cancelable),
- *              `aw-portal-navigation-blocked`, `aw-portal-dismissed`, `aw-portal-error`
- */
 (function () {
   'use strict';
 
@@ -25,32 +12,32 @@
     return;
   }
 
-  var THREE = AFRAME.THREE;
-  var DEG2RAD = Math.PI / 180;
-  var RAD2DEG = 180 / Math.PI;
-  var MAX_URL_LENGTH = 2048;
-  var MAX_TITLE_LENGTH = 48;
-  var CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
-  var WHITESPACE_RE = /\s/;
-  var LOOPBACK_HOSTS = {
+  const THREE = AFRAME.THREE;
+  const DEG2RAD = Math.PI / 180;
+  const RAD2DEG = 180 / Math.PI;
+  const MAX_URL_LENGTH = 2048;
+  const MAX_TITLE_LENGTH = 48;
+  const CONTROL_CHARS_RE = /[\p{Cc}]/u;
+  const WHITESPACE_RE = /\s/;
+  const LOOPBACK_HOSTS = {
     localhost: true,
     '127.0.0.1': true,
     '[::1]': true,
     '::1': true
   };
-  var RETURN_STORAGE_KEY = 'aw-portals:last-nav';
-  var STYLE_ID = 'aw-portals-styles';
+  const RETURN_STORAGE_KEY = 'aw-portals:last-nav';
+  const STYLE_ID = 'aw-portals-styles';
 
-  var COLOR_VALID = '#6ef7cf';
-  var COLOR_VALID_GLOW = '#29d9a8';
-  var COLOR_SHARED = '#63b3ff';
-  var COLOR_INVALID = '#ff5c6c';
-  var COLOR_FRAME = '#1a2a3a';
-  var MAX_OWNER_LABEL_LENGTH = 32;
-  var MAX_REMOTE_COORD = 10000;
-  var MAX_TERRAIN_DELTA = 2.5;
+  const COLOR_VALID = '#6ef7cf';
+  const COLOR_VALID_GLOW = '#29d9a8';
+  const COLOR_SHARED = '#63b3ff';
+  const COLOR_INVALID = '#ff5c6c';
+  const COLOR_FRAME = '#1a2a3a';
+  const MAX_OWNER_LABEL_LENGTH = 32;
+  const MAX_REMOTE_COORD = 10000;
+  const MAX_TERRAIN_DELTA = 2.5;
 
-  var REASON_MESSAGES = {
+  const REASON_MESSAGES = {
     ok: '',
     'invalid-point': 'Aim at a valid ground surface.',
     'invalid-terrain': 'Portal position is not on valid terrain.',
@@ -65,11 +52,11 @@
   };
 
   function validatePortalUrl(rawUrl, options) {
-    var allowLocalhost = options && options.allowLocalhost === true;
+    const allowLocalhost = options && options.allowLocalhost === true;
     if (typeof rawUrl !== 'string') {
       return { ok: false, code: 'invalid-url', message: 'Destination URL must be a string.' };
     }
-    var trimmed = rawUrl.trim();
+    const trimmed = rawUrl.trim();
     if (!trimmed) {
       return { ok: false, code: 'empty-url', message: 'Destination URL cannot be empty.' };
     }
@@ -80,10 +67,10 @@
       return { ok: false, code: 'invalid-url', message: 'Destination URL contains invalid characters.' };
     }
 
-    var parsed;
+    let parsed;
     try {
       parsed = new URL(trimmed);
-    } catch (err) {
+    } catch {
       return { ok: false, code: 'invalid-url', message: 'Destination URL is not a valid absolute URL.' };
     }
 
@@ -95,12 +82,10 @@
       };
     }
 
-    var proto = parsed.protocol.toLowerCase();
-    var host = (parsed.hostname || '').toLowerCase();
+    const proto = parsed.protocol.toLowerCase();
+    const host = (parsed.hostname || '').toLowerCase();
 
-    if (proto === 'https:') {
-      // Allowed.
-    } else if (proto === 'http:') {
+    if (proto === 'http:') {
       if (!allowLocalhost || LOOPBACK_HOSTS[host] !== true) {
         return {
           ok: false,
@@ -108,7 +93,7 @@
           message: 'Only HTTPS destinations are allowed.'
         };
       }
-    } else {
+    } else if (proto !== 'https:') {
       return {
         ok: false,
         code: 'unsafe-protocol',
@@ -120,7 +105,7 @@
       return { ok: false, code: 'invalid-url', message: 'Destination URL must have a valid host.' };
     }
 
-    var displayPath = (parsed.pathname || '/') + (parsed.search || '');
+    let displayPath = (parsed.pathname || '/') + (parsed.search || '');
     if (displayPath.length > 44) {
       displayPath = displayPath.slice(0, 41) + '...';
     }
@@ -130,7 +115,7 @@
       url: parsed.href,
       origin: parsed.origin,
       hostname: parsed.hostname,
-      displayPath: displayPath
+      displayPath
     };
   }
 
@@ -138,7 +123,7 @@
     if (typeof rawTitle !== 'string') {
       return fallback || 'Portal';
     }
-    var cleaned = rawTitle.replace(/[\u0000-\u001F\u007F]+/g, ' ').replace(/\s+/g, ' ').trim();
+    let cleaned = rawTitle.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
     if (!cleaned) {
       return fallback || 'Portal';
     }
@@ -152,7 +137,7 @@
     if (typeof rawOwner !== 'string') {
       return fallback || 'Visitor';
     }
-    var cleaned = rawOwner.replace(/[\u0000-\u001F\u007F]+/g, ' ').replace(/\s+/g, ' ').trim();
+    let cleaned = rawOwner.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
     if (!cleaned) {
       return fallback || 'Visitor';
     }
@@ -166,7 +151,7 @@
     if (rawAudience === undefined || rawAudience === null || rawAudience === '') {
       return { ok: true, audience: 'only-me', label: 'Only me' };
     }
-    var normalized = String(rawAudience).trim().toLowerCase();
+    const normalized = String(rawAudience).trim().toLowerCase();
     if (normalized === 'friends' && allowFriends === true) {
       return { ok: true, audience: 'friends', label: 'Friends' };
     }
@@ -191,7 +176,7 @@
   function intersectGroundPlane(origin, direction, groundY) {
     if (!origin || !direction) return null;
     if (Math.abs(direction.y) < 1e-5) return null;
-    var t = (groundY - origin.y) / direction.y;
+    const t = (groundY - origin.y) / direction.y;
     if (!Number.isFinite(t) || t <= 0) return null;
     return {
       x: origin.x + direction.x * t,
@@ -206,9 +191,9 @@
   }
 
   function formatCountdown(msRemaining) {
-    var totalSec = Math.max(0, Math.ceil(msRemaining / 1000));
-    var mins = Math.floor(totalSec / 60);
-    var secs = totalSec % 60;
+    const totalSec = Math.max(0, Math.ceil(msRemaining / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
     return mins + ':' + (secs < 10 ? '0' : '') + secs;
   }
 
@@ -218,7 +203,7 @@
       return { x: attr.x, y: attr.y, z: attr.z };
     }
     if (typeof attr === 'string') {
-      var parts = attr.trim().split(/\s+/).map(Number);
+      const parts = attr.trim().split(/\s+/).map(Number);
       if (parts.length >= 3 && parts.every(Number.isFinite)) {
         return { x: parts[0], y: parts[1], z: parts[2] };
       }
@@ -232,7 +217,7 @@
       if (typeof el.object3D.updateWorldMatrix === 'function') {
         el.object3D.updateWorldMatrix(true, false);
       }
-      var v = el.object3D.getWorldPosition(tmpVec || new THREE.Vector3());
+      const v = el.object3D.getWorldPosition(tmpVec || new THREE.Vector3());
       if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) {
         return { x: v.x, y: v.y, z: v.z };
       }
@@ -244,19 +229,19 @@
   }
 
   function getEntityClearance(el, defaultRadius, attrName) {
-    var radius = defaultRadius;
+    let radius = defaultRadius;
     if (!el) return radius;
     if (typeof el.getAttribute === 'function') {
-      var raw = el.getAttribute('data-aw-radius');
+      const raw = el.getAttribute('data-aw-radius');
       if (raw !== null && raw !== undefined && raw !== '') {
-        var parsed = Number(raw);
+        const parsed = Number(raw);
         if (Number.isFinite(parsed) && parsed > 0) {
           radius = Math.max(radius, parsed);
         }
       }
     }
     if (el.components && attrName && el.components[attrName] && el.components[attrName].data) {
-      var compR = Number(el.components[attrName].data.radius);
+      const compR = Number(el.components[attrName].data.radius);
       if (Number.isFinite(compR) && compR > 0) {
         radius = Math.max(radius, compR);
       }
@@ -268,18 +253,18 @@
     if (typeof document === 'undefined' || !THREE || !THREE.CanvasTexture) {
       return null;
     }
-    var canvas = document.createElement('canvas');
+    const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    var ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
     if (!ctx) return null;
     drawFn(ctx, width, height);
-    var tex = new THREE.CanvasTexture(canvas);
+    const tex = new THREE.CanvasTexture(canvas);
     if (THREE.SRGBColorSpace) {
       tex.colorSpace = THREE.SRGBColorSpace;
     }
     tex.needsUpdate = true;
-    return { texture: tex, canvas: canvas, ctx: ctx };
+    return { texture: tex, canvas, ctx };
   }
 
   function drawRoundedRect(ctx, x, y, w, h, r) {
@@ -298,7 +283,7 @@
 
   function truncateText(ctx, text, maxWidth) {
     if (ctx.measureText(text).width <= maxWidth) return text;
-    var str = text;
+    let str = text;
     while (str.length > 3 && ctx.measureText(str + '\u2026').width > maxWidth) {
       str = str.slice(0, -1);
     }
@@ -308,7 +293,6 @@
   function drawPortalCard(ctx, w, h, data) {
     ctx.clearRect(0, 0, w, h);
 
-    // Card background
     drawRoundedRect(ctx, 10, 10, w - 20, h - 20, 26);
     ctx.fillStyle = 'rgba(13, 21, 34, 0.94)';
     ctx.fill();
@@ -316,19 +300,17 @@
     ctx.strokeStyle = data.accent || COLOR_VALID;
     ctx.stroke();
 
-    // Top row: Title + Audience badge
     ctx.font = '700 38px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
     ctx.fillStyle = '#f2f7ff';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    var titleText = truncateText(ctx, data.title || 'Portal', w - 250);
+    const titleText = truncateText(ctx, data.title || 'Portal', w - 250);
     ctx.fillText(titleText, 38, 60);
 
-    // Audience badge
-    var badgeLabel = data.audienceLabel || 'Only me';
-    var isSharedBadge = Boolean(data.isShared);
+    const badgeLabel = data.audienceLabel || 'Only me';
+    const isSharedBadge = Boolean(data.isShared);
     ctx.font = '600 24px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    var badgeW = Math.max(122, ctx.measureText(badgeLabel).width + 36);
+    const badgeW = Math.max(122, ctx.measureText(badgeLabel).width + 36);
     drawRoundedRect(ctx, w - badgeW - 34, 36, badgeW, 44, 22);
     ctx.fillStyle = isSharedBadge ? 'rgba(99, 179, 255, 0.20)' : 'rgba(110, 247, 207, 0.16)';
     ctx.fill();
@@ -339,14 +321,12 @@
     ctx.textAlign = 'center';
     ctx.fillText(badgeLabel, w - badgeW / 2 - 34, 59);
 
-    // Verified Origin (most prominent security info)
     ctx.textAlign = 'left';
     ctx.font = '700 32px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillStyle = COLOR_VALID;
-    // Never elide the end of the hostname.
+
     ctx.fillText(data.origin || '', 38, 120, w - 76);
 
-    // Path or status line
     if (data.statusText) {
       drawRoundedRect(ctx, 36, 152, w - 72, 46, 14);
       ctx.fillStyle = data.isInvalid ? 'rgba(255, 92, 108, 0.22)' : 'rgba(110, 247, 207, 0.16)';
@@ -357,7 +337,7 @@
     } else {
       ctx.font = '500 24px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
       ctx.fillStyle = '#9bb0c9';
-      var baseSub = data.subtitle || (data.displayPath && data.displayPath !== '/' ? data.displayPath : 'Temporary portal');
+      const baseSub = data.subtitle || (data.displayPath && data.displayPath !== '/' ? data.displayPath : 'Temporary portal');
       ctx.fillText(truncateText(ctx, baseSub, w - 230), 38, 174);
 
       if (data.countdown) {
@@ -394,9 +374,9 @@
 
   function drawApertureTexture(ctx, w, h) {
     ctx.clearRect(0, 0, w, h);
-    var cx = w / 2;
-    var cy = h / 2;
-    var grad = ctx.createRadialGradient(cx, cy, w * 0.04, cx, cy, w * 0.5);
+    const cx = w / 2;
+    const cy = h / 2;
+    const grad = ctx.createRadialGradient(cx, cy, w * 0.04, cx, cy, w * 0.5);
     grad.addColorStop(0, 'rgba(124, 255, 213, 0.55)');
     grad.addColorStop(0.45, 'rgba(38, 166, 174, 0.34)');
     grad.addColorStop(0.82, 'rgba(18, 42, 72, 0.55)');
@@ -404,10 +384,9 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle concentric arcs for motion depth
     ctx.strokeStyle = 'rgba(180, 255, 236, 0.28)';
     ctx.lineWidth = 4;
-    for (var i = 1; i <= 4; i++) {
+    for (let i = 1; i <= 4; i++) {
       ctx.beginPath();
       ctx.arc(cx, cy, w * 0.1 * i, i * 0.8, i * 0.8 + Math.PI * 1.15);
       ctx.stroke();
@@ -416,24 +395,23 @@
 
   function applyPlaneCanvasTexture(el, texObj, opacity) {
     if (!el || !texObj) return;
-    var apply = function () {
-      var mesh = el.getObject3D && el.getObject3D('mesh');
+    const apply = function () {
+      const mesh = el.getObject3D && el.getObject3D('mesh');
       if (!mesh || !mesh.material) return;
       mesh.material.map = texObj.texture;
       mesh.material.transparent = true;
       mesh.material.opacity = opacity === undefined ? 1 : opacity;
       mesh.material.needsUpdate = true;
     };
-    // object3dset fires before A-Frame installs the final shader material.
-    // Wait for loaded or the next material update replaces the texture.
+
     if (el.hasLoaded) apply();
     else el.addEventListener('loaded', apply, { once: true });
   }
 
   function disposeResources(texList) {
     if (!texList) return;
-    for (var i = 0; i < texList.length; i++) {
-      var item = texList[i];
+    for (let i = 0; i < texList.length; i++) {
+      const item = texList[i];
       if (item && item.texture && typeof item.texture.dispose === 'function') {
         item.texture.dispose();
       }
@@ -442,9 +420,9 @@
 
   function ensureStyles() {
     if (typeof document === 'undefined' || !document.head) return null;
-    var existing = document.getElementById(STYLE_ID);
+    const existing = document.getElementById(STYLE_ID);
     if (existing) return existing;
-    var style = document.createElement('style');
+    const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = [
       '.aw-portals-root{position:fixed;inset:0;pointer-events:none;z-index:9990;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#eef6ff;}',
@@ -501,14 +479,12 @@
     },
 
     init: function () {
-      var self = this;
+      const self = this;
 
-      // Public settable site-bounds validation hook: (point: {x, y, z}) => boolean
       this.validate = function () {
         return true;
       };
 
-      // Public settable navigation hook (default: window.location.assign)
       this.navigate = function (url) {
         if (typeof window !== 'undefined' && window.location && typeof window.location.assign === 'function') {
           window.location.assign(url);
@@ -536,7 +512,6 @@
       this._hoverPortalHit = null;
       this._cursorOwned = false;
 
-      // Desktop pointer state
       this._hasPointerAim = false;
       this._pointerNdc = THREE && THREE.Vector2 ? new THREE.Vector2(0, 0) : { x: 0, y: 0 };
       this._pointerDownInfo = null;
@@ -545,18 +520,15 @@
       this._tmpVecB = THREE && THREE.Vector3 ? new THREE.Vector3() : { x: 0, y: 0, z: 0 };
       this._tmpQuat = THREE && THREE.Quaternion ? new THREE.Quaternion() : null;
 
-      // Scene container for portal entities
       this._containerEl = document.createElement('a-entity');
       this._containerEl.setAttribute('data-aw-portals-container', '');
       this.el.appendChild(this._containerEl);
 
-      // DOM HUD overlay
       this._styleEl = ensureStyles();
       this._overlayRoot = this._createOverlayRoot();
 
-      // Bound listeners
       this._onPortalPlace = function (evt) {
-        var detail = (evt && evt.detail) || {};
+        const detail = (evt && evt.detail) || {};
         self.startPlacement({
           url: detail.url,
           title: detail.title,
@@ -566,7 +538,7 @@
       };
 
       this._onMenuChange = function (evt) {
-        var open = Boolean(evt && evt.detail && evt.detail.open);
+        const open = Boolean(evt && evt.detail && evt.detail.open);
         self._menuOpen = open;
         if (open) {
           if (self._placing) {
@@ -604,7 +576,6 @@
 
       this._controllerListeners = [];
 
-      // Attach listeners
       this.el.addEventListener('aw-portal-place', this._onPortalPlace);
       this.el.addEventListener('aw-menu-change', this._onMenuChange);
       this.el.addEventListener('enter-vr', this._onEnterVR);
@@ -677,8 +648,6 @@
       this._styleEl = null;
     },
 
-    // --- Public API ---
-
     validateUrl: function (url) {
       return validatePortalUrl(url, { allowLocalhost: this.data.allowLocalhost });
     },
@@ -688,8 +657,8 @@
         return { valid: false, reason: 'invalid-point', message: REASON_MESSAGES['invalid-point'] };
       }
 
-      var viewerPos = this._getViewerPosition();
-      var viewerDist = distXZ(point, viewerPos);
+      const viewerPos = this._getViewerPosition();
+      const viewerDist = distXZ(point, viewerPos);
       if (viewerDist < this.data.minDistance) {
         return { valid: false, reason: 'too-close', message: REASON_MESSAGES['too-close'] };
       }
@@ -697,12 +666,11 @@
         return { valid: false, reason: 'too-far', message: REASON_MESSAGES['too-far'] };
       }
 
-      // Custom settable site bounds hook
       if (typeof this.validate === 'function') {
-        var hookOk = false;
+        let hookOk;
         try {
           hookOk = Boolean(this.validate({ x: point.x, y: point.y, z: point.z }));
-        } catch (err) {
+        } catch {
           hookOk = false;
         }
         if (!hookOk) {
@@ -710,35 +678,32 @@
         }
       }
 
-      // Reject placement on or near [aw-spawn]
-      var spawns = this.el.querySelectorAll ? this.el.querySelectorAll('[aw-spawn]') : [];
-      for (var i = 0; i < spawns.length; i++) {
-        var spawnPos = getEntityWorldPosition(spawns[i], this._tmpVecA);
+      const spawns = this.el.querySelectorAll ? this.el.querySelectorAll('[aw-spawn]') : [];
+      for (let i = 0; i < spawns.length; i++) {
+        const spawnPos = getEntityWorldPosition(spawns[i], this._tmpVecA);
         if (spawnPos) {
-          var spawnClear = getEntityClearance(spawns[i], this.data.spawnClearance, 'aw-spawn');
+          const spawnClear = getEntityClearance(spawns[i], this.data.spawnClearance, 'aw-spawn');
           if (distXZ(point, spawnPos) < spawnClear) {
             return { valid: false, reason: 'spawn-point', message: REASON_MESSAGES['spawn-point'] };
           }
         }
       }
 
-      // Reject placement on or near [aw-person]
-      var people = this.el.querySelectorAll ? this.el.querySelectorAll('[aw-person]') : [];
-      for (var j = 0; j < people.length; j++) {
-        var personPos = getEntityWorldPosition(people[j], this._tmpVecA);
+      const people = this.el.querySelectorAll ? this.el.querySelectorAll('[aw-person]') : [];
+      for (let j = 0; j < people.length; j++) {
+        const personPos = getEntityWorldPosition(people[j], this._tmpVecA);
         if (personPos) {
-          var personClear = getEntityClearance(people[j], this.data.personClearance, 'aw-person');
+          const personClear = getEntityClearance(people[j], this.data.personClearance, 'aw-person');
           if (distXZ(point, personPos) < personClear) {
             return { valid: false, reason: 'person', message: REASON_MESSAGES.person };
           }
         }
       }
 
-      // Avoid overlapping existing visible portals
-      var portalsIter = this._portals.values();
-      var next = portalsIter.next();
+      const portalsIter = this._portals.values();
+      let next = portalsIter.next();
       while (!next.done) {
-        var existing = next.value;
+        const existing = next.value;
         if (!existing.hidden && distXZ(point, existing.position) < this.data.portalClearance) {
           return { valid: false, reason: 'portal-overlap', message: REASON_MESSAGES['portal-overlap'] };
         }
@@ -749,7 +714,7 @@
     },
 
     validateRemotePoint: function (point, options) {
-      var opts = options || {};
+      const opts = options || {};
       if (
         !point ||
         !Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z) ||
@@ -758,12 +723,12 @@
         return { valid: false, reason: 'invalid-point', message: REASON_MESSAGES['invalid-point'] };
       }
 
-      var groundY = this.data.groundY;
+      let groundY = this.data.groundY;
       if (typeof this.groundHeight === 'function') {
-        var sampledY = NaN;
+        let sampledY;
         try {
           sampledY = this.groundHeight(point.x, point.z);
-        } catch (err) {
+        } catch {
           sampledY = NaN;
         }
         if (!Number.isFinite(sampledY)) {
@@ -776,13 +741,13 @@
         return { valid: false, reason: 'invalid-terrain', message: REASON_MESSAGES['invalid-terrain'] };
       }
 
-      var snapped = { x: point.x, y: groundY, z: point.z };
+      const snapped = { x: point.x, y: groundY, z: point.z };
 
       if (typeof this.validate === 'function') {
-        var hookOk = false;
+        let hookOk;
         try {
           hookOk = Boolean(this.validate({ x: snapped.x, y: snapped.y, z: snapped.z }));
-        } catch (err) {
+        } catch {
           hookOk = false;
         }
         if (!hookOk) {
@@ -790,33 +755,33 @@
         }
       }
 
-      var spawns = this.el.querySelectorAll ? this.el.querySelectorAll('[aw-spawn]') : [];
-      for (var i = 0; i < spawns.length; i++) {
-        var spawnPos = getEntityWorldPosition(spawns[i], this._tmpVecA);
+      const spawns = this.el.querySelectorAll ? this.el.querySelectorAll('[aw-spawn]') : [];
+      for (let i = 0; i < spawns.length; i++) {
+        const spawnPos = getEntityWorldPosition(spawns[i], this._tmpVecA);
         if (spawnPos) {
-          var spawnClear = getEntityClearance(spawns[i], this.data.spawnClearance, 'aw-spawn');
+          const spawnClear = getEntityClearance(spawns[i], this.data.spawnClearance, 'aw-spawn');
           if (distXZ(snapped, spawnPos) < spawnClear) {
             return { valid: false, reason: 'spawn-point', message: REASON_MESSAGES['spawn-point'] };
           }
         }
       }
 
-      var people = this.el.querySelectorAll ? this.el.querySelectorAll('[aw-person]') : [];
-      for (var j = 0; j < people.length; j++) {
-        var personPos = getEntityWorldPosition(people[j], this._tmpVecA);
+      const people = this.el.querySelectorAll ? this.el.querySelectorAll('[aw-person]') : [];
+      for (let j = 0; j < people.length; j++) {
+        const personPos = getEntityWorldPosition(people[j], this._tmpVecA);
         if (personPos) {
-          var personClear = getEntityClearance(people[j], this.data.personClearance, 'aw-person');
+          const personClear = getEntityClearance(people[j], this.data.personClearance, 'aw-person');
           if (distXZ(snapped, personPos) < personClear) {
             return { valid: false, reason: 'person', message: REASON_MESSAGES.person };
           }
         }
       }
 
-      var ignoreKey = opts.ignoreRemoteKey || null;
-      var portalsIter = this._portals.values();
-      var next = portalsIter.next();
+      const ignoreKey = opts.ignoreRemoteKey || null;
+      const portalsIter = this._portals.values();
+      let next = portalsIter.next();
       while (!next.done) {
-        var existing = next.value;
+        const existing = next.value;
         if (!(ignoreKey && existing.remoteKey === ignoreKey) && distXZ(snapped, existing.position) < this.data.portalClearance) {
           return { valid: false, reason: 'portal-overlap', message: REASON_MESSAGES['portal-overlap'] };
         }
@@ -840,17 +805,17 @@
     },
 
     _resolveAudience: function (rawAudience, useDefaultAdapter) {
-      var allowFriends = this._audienceAdapter && this._audienceAdapter.allowFriends;
-      var allowAnyoneHere = Boolean(this._audienceAdapter && this._audienceAdapter.allowAnyoneHere);
-      var hasExplicit = rawAudience !== undefined && rawAudience !== null && rawAudience !== '';
+      const allowFriends = this._audienceAdapter && this._audienceAdapter.allowFriends;
+      const allowAnyoneHere = Boolean(this._audienceAdapter && this._audienceAdapter.allowAnyoneHere);
+      const hasExplicit = rawAudience !== undefined && rawAudience !== null && rawAudience !== '';
       if (hasExplicit) {
         return validateAudience(rawAudience, allowAnyoneHere, allowFriends);
       }
       if (useDefaultAdapter && this._audienceAdapter && this._audienceAdapter.resolveDefaultAudience) {
-        var resolved = 'only-me';
+        let resolved;
         try {
           resolved = this._audienceAdapter.resolveDefaultAudience();
-        } catch (err) {
+        } catch {
           resolved = 'only-me';
         }
         return validateAudience(resolved, allowAnyoneHere, allowFriends);
@@ -859,7 +824,7 @@
     },
 
     _countLocalPortals: function () {
-      var count = 0;
+      let count = 0;
       this._portals.forEach(function (p) {
         if (!p.isRemote) count++;
       });
@@ -867,7 +832,7 @@
     },
 
     _countRemotePortals: function () {
-      var count = 0;
+      let count = 0;
       this._portals.forEach(function (p) {
         if (p.isRemote) count++;
       });
@@ -891,7 +856,7 @@
     },
 
     getPortals: function () {
-      var list = [];
+      const list = [];
       this._portals.forEach(function (p) {
         list.push(snapshotPortal(p));
       });
@@ -899,7 +864,7 @@
     },
 
     getLocalPortals: function () {
-      var list = [];
+      const list = [];
       this._portals.forEach(function (p) {
         if (!p.isRemote) list.push(snapshotPortal(p));
       });
@@ -907,7 +872,7 @@
     },
 
     getRemotePortals: function () {
-      var list = [];
+      const list = [];
       this._portals.forEach(function (p) {
         if (p.isRemote) list.push(snapshotPortal(p));
       });
@@ -919,25 +884,25 @@
     },
 
     setRemotePortalsHidden: function (hidden) {
-      var nextHidden = Boolean(hidden);
+      const nextHidden = Boolean(hidden);
       if (this._remotePortalsHidden === nextHidden) {
         return nextHidden;
       }
       this._remotePortalsHidden = nextHidden;
-      var self = this;
+      const self = this;
       this._portals.forEach(function (portal) {
         if (portal.isRemote) {
           self._applyRemoteHiddenState(portal, nextHidden);
         }
       });
       if (nextHidden && this._confirmPortalId) {
-        var confirming = this._portals.get(this._confirmPortalId);
+        const confirming = this._portals.get(this._confirmPortalId);
         if (confirming && confirming.isRemote) {
           this.closeConfirm();
         }
       }
       if (nextHidden && this._hoverPortalHit) {
-        var hovered = this._portals.get(this._hoverPortalHit.portalId);
+        const hovered = this._portals.get(this._hoverPortalHit.portalId);
         if (hovered && hovered.isRemote) {
           this._setDesktopHover(null);
         }
@@ -947,48 +912,48 @@
     },
 
     upsertRemotePortal: function (cfg) {
-      var opts = cfg || {};
+      const opts = cfg || {};
       if (typeof opts.ownerId !== 'string' || !opts.ownerId.trim()) {
         return { ok: false, code: 'invalid-owner', message: 'Remote portal ownerId is required.' };
       }
-      var ownerId = opts.ownerId.trim();
-      var remoteKey = typeof opts.remoteKey === 'string' && opts.remoteKey.trim()
+      const ownerId = opts.ownerId.trim();
+      const remoteKey = typeof opts.remoteKey === 'string' && opts.remoteKey.trim()
         ? opts.remoteKey.trim()
         : (ownerId + ':' + String(opts.remoteId || ''));
       if (!remoteKey || remoteKey === ownerId + ':') {
         return { ok: false, code: 'invalid-key', message: 'Remote portal identifier is required.' };
       }
 
-      var urlCheck = this.validateUrl(opts.url);
+      const urlCheck = this.validateUrl(opts.url);
       if (!urlCheck.ok) {
         return { ok: false, code: urlCheck.code, message: urlCheck.message };
       }
 
-      var rotY = Number(opts.rotationY);
+      const rotY = Number(opts.rotationY);
       if (!Number.isFinite(rotY)) {
         return { ok: false, code: 'invalid-rotation', message: 'Remote portal rotation must be finite.' };
       }
 
-      var ttlSec = Number(opts.ttl);
+      let ttlSec = Number(opts.ttl);
       if (!Number.isFinite(ttlSec) || ttlSec <= 0) {
         return { ok: false, code: 'expired', message: 'Remote portal TTL must be positive.' };
       }
       ttlSec = Math.max(1, ttlSec);
 
-      var pointCheck = this.validateRemotePoint(opts.position, { ignoreRemoteKey: remoteKey });
+      const pointCheck = this.validateRemotePoint(opts.position, { ignoreRemoteKey: remoteKey });
       if (!pointCheck.valid) {
         return { ok: false, code: pointCheck.reason, message: pointCheck.message };
       }
 
-      var title = sanitizeTitle(opts.title, urlCheck.hostname);
-      var ownerLabel = sanitizeOwnerLabel(opts.ownerLabel, ownerId.slice(0, 12));
-      var now = Date.now();
-      var existingId = this._remoteKeyToId.get(remoteKey);
-      var existing = existingId ? this._portals.get(existingId) : null;
+      const title = sanitizeTitle(opts.title, urlCheck.hostname);
+      const ownerLabel = sanitizeOwnerLabel(opts.ownerLabel, ownerId.slice(0, 12));
+      const now = Date.now();
+      const existingId = this._remoteKeyToId.get(remoteKey);
+      const existing = existingId ? this._portals.get(existingId) : null;
 
       if (existing && existing.isRemote) {
-        var changedDest = existing.url !== urlCheck.url;
-        var movedFar = distXZ(existing.position, pointCheck.point) > 0.25;
+        const changedDest = existing.url !== urlCheck.url;
+        const movedFar = distXZ(existing.position, pointCheck.point) > 0.25;
         if (changedDest && this._confirmPortalId === existing.id) this.closeConfirm();
         existing.url = urlCheck.url;
         existing.origin = urlCheck.origin;
@@ -1016,21 +981,21 @@
         return { ok: false, code: 'max-remote-portals', message: REASON_MESSAGES['max-remote-portals'] };
       }
 
-      var snap = this._createPortalRecord({
+      const snap = this._createPortalRecord({
         url: urlCheck.url,
         origin: urlCheck.origin,
         hostname: urlCheck.hostname,
         displayPath: urlCheck.displayPath,
-        title: title,
+        title,
         audience: opts.audience === 'friends' ? 'friends' : 'anyone-here',
         audienceLabel: opts.audience === 'friends' ? 'Friends' : 'Anyone here',
         ttl: ttlSec,
         position: pointCheck.point,
         rotationY: rotY,
         isRemote: true,
-        ownerId: ownerId,
-        ownerLabel: ownerLabel,
-        remoteKey: remoteKey,
+        ownerId,
+        ownerLabel,
+        remoteKey,
         hidden: this._remotePortalsHidden
       });
 
@@ -1039,25 +1004,24 @@
     },
 
     removeRemotePortal: function (idOrKey, reason) {
-      var id = this._remoteKeyToId.get(idOrKey) || idOrKey;
-      var portal = this._portals.get(id);
+      const id = this._remoteKeyToId.get(idOrKey) || idOrKey;
+      const portal = this._portals.get(id);
       if (!portal || !portal.isRemote) return false;
       return this.dismissPortal(id, reason || 'remote-removed');
     },
 
     startPlacement: function (options) {
-      var opts = options || {};
-      var urlCheck = this.validateUrl(opts.url);
+      const opts = options || {};
+      const urlCheck = this.validateUrl(opts.url);
       if (!urlCheck.ok) {
         this._emitError(urlCheck.code, urlCheck.message, opts.url);
         this._showToast(urlCheck.message, true);
         return { ok: false, code: urlCheck.code, message: urlCheck.message };
       }
 
-      // Validate explicit audience before disturbing any existing preview
-      var hasExplicitAudience = opts.audience !== undefined && opts.audience !== null && opts.audience !== '';
+      const hasExplicitAudience = opts.audience !== undefined && opts.audience !== null && opts.audience !== '';
       if (hasExplicitAudience) {
-        var explicitCheck = this._resolveAudience(opts.audience, false);
+        const explicitCheck = this._resolveAudience(opts.audience, false);
         if (!explicitCheck.ok) {
           this._emitError(explicitCheck.code, explicitCheck.message, urlCheck.url);
           this._showToast(explicitCheck.message, true);
@@ -1066,13 +1030,12 @@
       }
 
       if (this._countLocalPortals() >= this.data.maxPortals) {
-        var limitMsg = 'Maximum ' + this.data.maxPortals + ' active portals reached — dismiss one first.';
+        const limitMsg = 'Maximum ' + this.data.maxPortals + ' active portals reached — dismiss one first.';
         this._emitError('max-portals', limitMsg, urlCheck.url);
         this._showToast(limitMsg, true);
         return { ok: false, code: 'max-portals', message: limitMsg };
       }
 
-      // Close any open confirm dialog & replace existing preview cleanly
       if (this._confirmPortalId) {
         this.closeConfirm();
       }
@@ -1080,30 +1043,30 @@
         this.cancelPlacement('replaced');
       }
 
-      var audienceCheck = this._resolveAudience(opts.audience, true);
+      const audienceCheck = this._resolveAudience(opts.audience, true);
       if (!audienceCheck.ok) {
         this._emitError(audienceCheck.code, audienceCheck.message, urlCheck.url);
         this._showToast(audienceCheck.message, true);
         return { ok: false, code: audienceCheck.code, message: audienceCheck.message };
       }
 
-      var ttlSec = Number(opts.ttl);
+      let ttlSec = Number(opts.ttl);
       if (!Number.isFinite(ttlSec) || ttlSec <= 0) {
         ttlSec = this.data.defaultTtl;
       }
       ttlSec = Math.max(10, ttlSec);
 
-      var title = sanitizeTitle(opts.title, urlCheck.hostname);
-      var initialPoint = this._getDefaultPreviewPoint();
-      var viewerPos = this._getViewerPosition();
-      var baseYaw = Math.atan2(viewerPos.x - initialPoint.x, viewerPos.z - initialPoint.z);
+      const title = sanitizeTitle(opts.title, urlCheck.hostname);
+      const initialPoint = this._getDefaultPreviewPoint();
+      const viewerPos = this._getViewerPosition();
+      const baseYaw = Math.atan2(viewerPos.x - initialPoint.x, viewerPos.z - initialPoint.z);
 
       this._placing = {
         url: urlCheck.url,
         origin: urlCheck.origin,
         hostname: urlCheck.hostname,
         displayPath: urlCheck.displayPath,
-        title: title,
+        title,
         audience: audienceCheck.audience,
         audienceLabel: audienceCheck.label,
         ttl: ttlSec,
@@ -1131,7 +1094,7 @@
 
     cancelPlacement: function (reason) {
       if (!this._placing) return false;
-      var cancelled = this._placing;
+      const cancelled = this._placing;
       this._placing = null;
       this._destroyPreviewEntity();
       this._clearPlacementHud();
@@ -1145,7 +1108,7 @@
 
     rotatePreview: function (degrees) {
       if (!this._placing) return 0;
-      var deg = Number(degrees);
+      let deg = Number(degrees);
       if (!Number.isFinite(deg)) deg = 15;
       this._placing.yawOffset += deg * DEG2RAD;
       this._syncPreviewTransform();
@@ -1162,14 +1125,14 @@
 
     confirmPlacement: function () {
       if (!this._placing) return null;
-      var state = this._placing;
+      const state = this._placing;
       if (!state.aimValid) {
         this._emitError('aim-ground', REASON_MESSAGES['aim-ground'], state.url);
         this._showToast(REASON_MESSAGES['aim-ground'], true);
         return null;
       }
 
-      var check = this.validatePoint(state.point);
+      const check = this.validatePoint(state.point);
       state.validation = check;
       this._updatePreviewVisuals();
       this._renderPlacementHud();
@@ -1185,7 +1148,7 @@
         state.audience = 'only-me';
         state.audienceLabel = 'Only me';
       }
-      var placedResult = this._createPortalRecord({
+      const placedResult = this._createPortalRecord({
         url: state.url,
         origin: state.origin,
         hostname: state.hostname,
@@ -1205,42 +1168,42 @@
     },
 
     placePortal: function (options) {
-      var opts = options || {};
-      var urlCheck = this.validateUrl(opts.url);
+      const opts = options || {};
+      const urlCheck = this.validateUrl(opts.url);
       if (!urlCheck.ok) {
         this._emitError(urlCheck.code, urlCheck.message, opts.url);
         return { ok: false, code: urlCheck.code, message: urlCheck.message };
       }
 
-      var audienceCheck = this._resolveAudience(opts.audience, false);
+      const audienceCheck = this._resolveAudience(opts.audience, false);
       if (!audienceCheck.ok) {
         this._emitError(audienceCheck.code, audienceCheck.message, urlCheck.url);
         return { ok: false, code: audienceCheck.code, message: audienceCheck.message };
       }
 
       if (this._countLocalPortals() >= this.data.maxPortals) {
-        var limitMsg = 'Maximum ' + this.data.maxPortals + ' active portals reached.';
+        const limitMsg = 'Maximum ' + this.data.maxPortals + ' active portals reached.';
         this._emitError('max-portals', limitMsg, urlCheck.url);
         return { ok: false, code: 'max-portals', message: limitMsg };
       }
 
-      var point = opts.position || { x: 0, y: this.data.groundY, z: -3 };
-      var check = this.validatePoint(point);
+      const point = opts.position || { x: 0, y: this.data.groundY, z: -3 };
+      const check = this.validatePoint(point);
       if (!check.valid) {
         this._emitError('invalid-placement', check.message, urlCheck.url);
         return { ok: false, code: check.reason, message: check.message };
       }
 
-      var viewerPos = this._getViewerPosition();
-      var rotationY = Number.isFinite(opts.rotationY)
+      const viewerPos = this._getViewerPosition();
+      const rotationY = Number.isFinite(opts.rotationY)
         ? opts.rotationY
         : Math.atan2(viewerPos.x - point.x, viewerPos.z - point.z);
 
-      var ttlSec = Number(opts.ttl);
+      let ttlSec = Number(opts.ttl);
       if (!Number.isFinite(ttlSec) || ttlSec <= 0) ttlSec = this.data.defaultTtl;
       ttlSec = Math.max(10, ttlSec);
 
-      var portal = this._createPortalRecord({
+      const portal = this._createPortalRecord({
         url: urlCheck.url,
         origin: urlCheck.origin,
         hostname: urlCheck.hostname,
@@ -1250,14 +1213,14 @@
         audienceLabel: audienceCheck.label,
         ttl: ttlSec,
         position: { x: point.x, y: point.y, z: point.z },
-        rotationY: rotationY
+        rotationY
       });
 
-      return { ok: true, portal: portal };
+      return { ok: true, portal };
     },
 
     openConfirm: function (id, method) {
-      var portal = this._portals.get(id);
+      const portal = this._portals.get(id);
       if (!portal || portal.hidden || this._menuOpen) return false;
       this.closeConfirm();
       this._confirmPortalId = id;
@@ -1277,15 +1240,14 @@
     },
 
     enterPortal: function (id, options) {
-      var self = this;
-      var opts = options || {};
-      var portal = this._portals.get(id);
+      const self = this;
+      const opts = options || {};
+      const portal = this._portals.get(id);
       if (!portal || portal.hidden) {
         return Promise.resolve({ ok: false, reason: 'not-found' });
       }
 
-      // Defense-in-depth URL re-check
-      var urlCheck = this.validateUrl(portal.url);
+      const urlCheck = this.validateUrl(portal.url);
       if (!urlCheck.ok) {
         this._emitError(urlCheck.code, urlCheck.message, portal.url);
         return Promise.resolve({ ok: false, blocked: true, reason: urlCheck.code });
@@ -1296,9 +1258,9 @@
         return Promise.resolve({ ok: true, pendingConfirm: true });
       }
 
-      var method = opts.method || 'button';
-      var snap = snapshotPortal(portal);
-      var enterEvt = new CustomEvent('aw-portal-enter', {
+      const method = opts.method || 'button';
+      const snap = snapshotPortal(portal);
+      const enterEvt = new CustomEvent('aw-portal-enter', {
         bubbles: true,
         cancelable: true,
         detail: {
@@ -1307,27 +1269,27 @@
           origin: portal.origin,
           title: portal.title,
           audience: portal.audience,
-          method: method
+          method
         }
       });
 
-      var allowed = this.el.dispatchEvent(enterEvt);
+      const allowed = this.el.dispatchEvent(enterEvt);
       if (!allowed) {
         this._handleNavigationBlocked(portal, 'prevented', 'Navigation was cancelled by the site. Use the direct link below if you still want to visit.');
         return Promise.resolve({ ok: false, blocked: true, reason: 'prevented' });
       }
 
       this._navigating = true;
-      var wasInVR = this._isInVR();
+      const wasInVR = this._isInVR();
       this._saveReturnHint(portal, wasInVR);
       this._renderConfirmDialog(portal, method, true, 'Opening ' + portal.origin + '\u2026');
       this._destroyVRConfirmPanel();
 
-      var performNav = function () {
-        var result;
+      const performNav = function () {
+        let result;
         try {
           result = self.navigate(portal.url, snap);
-        } catch (err) {
+        } catch {
           self._handleNavigationBlocked(portal, 'error', 'Browser blocked automatic navigation. Use the link below to open the destination directly.');
           return { ok: false, blocked: true, reason: 'error' };
         }
@@ -1337,7 +1299,6 @@
           return { ok: false, blocked: true, reason: 'blocked' };
         }
 
-        // If still on this page after 1200ms, surface the ordinary fallback link
         if (self._navTimer) clearTimeout(self._navTimer);
         self._navTimer = setTimeout(function () {
           self._navTimer = null;
@@ -1352,7 +1313,7 @@
         return { ok: true, url: portal.url, origin: portal.origin };
       };
 
-      var xrSession = this._getActiveXRSession();
+      const xrSession = this._getActiveXRSession();
       if (xrSession && typeof xrSession.end === 'function') {
         return this._endXRSessionSafely(xrSession, 600).then(performNav);
       }
@@ -1360,7 +1321,7 @@
     },
 
     dismissPortal: function (id, reason) {
-      var portal = this._portals.get(id);
+      const portal = this._portals.get(id);
       if (!portal) return false;
 
       if (this._confirmPortalId === id) {
@@ -1380,7 +1341,7 @@
       }
       disposeResources(portal.textures);
 
-      var dismissDetail = {
+      const dismissDetail = {
         id: portal.id,
         url: portal.url,
         origin: portal.origin,
@@ -1399,43 +1360,37 @@
     },
 
     dismissAll: function (reason) {
-      var ids = Array.from(this._portals.keys());
-      for (var i = 0; i < ids.length; i++) {
+      const ids = Array.from(this._portals.keys());
+      for (let i = 0; i < ids.length; i++) {
         this.dismissPortal(ids[i], reason || 'api');
       }
       return ids.length;
     },
 
-    // --- Frame loop ---
-
     tick: function (time, delta) {
-      var now = Date.now();
-      var dt = Math.min(0.1, (delta || 16) / 1000);
+      const now = Date.now();
+      const dt = Math.min(0.1, (delta || 16) / 1000);
 
-      // 1. Update placement preview aim & pulse
       if (this._placing) {
         this._tickPlacement(time, dt);
       }
 
-      // 2. Expiry & animation & safe walk-through check on placed portals
       if (this._portals.size > 0) {
         this._tickPortals(now, time, dt);
       }
     },
 
-    // --- Internal: Placement ---
-
     _tickPlacement: function (time) {
       if (!this._placing) return;
 
       if (!this._placing.manualPoint) {
-        var aim = this._computeAimPoint();
+        const aim = this._computeAimPoint();
         if (aim) {
           this._applyPreviewState(aim.point, aim.aimValid);
         }
       } else {
-        // Re-validate continuously in case viewer, people, or bounds moved
-        var recheck = this.validatePoint(this._placing.point);
+
+        const recheck = this.validatePoint(this._placing.point);
         if (recheck.valid !== this._placing.validation.valid || recheck.reason !== this._placing.validation.reason) {
           this._placing.validation = recheck;
           this._updatePreviewVisuals();
@@ -1443,9 +1398,8 @@
         }
       }
 
-      // Subtle preview pulse
       if (this._preview && this._preview.apertureEl) {
-        var mesh = this._preview.apertureEl.getObject3D && this._preview.apertureEl.getObject3D('mesh');
+        const mesh = this._preview.apertureEl.getObject3D && this._preview.apertureEl.getObject3D('mesh');
         if (mesh && mesh.material) {
           mesh.material.opacity = 0.24 + 0.08 * Math.sin((time || 0) * 0.005);
         }
@@ -1453,12 +1407,11 @@
     },
 
     _computeAimPoint: function () {
-      var groundY = this.data.groundY;
+      const groundY = this.data.groundY;
 
-      // 1. Immersive VR: aim from active connected hand controller raycaster / pose
       if (this._isInVR()) {
-        var otherHand = this._activeHand === 'right' ? 'left' : 'right';
-        var ctrlRay = null;
+        const otherHand = this._activeHand === 'right' ? 'left' : 'right';
+        let ctrlRay;
         if (this._connectedHands[this._activeHand]) {
           ctrlRay = this._getControllerRay(this._activeHand);
         } else if (this._connectedHands[otherHand]) {
@@ -1469,33 +1422,31 @@
         if (ctrlRay) {
           return this._rayToGroundAim(ctrlRay.origin, ctrlRay.direction, groundY);
         }
-        // Fallback to gaze in headset-only VR
-        var vrCamRay = this._getCameraForwardRay();
+
+        const vrCamRay = this._getCameraForwardRay();
         if (vrCamRay) {
           return this._rayToGroundAim(vrCamRay.origin, vrCamRay.direction, groundY);
         }
       }
 
-      // 2. Desktop/touch: pointer ray if user moved pointer
       if (this._hasPointerAim && this._raycaster && this.el.camera) {
         this._raycaster.setFromCamera(this._pointerNdc, this.el.camera);
         return this._rayToGroundAim(this._raycaster.ray.origin, this._raycaster.ray.direction, groundY);
       }
 
-      // 3. Initial default: comfortably in front of camera on ground
       return { point: this._getDefaultPreviewPoint(), aimValid: true };
     },
 
     _rayToGroundAim: function (origin, direction, groundY) {
-      var hit = intersectGroundPlane(origin, direction, groundY);
+      const hit = intersectGroundPlane(origin, direction, groundY);
       if (hit) {
         return { point: { x: hit.x, y: groundY, z: hit.z }, aimValid: true };
       }
-      // Pointing above horizon: project horizontally so preview stays visible but marked invalid
-      var horizLen = Math.hypot(direction.x, direction.z);
-      var dx = horizLen > 1e-4 ? direction.x / horizLen : 0;
-      var dz = horizLen > 1e-4 ? direction.z / horizLen : -1;
-      var fallbackDist = Math.min(this.data.maxDistance, 6);
+
+      const horizLen = Math.hypot(direction.x, direction.z);
+      const dx = horizLen > 1e-4 ? direction.x / horizLen : 0;
+      const dz = horizLen > 1e-4 ? direction.z / horizLen : -1;
+      const fallbackDist = Math.min(this.data.maxDistance, 6);
       return {
         point: {
           x: origin.x + dx * fallbackDist,
@@ -1509,20 +1460,20 @@
     _applyPreviewState: function (point, aimValid) {
       if (!this._placing) return { valid: false, reason: 'not-placing', message: 'Not placing.' };
 
-      var prevValid = this._placing.validation.valid;
-      var prevReason = this._placing.validation.reason;
-      var prevAimValid = this._placing.aimValid;
+      const prevValid = this._placing.validation.valid;
+      const prevReason = this._placing.validation.reason;
+      const prevAimValid = this._placing.aimValid;
 
       this._placing.point = { x: point.x, y: point.y, z: point.z };
       this._placing.aimValid = aimValid !== false;
       if (this._placing.aimValid && typeof this.groundHeight === 'function') {
-        var height;
+        let height;
         try { height = this.groundHeight(this._placing.point); } catch (_) { height = null; }
         if (Number.isFinite(height)) this._placing.point.y = height;
         else this._placing.aimValid = false;
       }
 
-      var validation;
+      let validation;
       if (!this._placing.aimValid) {
         validation = { valid: false, reason: 'aim-ground', message: REASON_MESSAGES['aim-ground'] };
       } else {
@@ -1541,9 +1492,9 @@
 
     _syncPreviewTransform: function () {
       if (!this._placing || !this._preview) return;
-      var viewerPos = this._getViewerPosition();
-      var p = this._placing.point;
-      var faceYaw = Math.atan2(viewerPos.x - p.x, viewerPos.z - p.z);
+      const viewerPos = this._getViewerPosition();
+      const p = this._placing.point;
+      const faceYaw = Math.atan2(viewerPos.x - p.x, viewerPos.z - p.z);
       this._placing.rotationY = faceYaw + this._placing.yawOffset;
 
       this._preview.rootEl.setAttribute('position', p.x + ' ' + p.y + ' ' + p.z);
@@ -1552,12 +1503,11 @@
 
     _buildPreviewEntity: function () {
       this._destroyPreviewEntity();
-      var self = this;
-      var root = document.createElement('a-entity');
+      const self = this;
+      const root = document.createElement('a-entity');
       root.setAttribute('data-aw-portal-preview', '');
 
-      // Ground footprint ring
-      var footRing = document.createElement('a-ring');
+      const footRing = document.createElement('a-ring');
       footRing.setAttribute('radius-inner', '0.62');
       footRing.setAttribute('radius-outer', '0.73');
       footRing.setAttribute('rotation', '-90 0 0');
@@ -1565,8 +1515,7 @@
       footRing.setAttribute('material', 'color: ' + COLOR_VALID + '; shader: flat; opacity: 0.85; side: double; transparent: true');
       root.appendChild(footRing);
 
-      // Forward orientation arrow on ground
-      var arrow = document.createElement('a-triangle');
+      const arrow = document.createElement('a-triangle');
       arrow.setAttribute('vertex-a', '0 0 0.98');
       arrow.setAttribute('vertex-b', '-0.18 0 0.75');
       arrow.setAttribute('vertex-c', '0.18 0 0.75');
@@ -1574,8 +1523,7 @@
       arrow.setAttribute('material', 'color: ' + COLOR_VALID + '; shader: flat; opacity: 0.9; side: double; transparent: true');
       root.appendChild(arrow);
 
-      // Portal arch torus
-      var ring = document.createElement('a-torus');
+      const ring = document.createElement('a-torus');
       ring.setAttribute('radius', '0.68');
       ring.setAttribute('radius-tubular', '0.045');
       ring.setAttribute('segments-radial', '12');
@@ -1585,8 +1533,7 @@
       ring.setAttribute('material', 'color: ' + COLOR_VALID + '; emissive: ' + COLOR_VALID_GLOW + '; emissiveIntensity: 0.55; opacity: 0.82; transparent: true');
       root.appendChild(ring);
 
-      // Ghost aperture
-      var aperture = document.createElement('a-circle');
+      const aperture = document.createElement('a-circle');
       aperture.setAttribute('radius', '0.63');
       aperture.setAttribute('segments', '32');
       aperture.setAttribute('scale', '1 1.50 1');
@@ -1594,9 +1541,8 @@
       aperture.setAttribute('material', 'color: ' + COLOR_VALID + '; shader: flat; opacity: 0.25; side: double; transparent: true');
       root.appendChild(aperture);
 
-      // Floating status card above preview
-      var cardTex = createCanvasTexture(768, 256, function () {});
-      var card = document.createElement('a-plane');
+      const cardTex = createCanvasTexture(768, 256, function () {});
+      const card = document.createElement('a-plane');
       card.setAttribute('width', '1.68');
       card.setAttribute('height', '0.56');
       card.setAttribute('position', '0 2.52 0');
@@ -1604,20 +1550,19 @@
       applyPlaneCanvasTexture(card, cardTex, 1);
       root.appendChild(card);
 
-      // In-VR quick action bar under status card (.aw-hit clickable via XR laser)
-      var vrBar = document.createElement('a-entity');
+      const vrBar = document.createElement('a-entity');
       vrBar.setAttribute('position', '0 2.12 0.03');
       vrBar.setAttribute('visible', this._isInVR() ? 'true' : 'false');
 
-      var textures = [];
+      const textures = [];
       if (cardTex) textures.push(cardTex);
 
-      var makeVRBtn = function (label, x, bg, border, fg, onClick) {
-        var bTex = createCanvasTexture(220, 84, function (ctx, w, h) {
+      const makeVRBtn = function (label, x, bg, border, fg, onClick) {
+        const bTex = createCanvasTexture(220, 84, function (ctx, w, h) {
           drawButtonTexture(ctx, w, h, label, bg, border, fg);
         });
         if (bTex) textures.push(bTex);
-        var btn = document.createElement('a-plane');
+        const btn = document.createElement('a-plane');
         btn.setAttribute('class', 'aw-hit');
         btn.setAttribute('data-aw-portal-preview-btn', 'true');
         btn.setAttribute('width', '0.38');
@@ -1653,9 +1598,9 @@
         ringEl: ring,
         apertureEl: aperture,
         cardEl: card,
-        cardTex: cardTex,
+        cardTex,
         vrBarEl: vrBar,
-        textures: textures
+        textures
       };
 
       this._updatePreviewVisuals();
@@ -1663,9 +1608,9 @@
 
     _updatePreviewVisuals: function () {
       if (!this._preview || !this._placing) return;
-      var valid = Boolean(this._placing.validation && this._placing.validation.valid);
-      var color = valid ? COLOR_VALID : COLOR_INVALID;
-      var glow = valid ? COLOR_VALID_GLOW : '#cc2941';
+      const valid = Boolean(this._placing.validation && this._placing.validation.valid);
+      const color = valid ? COLOR_VALID : COLOR_INVALID;
+      const glow = valid ? COLOR_VALID_GLOW : '#cc2941';
 
       this._preview.footRingEl.setAttribute('material', 'color', color);
       this._preview.arrowEl.setAttribute('material', 'color', color);
@@ -1681,23 +1626,23 @@
 
     _refreshPreviewCard: function () {
       if (!this._preview || !this._preview.cardTex || !this._placing) return;
-      var p = this._placing;
-      var valid = Boolean(p.validation && p.validation.valid);
-      var statusText = valid ? '' : '\u2715 ' + p.validation.message;
-      var hintText = this._isInVR()
+      const p = this._placing;
+      const valid = Boolean(p.validation && p.validation.valid);
+      const statusText = valid ? '' : '\u2715 ' + p.validation.message;
+      const hintText = this._isInVR()
         ? 'Trigger: Place \u00b7 Grip: Rotate \u00b7 B: Cancel'
         : 'Click: Place \u00b7 Scroll / [ ]: Rotate \u00b7 Esc: Cancel';
 
-      var isShared = p.audience !== 'only-me';
-      var previewAccent = !valid ? COLOR_INVALID : (isShared ? COLOR_SHARED : COLOR_VALID);
-      var audienceHint = p.audience === 'friends' ? 'Verified friends only · ' : isShared ? 'Shared with room \u00b7 ' : '';
+      const isShared = p.audience !== 'only-me';
+      const previewAccent = !valid ? COLOR_INVALID : (isShared ? COLOR_SHARED : COLOR_VALID);
+      const audienceHint = p.audience === 'friends' ? 'Verified friends only · ' : isShared ? 'Shared with room \u00b7 ' : '';
       drawPortalCard(this._preview.cardTex.ctx, 768, 256, {
         title: p.title,
         origin: p.origin,
         audienceLabel: p.audienceLabel,
-        isShared: isShared,
+        isShared,
         accent: previewAccent,
-        statusText: statusText,
+        statusText,
         isInvalid: !valid,
         hintText: audienceHint + hintText
       });
@@ -1713,31 +1658,28 @@
       this._preview = null;
     },
 
-    // --- Internal: Placed Portals ---
-
     _createPortalRecord: function (cfg) {
-      var self = this;
-      var id = 'aw-portal-' + (++this._portalSeq);
-      var now = Date.now();
-      var expiresAt = now + cfg.ttl * 1000;
+      const self = this;
+      const id = 'aw-portal-' + (++this._portalSeq);
+      const now = Date.now();
+      const expiresAt = now + cfg.ttl * 1000;
 
-      var root = document.createElement('a-entity');
+      const root = document.createElement('a-entity');
       root.setAttribute('data-aw-portal-id', id);
       root.setAttribute('position', cfg.position.x + ' ' + cfg.position.y + ' ' + cfg.position.z);
       root.setAttribute('rotation', '0 ' + (cfg.rotationY * RAD2DEG) + ' 0');
 
-      var textures = [];
+      const textures = [];
 
-      // Threshold base disc + glowing rim
-      var base = document.createElement('a-circle');
+      const base = document.createElement('a-circle');
       base.setAttribute('radius', '0.72');
       base.setAttribute('rotation', '-90 0 0');
       base.setAttribute('position', '0 0.015 0');
       base.setAttribute('material', 'color: #101b29; roughness: 0.85; side: double');
       root.appendChild(base);
 
-      var portalAccent = cfg.audience !== 'only-me' ? COLOR_SHARED : COLOR_VALID;
-      var baseRim = document.createElement('a-ring');
+      const portalAccent = cfg.audience !== 'only-me' ? COLOR_SHARED : COLOR_VALID;
+      const baseRim = document.createElement('a-ring');
       baseRim.setAttribute('radius-inner', '0.66');
       baseRim.setAttribute('radius-outer', '0.74');
       baseRim.setAttribute('rotation', '-90 0 0');
@@ -1745,8 +1687,7 @@
       baseRim.setAttribute('material', 'color: ' + portalAccent + '; shader: flat; opacity: 0.78; side: double; transparent: true');
       root.appendChild(baseRim);
 
-      // Outer metallic arch
-      var outerArch = document.createElement('a-torus');
+      const outerArch = document.createElement('a-torus');
       outerArch.setAttribute('radius', '0.68');
       outerArch.setAttribute('radius-tubular', '0.055');
       outerArch.setAttribute('segments-radial', '14');
@@ -1756,8 +1697,7 @@
       outerArch.setAttribute('material', 'color: ' + COLOR_FRAME + '; metalness: 0.55; roughness: 0.35; emissive: #0e3b3a; emissiveIntensity: 0.4');
       root.appendChild(outerArch);
 
-      // Inner glowing rim
-      var innerRim = document.createElement('a-torus');
+      const innerRim = document.createElement('a-torus');
       innerRim.setAttribute('radius', '0.63');
       innerRim.setAttribute('radius-tubular', '0.022');
       innerRim.setAttribute('segments-radial', '10');
@@ -1767,10 +1707,9 @@
       innerRim.setAttribute('material', 'color: #7cffd5; emissive: #3ef0c2; emissiveIntensity: 0.85; shader: flat');
       root.appendChild(innerRim);
 
-      // Portal interior aperture (.aw-hit -> opens deliberate confirmation)
-      var apertureTex = createCanvasTexture(256, 256, drawApertureTexture);
+      const apertureTex = createCanvasTexture(256, 256, drawApertureTexture);
       if (apertureTex) textures.push(apertureTex);
-      var aperture = document.createElement('a-circle');
+      const aperture = document.createElement('a-circle');
       aperture.setAttribute('class', 'aw-hit');
       aperture.setAttribute('data-aw-portal-id', id);
       aperture.setAttribute('data-aw-portal-action', 'aperture');
@@ -1782,10 +1721,9 @@
       applyPlaneCanvasTexture(aperture, apertureTex, 0.78);
       root.appendChild(aperture);
 
-      // Destination origin & countdown header plaque
-      var cardTex = createCanvasTexture(768, 224, function () {});
+      const cardTex = createCanvasTexture(768, 224, function () {});
       if (cardTex) textures.push(cardTex);
-      var card = document.createElement('a-plane');
+      const card = document.createElement('a-plane');
       card.setAttribute('width', '1.72');
       card.setAttribute('height', '0.50');
       card.setAttribute('position', '0 2.50 0.01');
@@ -1793,7 +1731,7 @@
       applyPlaneCanvasTexture(card, cardTex, 1);
       root.appendChild(card);
 
-      var cardBack = document.createElement('a-plane');
+      const cardBack = document.createElement('a-plane');
       cardBack.setAttribute('width', '1.72');
       cardBack.setAttribute('height', '0.50');
       cardBack.setAttribute('position', '0 2.50 -0.01');
@@ -1802,17 +1740,16 @@
       applyPlaneCanvasTexture(cardBack, cardTex, 1);
       root.appendChild(cardBack);
 
-      // Interactive Enter & Dismiss buttons mounted cleanly at chest height
-      var enterTex = createCanvasTexture(320, 112, function (ctx, w, h) {
+      const enterTex = createCanvasTexture(320, 112, function (ctx, w, h) {
         drawButtonTexture(ctx, w, h, 'Enter \u2192', '#26cfa0', '#8cffdf', '#07181d');
       });
-      var dismissTex = createCanvasTexture(320, 96, function (ctx, w, h) {
+      const dismissTex = createCanvasTexture(320, 96, function (ctx, w, h) {
         drawButtonTexture(ctx, w, h, cfg.isRemote ? 'Hide \u00d7' : 'Dismiss \u00d7', 'rgba(42, 18, 28, 0.94)', '#ff6b7a', '#ffd0d6');
       });
       if (enterTex) textures.push(enterTex);
       if (dismissTex) textures.push(dismissTex);
 
-      var enterBtn = document.createElement('a-plane');
+      const enterBtn = document.createElement('a-plane');
       enterBtn.setAttribute('class', 'aw-hit');
       enterBtn.setAttribute('data-aw-portal-id', id);
       enterBtn.setAttribute('data-aw-portal-action', 'enter');
@@ -1823,7 +1760,7 @@
       applyPlaneCanvasTexture(enterBtn, enterTex, 1);
       root.appendChild(enterBtn);
 
-      var dismissBtn = document.createElement('a-plane');
+      const dismissBtn = document.createElement('a-plane');
       dismissBtn.setAttribute('class', 'aw-hit');
       dismissBtn.setAttribute('data-aw-portal-id', id);
       dismissBtn.setAttribute('data-aw-portal-action', 'dismiss');
@@ -1834,8 +1771,7 @@
       applyPlaneCanvasTexture(dismissBtn, dismissTex, 1);
       root.appendChild(dismissBtn);
 
-      // XR laser-controls click & hover listeners
-      var bindXRHit = function (el, action) {
+      const bindXRHit = function (el, action) {
         el.addEventListener('click', function (evt) {
           if (self._menuOpen || self._placing) return;
           if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
@@ -1859,8 +1795,8 @@
 
       this._containerEl.appendChild(root);
 
-      var portal = {
-        id: id,
+      const portal = {
+        id,
         url: cfg.url,
         origin: cfg.origin,
         hostname: cfg.hostname,
@@ -1876,13 +1812,13 @@
         position: { x: cfg.position.x, y: cfg.position.y, z: cfg.position.z },
         rotationY: cfg.rotationY,
         createdAt: now,
-        expiresAt: expiresAt,
+        expiresAt,
         el: root,
         apertureEl: aperture,
         enterBtnEl: enterBtn,
         dismissBtnEl: dismissBtn,
-        cardTex: cardTex,
-        textures: textures,
+        cardTex,
+        textures,
         hitTargets: [
           { el: enterBtn, action: 'enter', portalId: id },
           { el: dismissBtn, action: 'dismiss', portalId: id },
@@ -1900,7 +1836,7 @@
       this._portals.set(id, portal);
       this._refreshPortalCard(portal, now);
 
-      var snap = snapshotPortal(portal);
+      const snap = snapshotPortal(portal);
       this._emit(portal.isRemote ? 'aw-portal-remote-placed' : 'aw-portal-placed', snap);
       return snap;
     },
@@ -1910,9 +1846,9 @@
       if (portal.el) {
         portal.el.setAttribute('visible', portal.hidden ? 'false' : 'true');
       }
-      var hitEls = [portal.apertureEl, portal.enterBtnEl, portal.dismissBtnEl];
-      for (var i = 0; i < hitEls.length; i++) {
-        var el = hitEls[i];
+      const hitEls = [portal.apertureEl, portal.enterBtnEl, portal.dismissBtnEl];
+      for (let i = 0; i < hitEls.length; i++) {
+        const el = hitEls[i];
         if (!el) continue;
         if (portal.hidden) {
           el.setAttribute('class', '');
@@ -1924,9 +1860,9 @@
 
     _refreshRaycasters: function () {
       if (!this.el || typeof this.el.querySelectorAll !== 'function') return;
-      var rays = this.el.querySelectorAll('[raycaster]');
-      for (var i = 0; i < rays.length; i++) {
-        var comp = rays[i].components && rays[i].components.raycaster;
+      const rays = this.el.querySelectorAll('[raycaster]');
+      for (let i = 0; i < rays.length; i++) {
+        const comp = rays[i].components && rays[i].components.raycaster;
         if (comp && typeof comp.refreshObjects === 'function') {
           comp.refreshObjects();
         }
@@ -1935,18 +1871,18 @@
 
     _refreshPortalCard: function (portal, now) {
       if (!portal.cardTex) return;
-      var rem = portal.expiresAt - now;
-      var isShared = portal.audience !== 'only-me';
-      var subtitle = portal.isRemote && portal.ownerLabel
+      const rem = portal.expiresAt - now;
+      const isShared = portal.audience !== 'only-me';
+      const subtitle = portal.isRemote && portal.ownerLabel
         ? 'From ' + portal.ownerLabel
         : null;
       drawPortalCard(portal.cardTex.ctx, 768, 224, {
         title: portal.title,
         origin: portal.origin,
         displayPath: portal.displayPath,
-        subtitle: subtitle,
+        subtitle,
         audienceLabel: portal.audienceLabel,
-        isShared: isShared,
+        isShared,
         accent: rem <= 30000 ? '#ffb86c' : (isShared ? COLOR_SHARED : COLOR_VALID),
         countdown: formatCountdown(rem),
         expiringSoon: rem <= 30000
@@ -1954,17 +1890,17 @@
       portal.cardTex.texture.needsUpdate = true;
     },
 
-    _tickPortals: function (now, time, dt) {
-      var expiredIds = [];
-      var shouldUpdateCountdown = now - this._lastCountdownTick >= 1000;
+    _tickPortals: function (now, _time, dt) {
+      const expiredIds = [];
+      const shouldUpdateCountdown = now - this._lastCountdownTick >= 1000;
       if (shouldUpdateCountdown) {
         this._lastCountdownTick = now;
       }
 
-      var checkWalk = !this._menuOpen && !this._placing && !this._confirmPortalId && !this._navigating;
-      var viewerPos = checkWalk ? this._getViewerPosition() : null;
-      var viewerFwd = checkWalk ? this._getCameraForwardXZ() : null;
-      var self = this;
+      const checkWalk = !this._menuOpen && !this._placing && !this._confirmPortalId && !this._navigating;
+      const viewerPos = checkWalk ? this._getViewerPosition() : null;
+      const viewerFwd = checkWalk ? this._getCameraForwardXZ() : null;
+      const self = this;
 
       this._portals.forEach(function (portal) {
         if (now >= portal.expiresAt) {
@@ -1976,11 +1912,10 @@
           self._refreshPortalCard(portal, now);
         }
 
-        // Gentle portal vortex spin
         if (portal.apertureEl && portal.apertureEl.object3D) {
-          // Rotate the texture, not the nonuniformly scaled ellipse.
-          var mesh = portal.apertureEl.getObject3D('mesh');
-          var map = mesh && mesh.material && mesh.material.map;
+
+          const mesh = portal.apertureEl.getObject3D('mesh');
+          const map = mesh && mesh.material && mesh.material.map;
           if (map && map.center) {
             map.center.set(0.5, 0.5);
             map.rotation += dt * 0.45;
@@ -1992,29 +1927,27 @@
         }
       });
 
-      for (var i = 0; i < expiredIds.length; i++) {
+      for (let i = 0; i < expiredIds.length; i++) {
         this.dismissPortal(expiredIds[i], 'expired');
       }
     },
 
     _checkPortalWalkThrough: function (portal, viewerPos, viewerFwd, now) {
-      var dx = viewerPos.x - portal.position.x;
-      var dz = viewerPos.z - portal.position.z;
-      var dist = Math.hypot(dx, dz);
+      const dx = viewerPos.x - portal.position.x;
+      const dz = viewerPos.z - portal.position.z;
+      const dist = Math.hypot(dx, dz);
 
-      // Must be observed outside portal clearance before walk-through can ever arm
-      var outsideThreshold = Math.max(1.1, this.data.minDistance * 0.8);
+      const outsideThreshold = Math.max(1.1, this.data.minDistance * 0.8);
       if (dist >= outsideThreshold) {
         portal.wasOutside = true;
       }
 
-      // Compute viewer position in portal's local horizontal space
-      var cos = Math.cos(portal.rotationY);
-      var sin = Math.sin(portal.rotationY);
-      var localX = dx * cos - dz * sin;
-      var localZ = dx * sin + dz * cos;
+      const cos = Math.cos(portal.rotationY);
+      const sin = Math.sin(portal.rotationY);
+      const localX = dx * cos - dz * sin;
+      const localZ = dx * sin + dz * cos;
 
-      var prevZ = portal.lastLocalZ;
+      const prevZ = portal.lastLocalZ;
       portal.lastLocalZ = localZ;
 
       if (this.data.walkEntry === 'off') return;
@@ -2023,19 +1956,17 @@
       if (now - portal.lastWalkPromptAt < 3000) return;
       if (prevZ === null) return;
 
-      // Crossed the doorway plane (z=0) inside the aperture bounds
-      var crossed = (prevZ > 0 && localZ <= 0) || (prevZ < 0 && localZ >= 0);
+      const crossed = (prevZ > 0 && localZ <= 0) || (prevZ < 0 && localZ >= 0);
       if (!crossed) return;
       if (Math.abs(localX) > 0.62) return;
       if (Math.abs(viewerPos.y - (portal.position.y + 1.15)) > 1.25) return;
 
-      // Require roughly forward-facing entry (prevents accidental backing into a portal)
       if (viewerFwd) {
-        var normalX = Math.sin(portal.rotationY);
-        var normalZ = Math.cos(portal.rotationY);
-        // Expected traversal direction is opposite the side we came from
-        var travelSign = prevZ > 0 ? -1 : 1;
-        var dot = viewerFwd.x * (normalX * travelSign) + viewerFwd.z * (normalZ * travelSign);
+        const normalX = Math.sin(portal.rotationY);
+        const normalZ = Math.cos(portal.rotationY);
+
+        const travelSign = prevZ > 0 ? -1 : 1;
+        const dot = viewerFwd.x * (normalX * travelSign) + viewerFwd.z * (normalZ * travelSign);
         if (dot < 0.2) return;
       }
 
@@ -2044,7 +1975,7 @@
     },
 
     _handlePortalAction: function (id, action, method) {
-      var portal = this._portals.get(id);
+      const portal = this._portals.get(id);
       if (!portal || portal.hidden) return;
       if (action === 'dismiss') {
         this.dismissPortal(id, 'user');
@@ -2059,53 +1990,51 @@
       }
     },
 
-    // --- Internal: Desktop, Touch & XR Input ---
-
     _bindControllers: function () {
-      var self = this;
-      var bindOne = function (selector, hand) {
-        var el = self.el.querySelector ? self.el.querySelector(selector) : null;
+      const self = this;
+      const bindOne = function (selector, hand) {
+        const el = self.el.querySelector ? self.el.querySelector(selector) : null;
         if (!el) return;
 
-        var onConnected = function () {
+        const onConnected = function () {
           self._connectedHands[hand] = true;
           self._activeHand = hand;
         };
-        var onDisconnected = function () {
+        const onDisconnected = function () {
           self._connectedHands[hand] = false;
         };
-        var onTrigger = function () {
+        const onTrigger = function () {
           if (!self._placing || self._menuOpen) return;
           self._activeHand = hand;
-          // If raycaster is currently aiming at one of the preview VR buttons, let click handle it
+
           if (self._isControllerHittingPreviewButton(el)) {
             return;
           }
           self.confirmPlacement();
         };
-        var onBButton = function () {
+        const onBButton = function () {
           if (self._placing) {
             self.cancelPlacement('user');
           } else if (self._confirmPortalId) {
             self.closeConfirm();
           }
         };
-        var onGrip = function () {
+        const onGrip = function () {
           if (self._placing) {
             self.rotatePreview(hand === 'right' ? 15 : -15);
           }
         };
 
-        var pairs = [
+        const pairs = [
           ['controllerconnected', onConnected],
           ['controllerdisconnected', onDisconnected],
           ['triggerdown', onTrigger],
           ['bbuttondown', onBButton],
           ['gripdown', onGrip]
         ];
-        for (var i = 0; i < pairs.length; i++) {
+        for (let i = 0; i < pairs.length; i++) {
           el.addEventListener(pairs[i][0], pairs[i][1]);
-          self._controllerListeners.push({ el: el, event: pairs[i][0], fn: pairs[i][1] });
+          self._controllerListeners.push({ el, event: pairs[i][0], fn: pairs[i][1] });
         }
       };
 
@@ -2114,18 +2043,18 @@
     },
 
     _unbindControllers: function () {
-      for (var i = 0; i < this._controllerListeners.length; i++) {
-        var item = this._controllerListeners[i];
+      for (let i = 0; i < this._controllerListeners.length; i++) {
+        const item = this._controllerListeners[i];
         item.el.removeEventListener(item.event, item.fn);
       }
       this._controllerListeners = [];
     },
 
     _isControllerHittingPreviewButton: function (ctrlEl) {
-      var rc = ctrlEl && ctrlEl.components && ctrlEl.components.raycaster;
+      const rc = ctrlEl && ctrlEl.components && ctrlEl.components.raycaster;
       if (!rc || !rc.intersectedEls) return false;
-      for (var i = 0; i < rc.intersectedEls.length; i++) {
-        var hitEl = rc.intersectedEls[i];
+      for (let i = 0; i < rc.intersectedEls.length; i++) {
+        const hitEl = rc.intersectedEls[i];
         if (hitEl && hitEl.getAttribute && hitEl.getAttribute('data-aw-portal-preview-btn') === 'true') {
           return true;
         }
@@ -2162,9 +2091,9 @@
 
     _handlePointerMove: function (evt) {
       if (this._isInVR()) return;
-      var canvas = this._getCanvas();
+      const canvas = this._getCanvas();
       if (!canvas) return;
-      var rect = canvas.getBoundingClientRect();
+      const rect = canvas.getBoundingClientRect();
       if (!rect || rect.width <= 0 || rect.height <= 0) return;
 
       this._pointerNdc.x = ((evt.clientX - rect.left) / rect.width) * 2 - 1;
@@ -2177,7 +2106,7 @@
       }
 
       if (!this._menuOpen && !this._confirmPortalId && this._portals.size > 0 && evt.target === canvas) {
-        var hit = this._raycastPortalsDesktop(this._pointerNdc);
+        const hit = this._raycastPortalsDesktop(this._pointerNdc);
         this._setDesktopHover(hit);
       } else if (this._hoverPortalHit) {
         this._setDesktopHover(null);
@@ -2186,7 +2115,7 @@
 
     _handlePointerDown: function (evt) {
       if (this._isInVR()) return;
-      var canvas = this._getCanvas();
+      const canvas = this._getCanvas();
       if (!canvas || evt.target !== canvas) return;
       if (evt.button !== 0 && evt.button !== 2) return;
 
@@ -2201,23 +2130,22 @@
 
     _handlePointerUp: function (evt) {
       if (this._isInVR()) return;
-      var down = this._pointerDownInfo;
+      const down = this._pointerDownInfo;
       this._pointerDownInfo = null;
       if (!down) return;
 
-      var canvas = this._getCanvas();
+      const canvas = this._getCanvas();
       if (!canvas || evt.target !== canvas) return;
 
-      var moveDist = Math.hypot(evt.clientX - down.x, evt.clientY - down.y);
-      if (moveDist > 8) return; // Dragged to look around — do not click/place
+      const moveDist = Math.hypot(evt.clientX - down.x, evt.clientY - down.y);
+      if (moveDist > 8) return;
 
-      var rect = canvas.getBoundingClientRect();
+      const rect = canvas.getBoundingClientRect();
       if (rect && rect.width > 0 && rect.height > 0) {
         this._pointerNdc.x = ((evt.clientX - rect.left) / rect.width) * 2 - 1;
         this._pointerNdc.y = -((evt.clientY - rect.top) / rect.height) * 2 + 1;
       }
 
-      // Placement mode pointer handling
       if (this._placing && !this._menuOpen) {
         if (down.button === 2) {
           this.cancelPlacement('user');
@@ -2226,13 +2154,13 @@
         if (down.button === 0) {
           this._hasPointerAim = true;
           this._placing.manualPoint = false;
-          var prevPoint = this._placing.point;
-          var aim = this._computeAimPoint();
+          const prevPoint = this._placing.point;
+          const aim = this._computeAimPoint();
           if (aim) {
             this._applyPreviewState(aim.point, aim.aimValid);
           }
           if (down.pointerType === 'touch') {
-            // On touch: first tap aims preview; tapping near current preview confirms (or use HUD Place button)
+
             if (prevPoint && aim && distXZ(prevPoint, aim.point) < 0.65) {
               this.confirmPlacement();
             }
@@ -2243,9 +2171,8 @@
         return;
       }
 
-      // Placed portal desktop/touch click raycast
       if (!this._menuOpen && !this._confirmPortalId && down.button === 0 && this._portals.size > 0) {
-        var hit = this._raycastPortalsDesktop(this._pointerNdc);
+        const hit = this._raycastPortalsDesktop(this._pointerNdc);
         if (hit) {
           this._handlePortalAction(hit.portalId, hit.action, down.pointerType === 'touch' ? 'touch' : 'click');
         }
@@ -2254,16 +2181,16 @@
 
     _handleWheel: function (evt) {
       if (!this._placing || this._menuOpen || this._isInVR()) return;
-      var canvas = this._getCanvas();
+      const canvas = this._getCanvas();
       if (!canvas || evt.target !== canvas) return;
       evt.preventDefault();
-      var step = evt.deltaY > 0 ? 15 : -15;
+      const step = evt.deltaY > 0 ? 15 : -15;
       this.rotatePreview(step);
     },
 
     _handleContextMenu: function (evt) {
       if (!this._placing || this._menuOpen || this._isInVR()) return;
-      var canvas = this._getCanvas();
+      const canvas = this._getCanvas();
       if (!canvas || evt.target !== canvas) return;
       evt.preventDefault();
       this.cancelPlacement('user');
@@ -2271,14 +2198,14 @@
 
     _raycastPortalsDesktop: function (ndc) {
       if (!this._raycaster || !this.el.camera) return null;
-      var meshes = [];
-      var meshToTarget = new Map();
+      const meshes = [];
+      const meshToTarget = new Map();
 
       this._portals.forEach(function (portal) {
         if (portal.hidden) return;
-        for (var i = 0; i < portal.hitTargets.length; i++) {
-          var target = portal.hitTargets[i];
-          var mesh = target.el && target.el.getObject3D && target.el.getObject3D('mesh');
+        for (let i = 0; i < portal.hitTargets.length; i++) {
+          const target = portal.hitTargets[i];
+          const mesh = target.el && target.el.getObject3D && target.el.getObject3D('mesh');
           if (mesh) {
             meshes.push(mesh);
             meshToTarget.set(mesh, target);
@@ -2288,7 +2215,7 @@
 
       if (meshes.length === 0) return null;
       this._raycaster.setFromCamera(ndc, this.el.camera);
-      var hits = this._raycaster.intersectObjects(meshes, false);
+      const hits = this._raycaster.intersectObjects(meshes, false);
       if (!hits || hits.length === 0) return null;
 
       return meshToTarget.get(hits[0].object) || null;
@@ -2300,7 +2227,7 @@
         this._hoverPortalHit.el.setAttribute('scale', '1 1 1');
       }
       this._hoverPortalHit = target;
-      var canvas = this._getCanvas();
+      const canvas = this._getCanvas();
       if (target) {
         if (target.action !== 'aperture') {
           target.el.setAttribute('scale', '1.07 1.07 1');
@@ -2316,14 +2243,12 @@
 
     _restoreCursor: function () {
       if (!this._cursorOwned) return;
-      var canvas = this._getCanvas();
+      const canvas = this._getCanvas();
       if (canvas && canvas.style.cursor === 'pointer') {
         canvas.style.cursor = '';
       }
       this._cursorOwned = false;
     },
-
-    // --- Internal: Navigation, Back & XR Re-entry ---
 
     _handleNavigationBlocked: function (portal, reason, message) {
       this._navigating = false;
@@ -2338,7 +2263,7 @@
         id: portal.id,
         url: portal.url,
         origin: portal.origin,
-        reason: reason
+        reason
       });
     },
 
@@ -2351,13 +2276,13 @@
       if (this._confirmPortalId) {
         this.closeConfirm();
       }
-      // Purge any portals that expired while away
-      var now = Date.now();
-      var expired = [];
+
+      const now = Date.now();
+      const expired = [];
       this._portals.forEach(function (p) {
         if (now >= p.expiresAt) expired.push(p.id);
       });
-      for (var i = 0; i < expired.length; i++) {
+      for (let i = 0; i < expired.length; i++) {
         this.dismissPortal(expired[i], 'expired');
       }
       if (evt && evt.persisted) {
@@ -2382,34 +2307,34 @@
             at: Date.now()
           }));
         }
-      } catch (err) {
-        // Ignore storage restrictions
+      } catch {
+
       }
     },
 
     _checkReturnBanner: function () {
-      var raw = null;
+      let raw = null;
       try {
         if (typeof sessionStorage !== 'undefined') {
           raw = sessionStorage.getItem(RETURN_STORAGE_KEY);
           if (raw) sessionStorage.removeItem(RETURN_STORAGE_KEY);
         }
-      } catch (err) {
+      } catch {
         return;
       }
       if (!raw) return;
 
-      var parsed;
+      let parsed;
       try {
         parsed = JSON.parse(raw);
-      } catch (err) {
+      } catch {
         return;
       }
       if (!parsed || !parsed.wasInVR || Date.now() - (parsed.at || 0) > 10 * 60 * 1000) {
         return;
       }
 
-      var self = this;
+      const self = this;
       this._showToast('Returned from ' + (parsed.toOrigin || 'destination') + '.', false, {
         label: 'Enter VR',
         onClick: function () {
@@ -2430,13 +2355,13 @@
 
     _endXRSessionSafely: function (session, timeoutMs) {
       return new Promise(function (resolve) {
-        var settled = false;
-        var done = function () {
+        let settled = false;
+        const done = function () {
           if (settled) return;
           settled = true;
           resolve();
         };
-        var timer = setTimeout(done, timeoutMs || 600);
+        const timer = setTimeout(done, timeoutMs || 600);
         try {
           Promise.resolve(session.end()).then(function () {
             clearTimeout(timer);
@@ -2445,36 +2370,33 @@
             clearTimeout(timer);
             done();
           });
-        } catch (err) {
+        } catch {
           clearTimeout(timer);
           done();
         }
       });
     },
 
-    // --- Internal: In-VR Confirm Panel ---
-
     _showVRConfirmPanel: function (portal) {
       this._destroyVRConfirmPanel();
-      var self = this;
-      var panel = document.createElement('a-entity');
+      const self = this;
+      const panel = document.createElement('a-entity');
       panel.setAttribute('data-aw-portal-vr-confirm', portal.id);
 
-      // After crossing, the portal itself is behind the visitor.
-      var eye = this._getViewerPosition();
-      var fwd = this._getCameraForwardXZ();
-      var yaw = Math.atan2(-fwd.x, -fwd.z);
+      const eye = this._getViewerPosition();
+      const fwd = this._getCameraForwardXZ();
+      const yaw = Math.atan2(-fwd.x, -fwd.z);
       panel.setAttribute('position', [eye.x + 1.6 * fwd.x, eye.y, eye.z + 1.6 * fwd.z].join(' '));
       panel.setAttribute('rotation', '0 ' + (yaw * RAD2DEG) + ' 0');
 
-      var textures = [];
-      var cardTex = createCanvasTexture(768, 240, function (ctx, w, h) {
-        var isShared = portal.audience !== 'only-me';
+      const textures = [];
+      const cardTex = createCanvasTexture(768, 240, function (ctx, w, h) {
+        const isShared = portal.audience !== 'only-me';
         drawPortalCard(ctx, w, h, {
           title: 'Enter ' + portal.title + '?',
           origin: portal.origin,
           audienceLabel: portal.audienceLabel,
-          isShared: isShared,
+          isShared,
           accent: isShared ? COLOR_SHARED : COLOR_VALID,
           statusText: portal.isRemote && portal.ownerLabel
             ? 'Shared by ' + portal.ownerLabel + ' \u00b7 Select Confirm to leave'
@@ -2484,7 +2406,7 @@
       });
       if (cardTex) textures.push(cardTex);
 
-      var card = document.createElement('a-plane');
+      const card = document.createElement('a-plane');
       card.setAttribute('width', '1.48');
       card.setAttribute('height', '0.46');
       card.setAttribute('position', '0 0.14 0');
@@ -2492,16 +2414,16 @@
       applyPlaneCanvasTexture(card, cardTex, 1);
       panel.appendChild(card);
 
-      var confirmTex = createCanvasTexture(300, 96, function (ctx, w, h) {
+      const confirmTex = createCanvasTexture(300, 96, function (ctx, w, h) {
         drawButtonTexture(ctx, w, h, 'Confirm Enter', '#26cfa0', '#8cffdf', '#07181d');
       });
-      var stayTex = createCanvasTexture(300, 96, function (ctx, w, h) {
+      const stayTex = createCanvasTexture(300, 96, function (ctx, w, h) {
         drawButtonTexture(ctx, w, h, 'Stay here', 'rgba(26,38,56,0.95)', '#8fa4bd', '#eef6ff');
       });
       if (confirmTex) textures.push(confirmTex);
       if (stayTex) textures.push(stayTex);
 
-      var confirmBtn = document.createElement('a-plane');
+      const confirmBtn = document.createElement('a-plane');
       confirmBtn.setAttribute('class', 'aw-hit');
       confirmBtn.setAttribute('width', '0.56');
       confirmBtn.setAttribute('height', '0.17');
@@ -2514,7 +2436,7 @@
       });
       panel.appendChild(confirmBtn);
 
-      var stayBtn = document.createElement('a-plane');
+      const stayBtn = document.createElement('a-plane');
       stayBtn.setAttribute('class', 'aw-hit');
       stayBtn.setAttribute('width', '0.56');
       stayBtn.setAttribute('height', '0.17');
@@ -2528,7 +2450,7 @@
       panel.appendChild(stayBtn);
 
       this._containerEl.appendChild(panel);
-      this._confirmVRPanel = { el: panel, textures: textures };
+      this._confirmVRPanel = { el: panel, textures };
     },
 
     _destroyVRConfirmPanel: function () {
@@ -2540,11 +2462,9 @@
       this._confirmVRPanel = null;
     },
 
-    // --- Internal: DOM HUD & Dialogs (Desktop/Touch + Blocked Fallback) ---
-
     _createOverlayRoot: function () {
       if (typeof document === 'undefined' || !document.body) return null;
-      var root = document.createElement('div');
+      const root = document.createElement('div');
       root.className = 'aw-portals-root';
       root.setAttribute('data-aw-portals-ui', '');
       document.body.appendChild(root);
@@ -2553,7 +2473,7 @@
 
     _updateHudVisibility: function () {
       if (!this._overlayRoot) return;
-      var hud = this._overlayRoot.querySelector('[data-aw-portals-hud]');
+      const hud = this._overlayRoot.querySelector('[data-aw-portals-hud]');
       if (hud) {
         hud.style.display = this._isInVR() ? 'none' : '';
       }
@@ -2563,11 +2483,11 @@
       if (!this._overlayRoot || !this._placing) return;
       this._clearPlacementHud();
 
-      var self = this;
-      var p = this._placing;
-      var valid = Boolean(p.validation && p.validation.valid);
+      const self = this;
+      const p = this._placing;
+      const valid = Boolean(p.validation && p.validation.valid);
 
-      var hud = document.createElement('div');
+      const hud = document.createElement('div');
       hud.className = 'aw-portals-hud' + (valid ? '' : ' is-invalid');
       hud.setAttribute('data-aw-portals-hud', '');
       hud.setAttribute('role', 'region');
@@ -2576,23 +2496,23 @@
         hud.style.display = 'none';
       }
 
-      var top = document.createElement('div');
+      const top = document.createElement('div');
       top.className = 'aw-portals-hud-top';
 
-      var dest = document.createElement('div');
+      const dest = document.createElement('div');
       dest.className = 'aw-portals-hud-dest';
 
-      var titleSpan = document.createElement('span');
+      const titleSpan = document.createElement('span');
       titleSpan.className = 'aw-portals-hud-title';
       titleSpan.textContent = p.title;
       dest.appendChild(titleSpan);
 
-      var originSpan = document.createElement('span');
+      const originSpan = document.createElement('span');
       originSpan.className = 'aw-portals-origin';
       originSpan.textContent = p.origin;
       dest.appendChild(originSpan);
 
-      var badge = document.createElement('span');
+      const badge = document.createElement('span');
       badge.className = 'aw-portals-badge' + (p.audience !== 'only-me' ? ' is-shared' : '');
       badge.setAttribute('data-aw-portals-audience', p.audience);
       badge.textContent = p.audienceLabel;
@@ -2600,30 +2520,30 @@
 
       top.appendChild(dest);
 
-      var status = document.createElement('div');
+      const status = document.createElement('div');
       status.className = 'aw-portals-status';
       status.textContent = valid ? '' : '\u2715 ' + p.validation.message;
       if (!valid) top.appendChild(status);
       hud.appendChild(top);
 
-      var actions = document.createElement('div');
+      const actions = document.createElement('div');
       actions.className = 'aw-portals-actions';
 
-      var rotLeft = document.createElement('button');
+      const rotLeft = document.createElement('button');
       rotLeft.type = 'button';
       rotLeft.className = 'aw-portals-btn';
       rotLeft.textContent = '\u27f2 -15\u00b0';
       rotLeft.addEventListener('click', function () { self.rotatePreview(-15); });
       actions.appendChild(rotLeft);
 
-      var rotRight = document.createElement('button');
+      const rotRight = document.createElement('button');
       rotRight.type = 'button';
       rotRight.className = 'aw-portals-btn';
       rotRight.textContent = '\u27f3 +15\u00b0';
       rotRight.addEventListener('click', function () { self.rotatePreview(15); });
       actions.appendChild(rotRight);
 
-      var confirmBtn = document.createElement('button');
+      const confirmBtn = document.createElement('button');
       confirmBtn.type = 'button';
       confirmBtn.className = 'aw-portals-btn aw-portals-btn-primary';
       confirmBtn.textContent = 'Place portal';
@@ -2631,7 +2551,7 @@
       confirmBtn.addEventListener('click', function () { self.confirmPlacement(); });
       actions.appendChild(confirmBtn);
 
-      var cancelBtn = document.createElement('button');
+      const cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
       cancelBtn.className = 'aw-portals-btn aw-portals-btn-danger';
       cancelBtn.textContent = 'Cancel';
@@ -2640,7 +2560,7 @@
 
       hud.appendChild(actions);
 
-      var hint = document.createElement('div');
+      const hint = document.createElement('div');
       hint.className = 'aw-portals-hint';
       hint.textContent = 'Aim at clear ground \u00b7 Drag to look \u00b7 Scroll or [ ] to rotate \u00b7 Click to place \u00b7 Esc to cancel';
       hud.appendChild(hint);
@@ -2650,7 +2570,7 @@
 
     _clearPlacementHud: function () {
       if (!this._overlayRoot) return;
-      var existing = this._overlayRoot.querySelector('[data-aw-portals-hud]');
+      const existing = this._overlayRoot.querySelector('[data-aw-portals-hud]');
       if (existing && existing.parentNode) {
         existing.parentNode.removeChild(existing);
       }
@@ -2660,66 +2580,65 @@
       if (!this._overlayRoot) return;
       this._clearConfirmDialog();
 
-      var self = this;
-      var backdrop = document.createElement('div');
+      const self = this;
+      const backdrop = document.createElement('div');
       backdrop.className = 'aw-portals-backdrop';
       backdrop.setAttribute('data-aw-portals-confirm', portal.id);
 
-      var dialog = document.createElement('div');
+      const dialog = document.createElement('div');
       dialog.className = 'aw-portals-dialog';
       dialog.setAttribute('role', 'dialog');
       dialog.setAttribute('aria-modal', 'true');
       dialog.setAttribute('aria-label', 'Enter portal destination');
 
-      var heading = document.createElement('h2');
+      const heading = document.createElement('h2');
       heading.textContent = isNavigating ? 'Travelling to ' + portal.title : 'Enter portal to ' + portal.title + '?';
       dialog.appendChild(heading);
 
-      var urlBox = document.createElement('div');
+      const urlBox = document.createElement('div');
       urlBox.className = 'aw-portals-url-box';
 
-      var originRow = document.createElement('div');
+      const originRow = document.createElement('div');
       originRow.style.display = 'flex';
       originRow.style.alignItems = 'center';
       originRow.style.justifyContent = 'space-between';
       originRow.style.gap = '8px';
 
-      var originEl = document.createElement('span');
+      const originEl = document.createElement('span');
       originEl.className = 'aw-portals-origin';
       originEl.setAttribute('data-aw-portals-origin', '');
       originEl.textContent = portal.origin;
       originRow.appendChild(originEl);
 
-      var badge = document.createElement('span');
+      const badge = document.createElement('span');
       badge.className = 'aw-portals-badge' + (portal.audience !== 'only-me' ? ' is-shared' : '');
       badge.textContent = portal.audienceLabel;
       originRow.appendChild(badge);
       urlBox.appendChild(originRow);
 
       if (portal.isRemote && portal.ownerLabel) {
-        var ownerLine = document.createElement('div');
+        const ownerLine = document.createElement('div');
         ownerLine.className = 'aw-portals-hint';
         ownerLine.setAttribute('data-aw-portals-owner', portal.ownerId || '');
         ownerLine.textContent = 'Shared by ' + portal.ownerLabel;
         urlBox.appendChild(ownerLine);
       }
 
-      var fullUrl = document.createElement('div');
+      const fullUrl = document.createElement('div');
       fullUrl.className = 'aw-portals-full-url';
       fullUrl.textContent = portal.url;
       urlBox.appendChild(fullUrl);
       dialog.appendChild(urlBox);
 
       if (noticeMessage) {
-        var notice = document.createElement('div');
+        const notice = document.createElement('div');
         notice.className = 'aw-portals-hint';
         notice.style.color = isNavigating ? '#9fffe4' : '#ffb3bc';
         notice.textContent = noticeMessage;
         dialog.appendChild(notice);
       }
 
-      // Ordinary clickable link — always present so standard browser navigation & Back keep working
-      var directLink = document.createElement('a');
+      const directLink = document.createElement('a');
       directLink.className = 'aw-portals-link';
       directLink.setAttribute('data-aw-portals-direct-link', '');
       directLink.href = portal.url;
@@ -2727,11 +2646,11 @@
       directLink.textContent = 'Open link directly: ' + portal.origin;
       dialog.appendChild(directLink);
 
-      var actions = document.createElement('div');
+      const actions = document.createElement('div');
       actions.className = 'aw-portals-actions';
 
       if (!isNavigating) {
-        var enterBtn = document.createElement('button');
+        const enterBtn = document.createElement('button');
         enterBtn.type = 'button';
         enterBtn.className = 'aw-portals-btn aw-portals-btn-primary';
         enterBtn.setAttribute('data-aw-portals-enter-btn', '');
@@ -2742,7 +2661,7 @@
         actions.appendChild(enterBtn);
       }
 
-      var stayBtn = document.createElement('button');
+      const stayBtn = document.createElement('button');
       stayBtn.type = 'button';
       stayBtn.className = 'aw-portals-btn';
       stayBtn.textContent = isNavigating ? 'Cancel' : 'Stay here';
@@ -2756,7 +2675,7 @@
       });
       actions.appendChild(stayBtn);
 
-      var dismissBtn = document.createElement('button');
+      const dismissBtn = document.createElement('button');
       dismissBtn.type = 'button';
       dismissBtn.className = 'aw-portals-btn aw-portals-btn-danger';
       dismissBtn.textContent = portal.isRemote ? 'Hide portal' : 'Dismiss portal';
@@ -2778,7 +2697,7 @@
 
     _clearConfirmDialog: function () {
       if (!this._overlayRoot) return;
-      var existing = this._overlayRoot.querySelector('[data-aw-portals-confirm]');
+      const existing = this._overlayRoot.querySelector('[data-aw-portals-confirm]');
       if (existing && existing.parentNode) {
         existing.parentNode.removeChild(existing);
       }
@@ -2786,7 +2705,7 @@
 
     _showToast: function (message, isError, actionBtn) {
       if (!this._overlayRoot) return;
-      var existing = this._overlayRoot.querySelector('[data-aw-portals-toast]');
+      const existing = this._overlayRoot.querySelector('[data-aw-portals-toast]');
       if (existing && existing.parentNode) {
         existing.parentNode.removeChild(existing);
       }
@@ -2795,17 +2714,17 @@
         this._toastTimer = null;
       }
 
-      var toast = document.createElement('div');
+      const toast = document.createElement('div');
       toast.className = 'aw-portals-toast' + (isError ? ' is-error' : '');
       toast.setAttribute('data-aw-portals-toast', '');
       toast.setAttribute('role', 'status');
 
-      var text = document.createElement('span');
+      const text = document.createElement('span');
       text.textContent = message;
       toast.appendChild(text);
 
       if (actionBtn && actionBtn.label && typeof actionBtn.onClick === 'function') {
-        var btn = document.createElement('button');
+        const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'aw-portals-btn aw-portals-btn-primary';
         btn.textContent = actionBtn.label;
@@ -2816,7 +2735,7 @@
         toast.appendChild(btn);
       }
 
-      var closeBtn = document.createElement('button');
+      const closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.className = 'aw-portals-btn';
       closeBtn.textContent = '\u00d7';
@@ -2828,13 +2747,11 @@
 
       this._overlayRoot.appendChild(toast);
 
-      var duration = actionBtn ? 10000 : 4000;
+      const duration = actionBtn ? 10000 : 4000;
       this._toastTimer = setTimeout(function () {
         if (toast.parentNode) toast.parentNode.removeChild(toast);
       }, duration);
     },
-
-    // --- Internal: Scene / Geometry Helpers ---
 
     _isInVR: function () {
       return Boolean((this.el && typeof this.el.is === 'function' && this.el.is('vr-mode')) || this._getActiveXRSession());
@@ -2845,18 +2762,18 @@
     },
 
     _getViewerPosition: function () {
-      var camEl = this.el.querySelector ? this.el.querySelector(this.data.cameraSelector) : null;
-      var pos = getEntityWorldPosition(camEl, this._tmpVecA);
+      const camEl = this.el.querySelector ? this.el.querySelector(this.data.cameraSelector) : null;
+      let pos = getEntityWorldPosition(camEl, this._tmpVecA);
       if (pos) return pos;
 
       if (this.el.camera && typeof this.el.camera.getWorldPosition === 'function') {
-        var v = this.el.camera.getWorldPosition(this._tmpVecA);
+        const v = this.el.camera.getWorldPosition(this._tmpVecA);
         if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) {
           return { x: v.x, y: v.y, z: v.z };
         }
       }
 
-      var rigEl = this.el.querySelector ? this.el.querySelector(this.data.rigSelector) : null;
+      const rigEl = this.el.querySelector ? this.el.querySelector(this.data.rigSelector) : null;
       pos = getEntityWorldPosition(rigEl, this._tmpVecA);
       if (pos) return pos;
 
@@ -2864,16 +2781,16 @@
     },
 
     _getCameraForwardXZ: function () {
-      var ray = this._getCameraForwardRay();
+      const ray = this._getCameraForwardRay();
       if (!ray) return { x: 0, z: -1 };
-      var len = Math.hypot(ray.direction.x, ray.direction.z);
+      const len = Math.hypot(ray.direction.x, ray.direction.z);
       if (len < 1e-4) return { x: 0, z: -1 };
       return { x: ray.direction.x / len, z: ray.direction.z / len };
     },
 
     _getCameraForwardRay: function () {
-      var obj = null;
-      var camEl = this.el.querySelector ? this.el.querySelector(this.data.cameraSelector) : null;
+      let obj = null;
+      const camEl = this.el.querySelector ? this.el.querySelector(this.data.cameraSelector) : null;
       if (camEl && camEl.object3D) {
         obj = camEl.object3D;
       } else if (this.el.camera) {
@@ -2885,9 +2802,9 @@
       if (typeof obj.updateWorldMatrix === 'function') {
         obj.updateWorldMatrix(true, false);
       }
-      var origin = obj.getWorldPosition(this._tmpVecA);
-      var quat = obj.getWorldQuaternion(this._tmpQuat);
-      var dir = this._tmpVecB.set(0, 0, -1).applyQuaternion(quat).normalize();
+      const origin = obj.getWorldPosition(this._tmpVecA);
+      const quat = obj.getWorldQuaternion(this._tmpQuat);
+      const dir = this._tmpVecB.set(0, 0, -1).applyQuaternion(quat).normalize();
       return {
         origin: { x: origin.x, y: origin.y, z: origin.z },
         direction: { x: dir.x, y: dir.y, z: dir.z }
@@ -2895,14 +2812,13 @@
     },
 
     _getControllerRay: function (hand) {
-      var selector = hand === 'left' ? this.data.leftHandSelector : this.data.rightHandSelector;
-      var ctrl = this.el.querySelector ? this.el.querySelector(selector) : null;
+      const selector = hand === 'left' ? this.data.leftHandSelector : this.data.rightHandSelector;
+      const ctrl = this.el.querySelector ? this.el.querySelector(selector) : null;
       if (!ctrl) return null;
 
-      // Prefer A-Frame raycaster's configured target ray if initialized
-      var rc = ctrl.components && ctrl.components.raycaster && ctrl.components.raycaster.raycaster;
+      const rc = ctrl.components && ctrl.components.raycaster && ctrl.components.raycaster.raycaster;
       if (rc && rc.ray && rc.ray.origin && rc.ray.direction) {
-        var dLen = Math.hypot(rc.ray.direction.x, rc.ray.direction.y, rc.ray.direction.z);
+        const dLen = Math.hypot(rc.ray.direction.x, rc.ray.direction.y, rc.ray.direction.z);
         if (dLen > 0.1) {
           return {
             origin: { x: rc.ray.origin.x, y: rc.ray.origin.y, z: rc.ray.origin.z },
@@ -2915,9 +2831,9 @@
         if (typeof ctrl.object3D.updateWorldMatrix === 'function') {
           ctrl.object3D.updateWorldMatrix(true, false);
         }
-        var origin = ctrl.object3D.getWorldPosition(this._tmpVecA);
-        var quat = ctrl.object3D.getWorldQuaternion(this._tmpQuat);
-        var dir = this._tmpVecB.set(0, 0, -1).applyQuaternion(quat).normalize();
+        const origin = ctrl.object3D.getWorldPosition(this._tmpVecA);
+        const quat = ctrl.object3D.getWorldQuaternion(this._tmpQuat);
+        const dir = this._tmpVecB.set(0, 0, -1).applyQuaternion(quat).normalize();
         return {
           origin: { x: origin.x, y: origin.y, z: origin.z },
           direction: { x: dir.x, y: dir.y, z: dir.z }
@@ -2927,9 +2843,9 @@
     },
 
     _getDefaultPreviewPoint: function () {
-      var viewer = this._getViewerPosition();
-      var fwd = this._getCameraForwardXZ();
-      var dist = Math.max(this.data.minDistance + 1.4, 3.0);
+      const viewer = this._getViewerPosition();
+      const fwd = this._getCameraForwardXZ();
+      const dist = Math.max(this.data.minDistance + 1.4, 3.0);
       return {
         x: viewer.x + fwd.x * dist,
         y: this.data.groundY,
@@ -2939,16 +2855,16 @@
 
     _emit: function (name, detail) {
       if (!this.el || typeof this.el.dispatchEvent !== 'function') return;
-      this.el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: detail }));
+      this.el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
     },
 
     _emitError: function (code, message, url) {
-      this._emit('aw-portal-error', { code: code, message: message, url: url || '' });
+      this._emit('aw-portal-error', { code, message, url: url || '' });
     }
   });
 
   function snapshotPortal(p) {
-    var snap = {
+    const snap = {
       id: p.id,
       url: p.url,
       origin: p.origin,
@@ -2971,7 +2887,7 @@
 
   function isEditableTarget(target) {
     if (!target) return false;
-    var tag = (target.tagName || '').toLowerCase();
+    const tag = (target.tagName || '').toLowerCase();
     return tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target.isContentEditable);
   }
 })();

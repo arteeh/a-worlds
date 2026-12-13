@@ -1,35 +1,26 @@
-/* A-Worlds Optional Self-Hosted HTTPS Picker (classic browser script, zero deps).
- *
- * Designed to be hosted on any static HTTPS origin (e.g. https://arteeh.com/picker/
- * or a user's own static host). Zero external scripts, zero cookies, zero automatic
- * network requests, zero secrets.
- *
- * Protocol: `aw-handoff:*` v1 over exact-origin `window.postMessage` (separate from
- * the browser extension `aw-client:*` protocol).
- */
 (function (root) {
   'use strict';
 
   if (!root || typeof root !== 'object') return;
 
-  var PROTOCOL_VERSION = 1;
-  var FILE_FORMAT = 'a-worlds-selection';
-  var MSG_READY = 'aw-handoff:ready';
-  var MSG_REQUEST = 'aw-handoff:request';
-  var MSG_RESULT = 'aw-handoff:result';
-  var STORAGE_KEY = 'aw.picker.store.v1';
+  const PROTOCOL_VERSION = 1;
+  const FILE_FORMAT = 'a-worlds-selection';
+  const MSG_READY = 'aw-handoff:ready';
+  const MSG_REQUEST = 'aw-handoff:request';
+  const MSG_RESULT = 'aw-handoff:result';
+  const STORAGE_KEY = 'aw.picker.store.v1';
 
-  var MAX_URL_LENGTH = 2048;
-  var MAX_NAME_LENGTH = 48;
-  var MAX_FILE_BYTES = 16384;
-  var SPEED_MIN = 1;
-  var SPEED_MAX = 5;
-  var ALLOWED_SNAP_ANGLES = [15, 30, 45];
-  var ALLOWED_CAPABILITIES = ['avatar', 'preferences', 'destination'];
-  var CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
-  var NONCE_RE = /^[0-9a-f]{32}$/;
+  const MAX_URL_LENGTH = 2048;
+  const MAX_NAME_LENGTH = 48;
+  const MAX_FILE_BYTES = 16384;
+  const SPEED_MIN = 1;
+  const SPEED_MAX = 5;
+  const ALLOWED_SNAP_ANGLES = [15, 30, 45];
+  const ALLOWED_CAPABILITIES = ['avatar', 'preferences', 'destination'];
+  const CONTROL_CHARS_RE = /[\p{Cc}]/u;
+  const NONCE_RE = /^[0-9a-f]{32}$/;
 
-  var FORBIDDEN_SECRET_KEYS = Object.create(null);
+  const FORBIDDEN_SECRET_KEYS = Object.create(null);
   [
     'privatekey', 'privkey', 'secret', 'secretkey', 'nsec', 'seed', 'mnemonic',
     'password', 'passwd', 'token', 'accesstoken', 'refreshtoken', 'cookie',
@@ -40,7 +31,7 @@
   function isPlainObject(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     if (Object.prototype.toString.call(value) !== '[object Object]') return false;
-    var proto = Object.getPrototypeOf(value);
+    const proto = Object.getPrototypeOf(value);
     return proto === null || Object.getPrototypeOf(proto) === null;
   }
 
@@ -51,9 +42,9 @@
   function isLoopbackOrigin(originStr) {
     if (typeof originStr !== 'string') return false;
     try {
-      var u = new URL(originStr);
+      const u = new URL(originStr);
       return u.protocol === 'http:' && isLoopbackHost(u.hostname);
-    } catch (err) {
+    } catch {
       return false;
     }
   }
@@ -63,17 +54,17 @@
   }
 
   function containsForbiddenKeys(value, depth) {
-    var d = depth || 0;
+    const d = depth || 0;
     if (d > 10 || !value || typeof value !== 'object') return false;
     if (Array.isArray(value)) {
-      for (var i = 0; i < value.length; i++) {
+      for (let i = 0; i < value.length; i++) {
         if (containsForbiddenKeys(value[i], d + 1)) return true;
       }
       return false;
     }
-    var keys = Object.keys(value);
-    for (var j = 0; j < keys.length; j++) {
-      var k = keys[j];
+    const keys = Object.keys(value);
+    for (let j = 0; j < keys.length; j++) {
+      const k = keys[j];
       if (FORBIDDEN_SECRET_KEYS[normalizeKey(k)]) return true;
       if (containsForbiddenKeys(value[k], d + 1)) return true;
     }
@@ -81,16 +72,16 @@
   }
 
   function validateHttpsUrl(value, opts) {
-    var allowLocalhost = Boolean(opts && opts.allowLocalhost);
+    const allowLocalhost = Boolean(opts && opts.allowLocalhost);
     if (typeof value !== 'string') return { ok: false, error: 'url-not-string' };
-    var trimmed = value.trim();
+    const trimmed = value.trim();
     if (!trimmed) return { ok: false, error: 'url-empty' };
     if (trimmed.length > MAX_URL_LENGTH) return { ok: false, error: 'url-too-long' };
     if (CONTROL_CHARS_RE.test(trimmed)) return { ok: false, error: 'url-control-chars' };
-    var parsed;
+    let parsed;
     try {
       parsed = new URL(trimmed);
-    } catch (err) {
+    } catch {
       return { ok: false, error: 'url-invalid' };
     }
     if (parsed.username || parsed.password) {
@@ -98,9 +89,7 @@
     }
     if (parsed.protocol === 'https:') {
       if (!parsed.hostname) return { ok: false, error: 'url-missing-host' };
-    } else if (allowLocalhost && parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname)) {
-      // Loopback http permitted only when explicitly allowed for local testing.
-    } else {
+    } else if (!(allowLocalhost && parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname))) {
       return { ok: false, error: 'url-scheme-forbidden' };
     }
     if (parsed.href.length > MAX_URL_LENGTH) return { ok: false, error: 'url-too-long' };
@@ -109,7 +98,7 @@
 
   function sanitizeName(value) {
     if (typeof value !== 'string') return { ok: false, error: 'name-not-string' };
-    var trimmed = value.trim();
+    const trimmed = value.trim();
     if (!trimmed) return { ok: false, error: 'name-empty' };
     if (trimmed.length > MAX_NAME_LENGTH) return { ok: false, error: 'name-too-long' };
     if (CONTROL_CHARS_RE.test(trimmed)) return { ok: false, error: 'name-control-chars' };
@@ -120,24 +109,24 @@
     if (!isPlainObject(input)) return { ok: false, error: 'selection-not-object' };
     if (containsForbiddenKeys(input, 0)) return { ok: false, error: 'forbidden-secret-field' };
 
-    var urlOpts = { allowLocalhost: Boolean(opts && opts.allowLocalhost) };
-    var topKeys = Object.keys(input);
-    for (var i = 0; i < topKeys.length; i++) {
+    const urlOpts = { allowLocalhost: Boolean(opts && opts.allowLocalhost) };
+    const topKeys = Object.keys(input);
+    for (let i = 0; i < topKeys.length; i++) {
       if (ALLOWED_CAPABILITIES.indexOf(topKeys[i]) === -1) {
         return { ok: false, error: 'unknown-selection-field:' + topKeys[i] };
       }
     }
 
-    var clean = {};
-    var count = 0;
+    const clean = {};
+    let count = 0;
 
     if (Object.prototype.hasOwnProperty.call(input, 'avatar') && input.avatar !== undefined) {
       if (!isPlainObject(input.avatar)) return { ok: false, error: 'avatar-not-object' };
-      var aKeys = Object.keys(input.avatar);
-      for (var a = 0; a < aKeys.length; a++) {
+      const aKeys = Object.keys(input.avatar);
+      for (let a = 0; a < aKeys.length; a++) {
         if (aKeys[a] !== 'url') return { ok: false, error: 'unknown-avatar-field:' + aKeys[a] };
       }
-      var avatarUrl = validateHttpsUrl(input.avatar.url, urlOpts);
+      const avatarUrl = validateHttpsUrl(input.avatar.url, urlOpts);
       if (!avatarUrl.ok) return { ok: false, error: 'avatar-' + avatarUrl.error };
       clean.avatar = { url: avatarUrl.url };
       count++;
@@ -145,20 +134,20 @@
 
     if (Object.prototype.hasOwnProperty.call(input, 'preferences') && input.preferences !== undefined) {
       if (!isPlainObject(input.preferences)) return { ok: false, error: 'preferences-not-object' };
-      var pKeys = Object.keys(input.preferences);
-      var cleanPrefs = {};
-      var pCount = 0;
-      for (var p = 0; p < pKeys.length; p++) {
-        var pk = pKeys[p];
+      const pKeys = Object.keys(input.preferences);
+      const cleanPrefs = {};
+      let pCount = 0;
+      for (let p = 0; p < pKeys.length; p++) {
+        const pk = pKeys[p];
         if (pk === 'speed') {
-          var speed = input.preferences.speed;
+          const speed = input.preferences.speed;
           if (typeof speed !== 'number' || !Number.isFinite(speed) || speed < SPEED_MIN || speed > SPEED_MAX) {
             return { ok: false, error: 'preferences-speed-invalid' };
           }
           cleanPrefs.speed = Math.round(speed * 100) / 100;
           pCount++;
         } else if (pk === 'snapAngle') {
-          var snap = input.preferences.snapAngle;
+          const snap = input.preferences.snapAngle;
           if (typeof snap !== 'number' || ALLOWED_SNAP_ANGLES.indexOf(snap) === -1) {
             return { ok: false, error: 'preferences-snapAngle-invalid' };
           }
@@ -175,15 +164,15 @@
 
     if (Object.prototype.hasOwnProperty.call(input, 'destination') && input.destination !== undefined) {
       if (!isPlainObject(input.destination)) return { ok: false, error: 'destination-not-object' };
-      var dKeys = Object.keys(input.destination);
-      for (var d = 0; d < dKeys.length; d++) {
+      const dKeys = Object.keys(input.destination);
+      for (let d = 0; d < dKeys.length; d++) {
         if (dKeys[d] !== 'name' && dKeys[d] !== 'url') {
           return { ok: false, error: 'unknown-destination-field:' + dKeys[d] };
         }
       }
-      var dName = sanitizeName(input.destination.name);
+      const dName = sanitizeName(input.destination.name);
       if (!dName.ok) return { ok: false, error: 'destination-' + dName.error };
-      var dUrl = validateHttpsUrl(input.destination.url, urlOpts);
+      const dUrl = validateHttpsUrl(input.destination.url, urlOpts);
       if (!dUrl.ok) return { ok: false, error: 'destination-' + dUrl.error };
       clean.destination = { name: dName.name, url: dUrl.url };
       count++;
@@ -194,7 +183,7 @@
   }
 
   function serializeSelectionFile(selection, opts) {
-    var check = sanitizeSelection(selection, opts);
+    const check = sanitizeSelection(selection, opts);
     if (!check.ok) return { ok: false, error: check.error };
     return {
       ok: true,
@@ -217,16 +206,16 @@
   function parseSelectionFile(text, opts) {
     if (typeof text !== 'string') return { ok: false, error: 'file-not-string' };
     if (utf8ByteLength(text) > MAX_FILE_BYTES) return { ok: false, error: 'file-too-large' };
-    var parsed;
+    let parsed;
     try {
       parsed = JSON.parse(text);
-    } catch (err) {
+    } catch {
       return { ok: false, error: 'file-invalid-json' };
     }
     if (!isPlainObject(parsed)) return { ok: false, error: 'file-not-object' };
     if (containsForbiddenKeys(parsed, 0)) return { ok: false, error: 'forbidden-secret-field' };
-    var keys = Object.keys(parsed);
-    for (var i = 0; i < keys.length; i++) {
+    const keys = Object.keys(parsed);
+    for (let i = 0; i < keys.length; i++) {
       if (keys[i] !== 'format' && keys[i] !== 'version' && keys[i] !== 'selection') {
         return { ok: false, error: 'unknown-file-field:' + keys[i] };
       }
@@ -237,21 +226,21 @@
   }
 
   function parseRecipientParam(search, pickerOrigin) {
-    var params = new URLSearchParams(search || '');
+    const params = new URLSearchParams(search || '');
     if (params.get('aw_handoff') !== '1') {
       return { mode: 'standalone', ok: true, recipientOrigin: null };
     }
-    var version = params.get('v');
+    const version = params.get('v');
     if (version !== String(PROTOCOL_VERSION)) {
       return { mode: 'handoff', ok: false, error: 'unsupported-version', recipientOrigin: null };
     }
-    var raw = params.get('recipient');
+    const raw = params.get('recipient');
     if (!raw) {
       return { mode: 'handoff', ok: false, error: 'missing-recipient', recipientOrigin: null };
     }
-    // Only allow loopback http recipients when the picker itself runs on loopback http.
-    var allowLocalhost = isLoopbackOrigin(pickerOrigin);
-    var check = validateHttpsUrl(raw, { allowLocalhost: allowLocalhost });
+
+    const allowLocalhost = isLoopbackOrigin(pickerOrigin);
+    const check = validateHttpsUrl(raw, { allowLocalhost });
     if (!check.ok || check.origin !== raw.trim()) {
       return { mode: 'handoff', ok: false, error: 'invalid-recipient-origin', recipientOrigin: null };
     }
@@ -259,7 +248,7 @@
       mode: 'handoff',
       ok: true,
       recipientOrigin: check.origin,
-      allowLocalhost: allowLocalhost
+      allowLocalhost
     };
   }
 
@@ -275,24 +264,24 @@
   }
 
   function createStore(storage, opts) {
-    var allowLocalhost = Boolean(opts && opts.allowLocalhost);
-    var state = createDefaultStore();
+    const allowLocalhost = Boolean(opts && opts.allowLocalhost);
+    let state = createDefaultStore();
 
     function load() {
       if (!storage || typeof storage.getItem !== 'function') return cloneState();
       try {
-        var raw = storage.getItem(STORAGE_KEY);
+        const raw = storage.getItem(STORAGE_KEY);
         if (!raw) return cloneState();
-        var parsed = JSON.parse(raw);
+        const parsed = JSON.parse(raw);
         if (!isPlainObject(parsed)) return cloneState();
-        var next = createDefaultStore();
+        const next = createDefaultStore();
         if (Array.isArray(parsed.avatars)) {
           next.avatars = [];
-          for (var i = 0; i < parsed.avatars.length && next.avatars.length < 32; i++) {
-            var a = parsed.avatars[i];
+          for (let i = 0; i < parsed.avatars.length && next.avatars.length < 32; i++) {
+            const a = parsed.avatars[i];
             if (!isPlainObject(a)) continue;
-            var aName = sanitizeName(a.name);
-            var aUrl = validateHttpsUrl(a.url, { allowLocalhost: allowLocalhost });
+            const aName = sanitizeName(a.name);
+            const aUrl = validateHttpsUrl(a.url, { allowLocalhost });
             if (aName.ok && aUrl.ok) {
               next.avatars.push({ id: String(a.id || ('av-' + i)), name: aName.name, url: aUrl.url });
             }
@@ -311,18 +300,18 @@
         }
         if (Array.isArray(parsed.destinations)) {
           next.destinations = [];
-          for (var j = 0; j < parsed.destinations.length && next.destinations.length < 64; j++) {
-            var d = parsed.destinations[j];
+          for (let j = 0; j < parsed.destinations.length && next.destinations.length < 64; j++) {
+            const d = parsed.destinations[j];
             if (!isPlainObject(d)) continue;
-            var dName = sanitizeName(d.name);
-            var dUrl = validateHttpsUrl(d.url, { allowLocalhost: allowLocalhost });
+            const dName = sanitizeName(d.name);
+            const dUrl = validateHttpsUrl(d.url, { allowLocalhost });
             if (dName.ok && dUrl.ok) {
               next.destinations.push({ id: String(d.id || ('dest-' + j)), name: dName.name, url: dUrl.url });
             }
           }
         }
         state = next;
-      } catch (err) {
+      } catch {
         state = createDefaultStore();
       }
       return cloneState();
@@ -332,8 +321,8 @@
       if (!storage || typeof storage.setItem !== 'function') return;
       try {
         storage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch (err) {
-        // Ignore quota / private-mode errors cleanly.
+      } catch {
+
       }
     }
 
@@ -346,18 +335,18 @@
     }
 
     function addAvatar(name, url) {
-      var n = sanitizeName(name);
+      const n = sanitizeName(name);
       if (!n.ok) return { ok: false, error: n.error };
-      var u = validateHttpsUrl(url, { allowLocalhost: allowLocalhost });
+      const u = validateHttpsUrl(url, { allowLocalhost });
       if (!u.ok) return { ok: false, error: u.error };
-      for (var i = 0; i < state.avatars.length; i++) {
+      for (let i = 0; i < state.avatars.length; i++) {
         if (state.avatars[i].url === u.url) {
           state.avatars[i].name = n.name;
           persist();
           return { ok: true, item: Object.assign({}, state.avatars[i]) };
         }
       }
-      var item = { id: 'av-' + Date.now() + '-' + state.avatars.length, name: n.name, url: u.url };
+      const item = { id: 'av-' + Date.now() + '-' + state.avatars.length, name: n.name, url: u.url };
       state.avatars.push(item);
       persist();
       return { ok: true, item: Object.assign({}, item) };
@@ -369,18 +358,18 @@
     }
 
     function addDestination(name, url) {
-      var n = sanitizeName(name);
+      const n = sanitizeName(name);
       if (!n.ok) return { ok: false, error: n.error };
-      var u = validateHttpsUrl(url, { allowLocalhost: allowLocalhost });
+      const u = validateHttpsUrl(url, { allowLocalhost });
       if (!u.ok) return { ok: false, error: u.error };
-      for (var i = 0; i < state.destinations.length; i++) {
+      for (let i = 0; i < state.destinations.length; i++) {
         if (state.destinations[i].url === u.url) {
           state.destinations[i].name = n.name;
           persist();
           return { ok: true, item: Object.assign({}, state.destinations[i]) };
         }
       }
-      var item = { id: 'dest-' + Date.now() + '-' + state.destinations.length, name: n.name, url: u.url };
+      const item = { id: 'dest-' + Date.now() + '-' + state.destinations.length, name: n.name, url: u.url };
       state.destinations.push(item);
       persist();
       return { ok: true, item: Object.assign({}, item) };
@@ -393,8 +382,8 @@
 
     function setPreferences(prefs) {
       if (!isPlainObject(prefs)) return { ok: false, error: 'preferences-not-object' };
-      var nextSpeed = state.preferences.speed;
-      var nextSnap = state.preferences.snapAngle;
+      let nextSpeed = state.preferences.speed;
+      let nextSnap = state.preferences.snapAngle;
       if (prefs.speed !== undefined) {
         if (typeof prefs.speed !== 'number' || !Number.isFinite(prefs.speed) ||
             prefs.speed < SPEED_MIN || prefs.speed > SPEED_MAX) {
@@ -420,7 +409,7 @@
         destinations: []
       };
       if (storage && typeof storage.removeItem === 'function') {
-        try { storage.removeItem(STORAGE_KEY); } catch (err) { /* ignore */ }
+        try { storage.removeItem(STORAGE_KEY); } catch {   }
       }
       return cloneState();
     }
@@ -428,33 +417,33 @@
     load();
     return {
       getState: cloneState,
-      addAvatar: addAvatar,
-      removeAvatar: removeAvatar,
-      addDestination: addDestination,
-      removeDestination: removeDestination,
-      setPreferences: setPreferences,
-      clearAll: clearAll
+      addAvatar,
+      removeAvatar,
+      addDestination,
+      removeDestination,
+      setPreferences,
+      clearAll
     };
   }
 
   function createController(env) {
-    var win = (env && env.window) || root;
-    var search = (env && typeof env.search === 'string') ? env.search : ((win.location && win.location.search) || '');
-    var pickerOrigin = (env && env.pickerOrigin) || (win.location && win.location.origin) || '';
-    var opener = (env && Object.prototype.hasOwnProperty.call(env, 'opener')) ? env.opener : win.opener;
-    var onStateChange = (env && typeof env.onStateChange === 'function') ? env.onStateChange : function () {};
+    const win = (env && env.window) || root;
+    const search = (env && typeof env.search === 'string') ? env.search : ((win.location && win.location.search) || '');
+    const pickerOrigin = (env && env.pickerOrigin) || (win.location && win.location.origin) || '';
+    const opener = (env && Object.prototype.hasOwnProperty.call(env, 'opener')) ? env.opener : win.opener;
+    const onStateChange = (env && typeof env.onStateChange === 'function') ? env.onStateChange : function () {};
 
-    var paramInfo = parseRecipientParam(search, pickerOrigin);
-    var allowLocalhost = Boolean(paramInfo.allowLocalhost || isLoopbackOrigin(pickerOrigin));
-    var store = createStore((env && env.storage) || win.localStorage, { allowLocalhost: allowLocalhost });
+    const paramInfo = parseRecipientParam(search, pickerOrigin);
+    const allowLocalhost = Boolean(paramInfo.allowLocalhost || isLoopbackOrigin(pickerOrigin));
+    const store = createStore((env && env.storage) || win.localStorage, { allowLocalhost });
 
-    var session = null;
-    var status = paramInfo.mode === 'handoff'
+    let session = null;
+    let status = paramInfo.mode === 'handoff'
       ? (paramInfo.ok ? (opener && opener !== win ? 'awaiting-request' : 'missing-opener') : 'invalid-recipient')
       : 'standalone';
-    var lastError = paramInfo.ok ? null : paramInfo.error;
-    var rejectedEvents = [];
-    var listenerAttached = false;
+    let lastError = paramInfo.ok ? null : paramInfo.error;
+    const rejectedEvents = [];
+    let listenerAttached = false;
 
     function notify() {
       onStateChange(getSessionState());
@@ -463,14 +452,14 @@
     function getSessionState() {
       return {
         mode: paramInfo.mode,
-        status: status,
+        status,
         error: lastError,
         expectedRecipientOrigin: paramInfo.recipientOrigin,
         verifiedRecipientOrigin: session ? session.recipientOrigin : null,
         siteTitle: session ? session.siteTitle : '',
         capabilities: session ? session.capabilities.slice() : ALLOWED_CAPABILITIES.slice(),
         used: session ? session.used : false,
-        allowLocalhost: allowLocalhost,
+        allowLocalhost,
         rejectedEvents: rejectedEvents.slice()
       };
     }
@@ -486,7 +475,7 @@
         rejectedEvents.push('wrong-origin');
         return;
       }
-      var data = event.data;
+      const data = event.data;
       if (!isPlainObject(data) || data.version !== PROTOCOL_VERSION) {
         rejectedEvents.push('invalid-message');
         return;
@@ -496,7 +485,7 @@
         return;
       }
       if (session) {
-        // Bind strictly once per picker window load.
+
         rejectedEvents.push('session-already-bound');
         return;
       }
@@ -508,7 +497,7 @@
         rejectedEvents.push('invalid-nonce');
         return;
       }
-      var caps = Array.isArray(data.capabilities)
+      let caps = Array.isArray(data.capabilities)
         ? data.capabilities.filter(function (c) { return ALLOWED_CAPABILITIES.indexOf(c) !== -1; })
         : ALLOWED_CAPABILITIES.slice();
       if (caps.length === 0) caps = ALLOWED_CAPABILITIES.slice();
@@ -541,9 +530,9 @@
         listenerAttached = true;
       }
       try {
-        // Exact recipientOrigin only — browser refuses delivery if opener has a different origin.
+
         opener.postMessage({ type: MSG_READY, version: PROTOCOL_VERSION }, paramInfo.recipientOrigin);
-      } catch (err) {
+      } catch {
         status = 'error';
         lastError = 'ready-postMessage-failed';
       }
@@ -565,11 +554,11 @@
       if (!session || status !== 'verified') {
         return { ok: false, error: 'handshake-not-verified' };
       }
-      var check = sanitizeSelection(selection, { allowLocalhost: allowLocalhost });
+      const check = sanitizeSelection(selection, { allowLocalhost });
       if (!check.ok) {
         return { ok: false, error: check.error };
       }
-      // Enforce single-use before posting.
+
       session.used = true;
       status = 'sent';
       try {
@@ -583,7 +572,7 @@
           },
           session.recipientOrigin
         );
-      } catch (err) {
+      } catch {
         status = 'error';
         lastError = 'result-postMessage-failed';
         notify();
@@ -612,56 +601,56 @@
           },
           session.recipientOrigin
         );
-      } catch (err) {
-        // Ignore opener closed.
+      } catch {
+
       }
       notify();
       return { ok: true, recipientOrigin: session.recipientOrigin };
     }
 
     return {
-      start: start,
-      destroy: destroy,
-      getSessionState: getSessionState,
-      approve: approve,
-      cancel: cancel,
-      store: store
+      start,
+      destroy,
+      getSessionState,
+      approve,
+      cancel,
+      store
     };
   }
 
   function mountUI() {
-    var doc = root.document;
+    const doc = root.document;
     if (!doc || !doc.getElementById('picker-app')) return;
 
-    var banner = doc.getElementById('recipient-banner');
-    var recipientOriginEl = doc.getElementById('recipient-origin');
-    var recipientMetaEl = doc.getElementById('recipient-meta');
-    var statusBadgeEl = doc.getElementById('status-badge');
-    var feedbackEl = doc.getElementById('feedback');
+    const banner = doc.getElementById('recipient-banner');
+    const recipientOriginEl = doc.getElementById('recipient-origin');
+    const recipientMetaEl = doc.getElementById('recipient-meta');
+    const statusBadgeEl = doc.getElementById('status-badge');
+    const feedbackEl = doc.getElementById('feedback');
 
-    var avatarSelect = doc.getElementById('select-avatar');
-    var avatarListEl = doc.getElementById('avatar-list');
-    var avatarNameInput = doc.getElementById('new-avatar-name');
-    var avatarUrlInput = doc.getElementById('new-avatar-url');
-    var addAvatarBtn = doc.getElementById('btn-add-avatar');
+    const avatarSelect = doc.getElementById('select-avatar');
+    const avatarListEl = doc.getElementById('avatar-list');
+    const avatarNameInput = doc.getElementById('new-avatar-name');
+    const avatarUrlInput = doc.getElementById('new-avatar-url');
+    const addAvatarBtn = doc.getElementById('btn-add-avatar');
 
-    var includePrefsCb = doc.getElementById('include-prefs');
-    var speedInput = doc.getElementById('pref-speed');
-    var speedValueEl = doc.getElementById('pref-speed-value');
-    var snapSelect = doc.getElementById('pref-snap');
+    const includePrefsCb = doc.getElementById('include-prefs');
+    const speedInput = doc.getElementById('pref-speed');
+    const speedValueEl = doc.getElementById('pref-speed-value');
+    const snapSelect = doc.getElementById('pref-snap');
 
-    var destSelect = doc.getElementById('select-destination');
-    var destListEl = doc.getElementById('dest-list');
-    var destNameInput = doc.getElementById('new-dest-name');
-    var destUrlInput = doc.getElementById('new-dest-url');
-    var addDestBtn = doc.getElementById('btn-add-dest');
+    const destSelect = doc.getElementById('select-destination');
+    const destListEl = doc.getElementById('dest-list');
+    const destNameInput = doc.getElementById('new-dest-name');
+    const destUrlInput = doc.getElementById('new-dest-url');
+    const addDestBtn = doc.getElementById('btn-add-dest');
 
-    var approveBtn = doc.getElementById('btn-approve');
-    var cancelBtn = doc.getElementById('btn-cancel');
-    var exportBtn = doc.getElementById('btn-export');
-    var importInput = doc.getElementById('file-import');
-    var clearBtn = doc.getElementById('btn-clear');
-    var handoffActions = doc.getElementById('handoff-actions');
+    const approveBtn = doc.getElementById('btn-approve');
+    const cancelBtn = doc.getElementById('btn-cancel');
+    const exportBtn = doc.getElementById('btn-export');
+    const importInput = doc.getElementById('file-import');
+    const clearBtn = doc.getElementById('btn-clear');
+    const handoffActions = doc.getElementById('handoff-actions');
 
     function setFeedback(text, isError) {
       if (!feedbackEl) return;
@@ -669,7 +658,7 @@
       feedbackEl.className = isError ? 'feedback error' : 'feedback ok';
     }
 
-    var controller = createController({
+    const controller = createController({
       window: root,
       onStateChange: renderSession
     });
@@ -725,28 +714,27 @@
     }
 
     function renderStore() {
-      var st = controller.store.getState();
+      const st = controller.store.getState();
 
-      // Avatar dropdown & removable list
-      var prevAvatar = avatarSelect.value;
+      const prevAvatar = avatarSelect.value;
       avatarSelect.textContent = '';
-      var noneAv = doc.createElement('option');
+      const noneAv = doc.createElement('option');
       noneAv.value = '';
       noneAv.textContent = 'None (keep site default / guest robot)';
       avatarSelect.appendChild(noneAv);
 
       avatarListEl.textContent = '';
       st.avatars.forEach(function (av) {
-        var opt = doc.createElement('option');
+        const opt = doc.createElement('option');
         opt.value = av.url;
         opt.textContent = av.name + ' (' + av.url + ')';
         avatarSelect.appendChild(opt);
 
-        var li = doc.createElement('li');
-        var label = doc.createElement('span');
+        const li = doc.createElement('li');
+        const label = doc.createElement('span');
         label.className = 'item-label';
         label.textContent = av.name + ' — ' + av.url;
-        var rm = doc.createElement('button');
+        const rm = doc.createElement('button');
         rm.type = 'button';
         rm.className = 'btn-small';
         rm.textContent = 'Remove';
@@ -760,31 +748,29 @@
       });
       if (prevAvatar) avatarSelect.value = prevAvatar;
 
-      // Preferences
       speedInput.value = String(st.preferences.speed);
       speedValueEl.textContent = st.preferences.speed.toFixed(1) + ' m/s';
       snapSelect.value = String(st.preferences.snapAngle);
 
-      // Destinations dropdown & removable list
-      var prevDest = destSelect.value;
+      const prevDest = destSelect.value;
       destSelect.textContent = '';
-      var noneDest = doc.createElement('option');
+      const noneDest = doc.createElement('option');
       noneDest.value = '';
       noneDest.textContent = 'None (do not send a destination)';
       destSelect.appendChild(noneDest);
 
       destListEl.textContent = '';
       st.destinations.forEach(function (d) {
-        var opt = doc.createElement('option');
+        const opt = doc.createElement('option');
         opt.value = d.id;
         opt.textContent = d.name + ' (' + d.url + ')';
         destSelect.appendChild(opt);
 
-        var li = doc.createElement('li');
-        var label = doc.createElement('span');
+        const li = doc.createElement('li');
+        const label = doc.createElement('span');
         label.className = 'item-label';
         label.textContent = d.name + ' — ' + d.url;
-        var rm = doc.createElement('button');
+        const rm = doc.createElement('button');
         rm.type = 'button';
         rm.className = 'btn-small';
         rm.textContent = 'Remove';
@@ -800,8 +786,8 @@
     }
 
     function buildCurrentSelection() {
-      var st = controller.store.getState();
-      var sel = {};
+      const st = controller.store.getState();
+      const sel = {};
       if (avatarSelect.value) {
         sel.avatar = { url: avatarSelect.value };
       }
@@ -812,7 +798,7 @@
         };
       }
       if (destSelect.value) {
-        var chosen = st.destinations.find(function (d) { return d.id === destSelect.value; });
+        const chosen = st.destinations.find(function (d) { return d.id === destSelect.value; });
         if (chosen) {
           sel.destination = { name: chosen.name, url: chosen.url };
         }
@@ -821,7 +807,7 @@
     }
 
     addAvatarBtn.addEventListener('click', function () {
-      var res = controller.store.addAvatar(avatarNameInput.value, avatarUrlInput.value);
+      const res = controller.store.addAvatar(avatarNameInput.value, avatarUrlInput.value);
       if (!res.ok) {
         setFeedback('Could not save avatar: ' + res.error, true);
         return;
@@ -834,7 +820,7 @@
     });
 
     addDestBtn.addEventListener('click', function () {
-      var res = controller.store.addDestination(destNameInput.value, destUrlInput.value);
+      const res = controller.store.addDestination(destNameInput.value, destUrlInput.value);
       if (!res.ok) {
         setFeedback('Could not save destination: ' + res.error, true);
         return;
@@ -847,7 +833,7 @@
     });
 
     speedInput.addEventListener('input', function () {
-      var v = parseFloat(speedInput.value);
+      const v = parseFloat(speedInput.value);
       speedValueEl.textContent = v.toFixed(1) + ' m/s';
       controller.store.setPreferences({ speed: v });
     });
@@ -857,33 +843,33 @@
     });
 
     approveBtn.addEventListener('click', function () {
-      var sel = buildCurrentSelection();
-      var res = controller.approve(sel);
+      const sel = buildCurrentSelection();
+      const res = controller.approve(sel);
       if (!res.ok) {
         setFeedback('Cannot send selection: ' + res.error, true);
         return;
       }
       setFeedback('Sent single-use selection to ' + res.recipientOrigin + '.', false);
-      try { root.close(); } catch (err) { /* browser may keep tab open */ }
+      try { root.close(); } catch {   }
     });
 
     cancelBtn.addEventListener('click', function () {
       controller.cancel();
       setFeedback('Cancelled. Nothing was sent.', false);
-      try { root.close(); } catch (err) { /* ignore */ }
+      try { root.close(); } catch {   }
     });
 
     exportBtn.addEventListener('click', function () {
-      var st = controller.getSessionState();
-      var sel = buildCurrentSelection();
-      var serialized = serializeSelectionFile(sel, { allowLocalhost: st.allowLocalhost });
+      const st = controller.getSessionState();
+      const sel = buildCurrentSelection();
+      const serialized = serializeSelectionFile(sel, { allowLocalhost: st.allowLocalhost });
       if (!serialized.ok) {
         setFeedback('Choose at least one valid item to export (' + serialized.error + ').', true);
         return;
       }
-      var blob = new root.Blob([serialized.json], { type: 'application/json' });
-      var url = root.URL.createObjectURL(blob);
-      var a = doc.createElement('a');
+      const blob = new root.Blob([serialized.json], { type: 'application/json' });
+      const url = root.URL.createObjectURL(blob);
+      const a = doc.createElement('a');
       a.href = url;
       a.download = 'a-worlds-selection.json';
       a.rel = 'noopener';
@@ -893,24 +879,24 @@
     });
 
     importInput.addEventListener('change', function () {
-      var file = importInput.files && importInput.files[0];
+      const file = importInput.files && importInput.files[0];
       importInput.value = '';
       if (!file) return;
       if (file.size > MAX_FILE_BYTES) {
         setFeedback('File too large (max 16 KiB).', true);
         return;
       }
-      var st = controller.getSessionState();
+      const st = controller.getSessionState();
       file.text().then(function (text) {
-        var parsed = parseSelectionFile(text, { allowLocalhost: st.allowLocalhost });
+        const parsed = parseSelectionFile(text, { allowLocalhost: st.allowLocalhost });
         if (!parsed.ok) {
           setFeedback('Invalid selection file: ' + parsed.error, true);
           return;
         }
-        var s = parsed.selection;
+        const s = parsed.selection;
         if (s.avatar) {
-          var host = new URL(s.avatar.url).hostname;
-          var addedAv = controller.store.addAvatar('Imported (' + host + ')', s.avatar.url);
+          const host = new URL(s.avatar.url).hostname;
+          const addedAv = controller.store.addAvatar('Imported (' + host + ')', s.avatar.url);
           if (addedAv.ok) {
             renderStore();
             avatarSelect.value = addedAv.item.url;
@@ -921,7 +907,7 @@
           includePrefsCb.checked = true;
         }
         if (s.destination) {
-          var addedDest = controller.store.addDestination(s.destination.name, s.destination.url);
+          const addedDest = controller.store.addDestination(s.destination.name, s.destination.url);
           if (addedDest.ok) {
             renderStore();
             destSelect.value = addedDest.item.id;
@@ -944,19 +930,19 @@
   }
 
   root.AWorldsPicker = Object.freeze({
-    PROTOCOL_VERSION: PROTOCOL_VERSION,
-    FILE_FORMAT: FILE_FORMAT,
-    MSG_READY: MSG_READY,
-    MSG_REQUEST: MSG_REQUEST,
-    MSG_RESULT: MSG_RESULT,
-    STORAGE_KEY: STORAGE_KEY,
-    validateHttpsUrl: validateHttpsUrl,
-    sanitizeSelection: sanitizeSelection,
-    serializeSelectionFile: serializeSelectionFile,
-    parseSelectionFile: parseSelectionFile,
-    parseRecipientParam: parseRecipientParam,
-    createStore: createStore,
-    createController: createController
+    PROTOCOL_VERSION,
+    FILE_FORMAT,
+    MSG_READY,
+    MSG_REQUEST,
+    MSG_RESULT,
+    STORAGE_KEY,
+    validateHttpsUrl,
+    sanitizeSelection,
+    serializeSelectionFile,
+    parseSelectionFile,
+    parseRecipientParam,
+    createStore,
+    createController
   });
 
   if (root.document) {

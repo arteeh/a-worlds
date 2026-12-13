@@ -28,24 +28,20 @@
 		loading-screen="dotsColor: #f2b872; backgroundColor: #050914"
 		vr-mode-ui="enabled: true">
 
-		<!-- Soft night-blue fill and warm-amber gallery key light -->
 		<a-entity light="type: hemisphere; color: #8eb2e6; groundColor: #1c1926; intensity: 0.85"></a-entity>
 		<a-entity light="type: directional; color: #ffd9a8; intensity: 1.75" position="2.2 3.4 -3.2"></a-entity>
 		<a-entity light="type: directional; color: #8ab4f2; intensity: 0.95" position="-3.0 4.5 5.0"></a-entity>
 		<a-entity light="type: point; color: #ffcf92; intensity: 1.8; distance: 7.5; decay: 2" position="0 2.65 -1.4"></a-entity>
 
-		<!-- Orbital sky, stars, giant eclipsed planet and circular inlaid deck -->
 		<a-entity aw-orbit-sky></a-entity>
 		<a-entity aw-orbit-planet></a-entity>
 		<a-entity id="floor" class="aw-hit" solo-floor></a-entity>
 
-		<!-- Full-body mirror monument immediately in front of spawn -->
 		<a-entity solo-mirror-frame="width: 1.5; height: 2.3" position="0 0 -2.1"></a-entity>
 		<a-entity id="mirror" aw-mirror="width: 1.5; height: 2.3; frame: false; frameColor: #121a2c" position="0 1.21 -2.09"></a-entity>
 
 		<a-entity aw-spawn position="0 0 1.9"></a-entity>
 
-		<!-- Player rig: WASD / stick locomotion, local avatar, head camera, VR laser hands -->
 		<a-entity id="rig" position="0 0 1.9" aw-controls aw-avatar>
 			<a-camera
 				id="camera"

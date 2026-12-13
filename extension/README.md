@@ -1,5 +1,79 @@
-# Personal client · prototype
+# A-Worlds Personal Client · [Phase 2 · #12](https://github.com/arteeh/a-worlds/issues/12) & [#13](https://github.com/arteeh/a-worlds/issues/13)
 
-This is the original Manifest V3 experiment. It registers an A-Frame component and inserts a dodecahedron into a scene. It assumes A-Frame and a scene already exist and matches all URLs. **It isn't a client to install for everyday browsing.** It contains no wardrobe, identity or permission system.
+Opt-in Chrome Manifest V3 extension that keeps your public avatar wardrobe, movement comfort settings, and saved sites in trusted browser storage and shares only what you approve with each exact HTTPS origin.
 
-[Phase 2](https://github.com/arteeh/a-worlds/issues/2) replaces this experiment with an opt-in client. A site should ask for one capability at a time, handle refusal, and keep working when the client is absent. Leave sensitive choices in trusted browser UI, not a dialog drawn by an arbitrary site. See [browser research](../docs/browsers.md).
+- **No global site access:** `manifest.json` declares zero static `content_scripts` and zero `host_permissions`. It uses `optional_host_permissions: ["https://*/*"]`, `storage`, `scripting`, and `activeTab`.
+- **Explicit per-origin approval:** host permission is requested only when you click **Allow this site** in the popup. Runtime content scripts (`content.js`) are registered per approved host and enforce exact-origin matching including port.
+- **No injected UI or DOM mutation:** `content.js` runs in the MV3 `ISOLATED` world, reuses the site's own `libraries/client/client.js` and `aw-menu`, guards against duplicate injection, and stays completely inert on non-A-Frame pages.
+- **No secrets and no automatic broadcasts:** saved sites stay local until you click **Send** for a single destination. Browsing history is opt-in (off by default) and is never exposed to any webpage.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `manifest.json` | MV3 manifest (`optional_host_permissions: ["https://*/*"]`, no global content scripts). |
+| `worker.js` | MV3 module service worker; sets `chrome.storage.local` to `TRUSTED_CONTEXTS` and reconciles scripts on startup and permission removal. |
+| `content.js` | Self-contained `ISOLATED`-world bridge for `window.postMessage` (`aw-client:*`), top window only, idempotent. |
+| `popup.html`, `popup.css`, `popup.js` | Trusted popup UI for per-site grants, wardrobe, comfort settings, explicit send-one saved sites, guest mode, opt-in history, and JSON export/import/delete. |
+| `lib/protocol.js` | Protocol constants, HTTPS/no-credentials URL validation, exact-origin & sender checks, selection sanitizer. |
+| `lib/state.js` | Pure local state model (wardrobe, comfort, saved sites, per-origin grants, guest mode, opt-in history, export/import/delete). |
+| `lib/controller.js` | Serialized worker orchestration with injected Chrome adapter for unit testing. |
+| `extension.test.mjs` | Zero-dependency `node --test` regression suite. |
+
+## Install unpacked in Chrome
+
+1. Open `chrome://extensions` and enable **Developer mode**.
+2. Click **Load unpacked** and select the `extension/` folder.
+3. Pin **A-Worlds Personal Client** in the toolbar.
+4. Open an `https://` A-Worlds site (e.g. `https://arteeh.com/`), click the toolbar icon, add a public HTTPS `.glb`/`.vrm` avatar URL in **Wardrobe**, choose which capabilities to share, and click **Allow this site**.
+
+## Site-to-client protocol (`version: 1`)
+
+All messages use `window.postMessage(payload, window.location.origin)` on the **top window only**, verifying both `event.source === window` and `event.origin === window.location.origin`.
+
+- **Page → Extension (`aw-client:request`)**
+  ```json
+  {
+    "type": "aw-client:request",
+    "version": 1,
+    "nonce": "0123456789abcdef0123456789abcdef",
+    "capabilities": ["avatar", "preferences", "destination"]
+  }
+  ```
+- **Extension → Page (`aw-client:response`)**
+  ```json
+  {
+    "type": "aw-client:response",
+    "version": 1,
+    "nonce": "0123456789abcdef0123456789abcdef",
+    "status": "ok",
+    "selection": {
+      "avatar": { "url": "https://example.org/eris.glb" },
+      "preferences": { "speed": 3.2, "snapAngle": 30 },
+      "destination": { "name": "Greenhouse", "url": "https://greenhouse.arteeh.com/" }
+    }
+  }
+  ```
+  - `status` is `'ok' | 'denied' | 'revoked' | 'incompatible'`.
+  - Every `'ok'` response is an authoritative snapshot of the site's approved, requested capabilities (e.g. clicking **Send** for a single saved site includes the site's approved `avatar` and `preferences` alongside that one `destination`).
+  - Field bounds: `nonce` 32 lowercase hex chars; `speed` in `[1, 5]`; `snapAngle` in `{15, 30, 45}`; `name` 1–48 chars; `url` `https://` only, max 2048 chars, no credentials.
+- **Extension → Page late-load signal (`aw-client:ready`)**
+  ```json
+  { "type": "aw-client:ready", "version": 1 }
+  ```
+  Emitted only on approved exact origins when `content.js` loads after the page so `libraries/client/client.js` sends a fresh `aw-client:request`.
+
+## Privacy & security guarantees
+
+- Webpages cannot trigger `chrome.permissions.request` or modify grants.
+- Exact origin **including port** is enforced in both the worker (`sender.frameId === 0`, `sender.url`, `sender.origin`) and `content.js` (`window.location.origin`), even when Chrome's host match pattern spans ports on the same hostname.
+- **Revoke** or external removal in `chrome://extensions` pushes `status: 'revoked'` to live tabs (triggering guest fallback) and removes unused scripts and host permissions.
+- **Guest mode** pauses sharing across all origins, pushes `status: 'revoked'` to connected tabs, replies `'denied'` to new requests, and pauses opt-in visit history.
+- **Export / Import / Delete:** JSON backups exclude secrets (there are none) and importing a backup never grants browser host permissions silently. **Delete all local data** revokes connected tabs, unregisters all scripts, removes optional host permissions, and clears storage.
+
+## Tests
+
+```bash
+for f in extension/*.js extension/lib/*.js; do node --check "$f"; done
+node --test extension/extension.test.mjs
+```

@@ -1,12 +1,13 @@
 /* A-Worlds spatial voice and local safety library (A-Frame 1.8.0 classic script).
  *
  * Registers the `aw-voice` component on `<a-scene>`:
- * - Starts with microphone OFF and listening OFF (explicit opt-in & mic permission)
+ * - Defaults Hear others to ON for new visitors (honouring prior explicit mute & autoplay resume)
+ * - Unified Microphone selector: Off (default, zero capture on join), On, Push-to-talk
  * - Independent per-peer audio-only RTCPeerConnections signaled via AWorldsRoom `voice` kind
  * - Validated signaling (<= 12 KiB audio-only SDP, trickled ICE, bounded backpressure queue)
  * - Local ICE config reuse from EasyRTC PCs, inheriting `iceTransportPolicy: 'relay'` fail-closed
  * - Spatial Web Audio (HRTF PannerNode + GainNode attenuation)
- * - Push-to-talk (desktop key + held XR controller button) and full track stop on disable/disconnect
+ * - Push-to-talk (desktop key + held XR controller button) and full track stop on Off/disconnect
  * - Local safety: mute, block (delegated to AWorldsRoom), avatar filter/hiding, personal space
  * - `aw-menu` "People" panel integration via `menu.registerPanel`
  */
@@ -26,6 +27,8 @@
   const OUTBOX_RETRY_MS = 100;
   const PERSONAL_SPACE_HYSTERESIS = 0.12;
   const AVATAR_MODES = ['all', 'fallback', 'hidden'];
+  const MIC_MODES = ['off', 'on', 'ptt'];
+  const GESTURE_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'click'];
   const SIGNAL_TYPES = { ready: 1, offer: 1, answer: 1, ice: 1, bye: 1 };
 
   function utf8ByteLength(str) {
@@ -261,8 +264,51 @@
     return '';
   }
 
+  function formatKeyLabel(key) {
+    const raw = String(key || 'v').trim();
+    if (!raw || raw === ' ') return 'Space';
+    if (raw.length === 1) return raw.toUpperCase();
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  }
+
+  function formatXrControlLabel(hand, button) {
+    const side = hand === 'right' ? 'Right' : 'Left';
+    const raw = String(button || 'xbutton').trim().replace(/button$/i, '');
+    const btn = raw ? (raw.length === 1 ? raw.toUpperCase() : raw.charAt(0).toUpperCase() + raw.slice(1)) : 'X';
+    return side + ' ' + btn;
+  }
+
+  function readStoredListenPref(storageKey) {
+    if (typeof storageKey !== 'string' || !storageKey) return null;
+    try {
+      const storage = root.localStorage;
+      if (!storage || typeof storage.getItem !== 'function') return null;
+      const raw = storage.getItem(storageKey);
+      if (typeof raw !== 'string' || !raw) return null;
+      const parsed = JSON.parse(raw);
+      if (isPlainObject(parsed) && typeof parsed.listenEnabled === 'boolean') {
+        return parsed.listenEnabled;
+      }
+    } catch (_e) {}
+    return null;
+  }
+
+  function writeStoredListenPref(storageKey, listenEnabled) {
+    if (typeof storageKey !== 'string' || !storageKey) return false;
+    try {
+      const storage = root.localStorage;
+      if (!storage || typeof storage.setItem !== 'function') return false;
+      storage.setItem(storageKey, JSON.stringify({ listenEnabled: Boolean(listenEnabled) }));
+      return true;
+    } catch (_e) {
+      return false;
+    }
+  }
+
   AFRAME.registerComponent('aw-voice', {
     schema: {
+      listen: { type: 'boolean', default: true },
+      storageKey: { type: 'string', default: 'aw-voice:prefs:v1' },
       ptt: { type: 'boolean', default: true },
       pttKey: { type: 'string', default: 'v' },
       pttXrHand: { type: 'string', default: 'left' },
@@ -280,7 +326,13 @@
     },
 
     init: function () {
-      this._listenEnabled = false;
+      const storedListen = readStoredListenPref(this.data.storageKey);
+      this._listenEnabled = storedListen !== null ? storedListen : Boolean(this.data.listen);
+      this._playbackBlocked = false;
+      this._playbackResumeArmed = false;
+      this._micMode = 'off';
+      this._micPendingMode = null;
+      this._micRequestPromise = null;
       this._micEnabled = false;
       this._pttEnabled = Boolean(this.data.ptt);
       this._pttHeld = false;
@@ -292,6 +344,7 @@
       this._localStream = null;
       this._audioCtx = null;
       this._selectedPeerId = null;
+      this._micMenuOpen = false;
       this._menuRegistered = false;
       this._lastFlushAt = 0;
 
@@ -318,7 +371,9 @@
       this._onRoomDisconnect = this._onRoomDisconnect.bind(this);
       this._onAvatarLoaded = this._onAvatarLoaded.bind(this);
       this._onSceneLoaded = this._onSceneLoaded.bind(this);
+      this._onEnterVr = this._onEnterVr.bind(this);
       this._onExitVr = this._onExitVr.bind(this);
+      this._onPlaybackGesture = this._onPlaybackGesture.bind(this);
       this._onKeyDown = this._onKeyDown.bind(this);
       this._onKeyUp = this._onKeyUp.bind(this);
       this._onWindowBlur = this._onWindowBlur.bind(this);
@@ -336,6 +391,7 @@
       this.el.addEventListener('aw-room-disconnect', this._onRoomDisconnect);
       this.el.addEventListener('aw-avatar-loaded', this._onAvatarLoaded);
       this.el.addEventListener('loaded', this._onSceneLoaded);
+      this.el.addEventListener('enter-vr', this._onEnterVr);
       this.el.addEventListener('exit-vr', this._onExitVr);
 
       if (root.addEventListener) {
@@ -349,6 +405,9 @@
         root.document.addEventListener('visibilitychange', this._onVisibilityChange);
       }
 
+      if (this._listenEnabled) {
+        this._armPlaybackResume();
+      }
       this._bindXrPtt();
       this._syncMenuRegistration();
       this._syncFromRoom(false);
@@ -356,9 +415,17 @@
 
     update: function (oldData) {
       if (!oldData) return;
+      if (oldData.listen !== this.data.listen) {
+        this._applyListenEnabled(Boolean(this.data.listen), false);
+      }
       if (oldData.ptt !== this.data.ptt) {
         this._pttEnabled = Boolean(this.data.ptt);
+        if (this._micEnabled) {
+          this._micMode = this._pttEnabled ? 'ptt' : 'on';
+          this._pttHeld = false;
+        }
         this._syncMicTrackEnabled();
+        this._refreshMenu(false);
       }
       if (oldData.personalSpace !== this.data.personalSpace) {
         this._personalSpaceEnabled = Boolean(this.data.personalSpace);
@@ -372,6 +439,10 @@
       }
       if (oldData.pttXrHand !== this.data.pttXrHand || oldData.pttXrButton !== this.data.pttXrButton) {
         this._bindXrPtt();
+        this._refreshMenu(false);
+      }
+      if (oldData.pttKey !== this.data.pttKey) {
+        this._refreshMenu(false);
       }
       if (oldData.menuPanel !== this.data.menuPanel) {
         this._syncMenuRegistration();
@@ -380,6 +451,7 @@
 
     remove: function () {
       this._shutdownVoice(true);
+      this._disarmPlaybackResume();
       this._unbindXrPtt();
       this._unregisterMenuPanel();
 
@@ -392,6 +464,7 @@
       this.el.removeEventListener('aw-room-disconnect', this._onRoomDisconnect);
       this.el.removeEventListener('aw-avatar-loaded', this._onAvatarLoaded);
       this.el.removeEventListener('loaded', this._onSceneLoaded);
+      this.el.removeEventListener('enter-vr', this._onEnterVr);
       this.el.removeEventListener('exit-vr', this._onExitVr);
 
       if (root.removeEventListener) {
@@ -475,20 +548,41 @@
     },
 
     isTransmitting: function () {
-      return Boolean(this._micEnabled && this._getLiveMicTrack() && (!this._pttEnabled || this._pttHeld));
+      return Boolean(
+        this._micEnabled &&
+        this._micMode !== 'off' &&
+        this._getLiveMicTrack() &&
+        (this._micMode === 'on' || this._pttHeld)
+      );
+    },
+
+    getMicMode: function () {
+      return this._micMode;
     },
 
     setListenEnabled: function (enabled) {
-      const next = Boolean(enabled);
-      if (this._listenEnabled === next) return;
+      this._applyListenEnabled(Boolean(enabled), true);
+    },
+
+    _applyListenEnabled: function (next, persist) {
+      if (persist) writeStoredListenPref(this.data.storageKey, next);
+      if (this._listenEnabled === next) {
+        if (next && this._playbackBlocked) this.resumePlayback();
+        return;
+      }
       this._listenEnabled = next;
       this._lastError = '';
 
       if (next) {
         this._ensureAudioContext();
         this._syncVoiceConnections();
-      } else if (!this._micEnabled) {
-        this._teardownAllVoiceConnections(true);
+        this._syncPlaybackBlockedState();
+      } else {
+        this._playbackBlocked = false;
+        this._disarmPlaybackResume();
+        if (!this._micEnabled) {
+          this._teardownAllVoiceConnections(true);
+        }
       }
 
       this._peers.forEach((peer) => this._updatePeerGain(peer));
@@ -496,12 +590,82 @@
       this._refreshMenu(false);
     },
 
-    enableMic: function () {
+    resumePlayback: function () {
       const self = this;
-      if (this._micEnabled && this._getLiveMicTrack()) return Promise.resolve(true);
+      if (!this._listenEnabled) return Promise.resolve(false);
+
+      const tasks = [];
+      const ctx = this._getOrCreateAudioContext();
+      if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        tasks.push(
+          Promise.resolve()
+            .then(function () { return ctx.resume(); })
+            .catch(function () {})
+        );
+      }
+
+      this._peers.forEach((peer) => {
+        if (peer.remoteStream && !peer.sourceNode && ctx) {
+          self._setupPeerAudioGraph(peer, peer.remoteStream, ctx);
+        }
+        if (peer.audioEl && (peer.audioPlayBlocked || peer.audioEl.paused) && typeof peer.audioEl.play === 'function') {
+          const el = peer.audioEl;
+          tasks.push(
+            Promise.resolve()
+              .then(function () { return el.play(); })
+              .then(function () {
+                if (peer.audioEl === el) peer.audioPlayBlocked = false;
+              })
+              .catch(function () {
+                if (peer.audioEl === el) peer.audioPlayBlocked = true;
+              })
+          );
+        }
+      });
+
+      return Promise.all(tasks).then(function () {
+        self._syncPlaybackBlockedState();
+        return !self._playbackBlocked;
+      });
+    },
+
+    setMicMode: function (mode) {
+      const self = this;
+      if (MIC_MODES.indexOf(mode) < 0) return Promise.resolve(false);
+
+      if (mode === 'off') {
+        this.disableMic();
+        return Promise.resolve(true);
+      }
+
+      this._lastError = '';
+
+      if (this._micEnabled && this._getLiveMicTrack()) {
+        const prevMode = this._micMode;
+        const prevTx = this.isTransmitting();
+        this._micPendingMode = null;
+        this._micMode = mode;
+        this._pttEnabled = (mode === 'ptt');
+        this._pttHeld = false;
+        this._syncMicTrackEnabled();
+        if (prevMode !== mode || this.isTransmitting() !== prevTx) {
+          this._emitVoiceChange();
+          this._refreshMenu(false);
+        }
+        return Promise.resolve(true);
+      }
+
+      if (this._micPendingMode && this._micRequestPromise) {
+        this._micPendingMode = mode;
+        this._refreshMenu(false);
+        return this._micRequestPromise;
+      }
 
       const mediaDevices = root.navigator && root.navigator.mediaDevices;
       if (!mediaDevices || typeof mediaDevices.getUserMedia !== 'function') {
+        this._micMode = 'off';
+        this._micEnabled = false;
+        this._pttHeld = false;
         this._lastError = 'Microphone unavailable in this browser.';
         this._emitError('mic-unavailable', this._lastError);
         this._emitVoiceChange();
@@ -510,7 +674,8 @@
       }
 
       const gen = ++this._micGen;
-      this._lastError = '';
+      this._micPendingMode = mode;
+      this._refreshMenu(false);
 
       let req;
       try {
@@ -522,15 +687,34 @@
         req = Promise.reject(syncErr);
       }
 
-      return req
+      const promise = req
         .then(function (stream) {
-          if (gen !== self._micGen || !self.el) {
+          if (gen !== self._micGen || !self.el || !self._micPendingMode) {
             self._stopMediaStream(stream);
             return false;
           }
+          const targetMode = self._micPendingMode;
+          self._micPendingMode = null;
+          self._micRequestPromise = null;
           self._stopMediaStream(self._localStream);
           self._localStream = stream;
+          if (!self._getLiveMicTrack()) {
+            self._stopMediaStream(stream);
+            self._localStream = null;
+            self._micMode = 'off';
+            self._micEnabled = false;
+            self._pttHeld = false;
+            self._lastError = 'Microphone unavailable in this browser.';
+            self._emitError('mic-unavailable', self._lastError);
+            self._emitVoiceChange();
+            self._refreshMenu(false);
+            return false;
+          }
+          self._watchLocalStreamEnd(stream);
+          self._micMode = targetMode;
           self._micEnabled = true;
+          self._pttEnabled = (targetMode === 'ptt');
+          self._pttHeld = false;
           self._syncMicTrackEnabled();
           if (self._listenEnabled) self._ensureAudioContext();
           self._syncVoiceConnections();
@@ -540,7 +724,11 @@
         })
         .catch(function (err) {
           if (gen !== self._micGen) return false;
+          self._micPendingMode = null;
+          self._micRequestPromise = null;
+          self._micMode = 'off';
           self._micEnabled = false;
+          self._pttHeld = false;
           self._stopMediaStream(self._localStream);
           self._localStream = null;
           self._lastError = (err && err.message) ? String(err.message) : 'Microphone permission denied.';
@@ -549,13 +737,30 @@
           self._refreshMenu(false);
           return false;
         });
+
+      this._micRequestPromise = promise;
+      return promise;
+    },
+
+    enableMic: function () {
+      if (this._micEnabled && this._getLiveMicTrack()) return Promise.resolve(true);
+      return this.setMicMode(this._pttEnabled ? 'ptt' : 'on');
     },
 
     disableMic: function () {
       this._micGen++;
-      const wasActive = this._micEnabled || Boolean(this._localStream);
+      const wasActive =
+        this._micMode !== 'off' ||
+        this._micPendingMode !== null ||
+        this._micEnabled ||
+        Boolean(this._localStream) ||
+        this._pttHeld;
+      this._micPendingMode = null;
+      this._micRequestPromise = null;
+      this._micMode = 'off';
       this._micEnabled = false;
       this._pttHeld = false;
+      this._lastError = '';
       this._stopMediaStream(this._localStream);
       this._localStream = null;
 
@@ -572,6 +777,9 @@
       const next = Boolean(enabled);
       if (this._pttEnabled === next) return;
       this._pttEnabled = next;
+      if (this._micEnabled) {
+        this._micMode = next ? 'ptt' : 'on';
+      }
       if (!next) this._pttHeld = false;
       this._syncMicTrackEnabled();
       this._emitVoiceChange();
@@ -579,11 +787,15 @@
     },
 
     setPttActive: function (held) {
-      const next = Boolean(held);
+      const next = Boolean(held) && this._micMode === 'ptt' && this._micEnabled;
       if (this._pttHeld === next) return;
+      const prevTx = this.isTransmitting();
       this._pttHeld = next;
       this._syncMicTrackEnabled();
       this._emitVoiceChange();
+      if (this.isTransmitting() !== prevTx) {
+        this._refreshMenu(false);
+      }
     },
 
     setMuted: function (id, muted) {
@@ -677,9 +889,12 @@
     getState: function () {
       return {
         listenEnabled: this._listenEnabled,
+        playbackBlocked: this._playbackBlocked,
+        micMode: this._micMode,
         micEnabled: this._micEnabled,
         pttEnabled: this._pttEnabled,
         pttHeld: this._pttHeld,
+        pttControl: this._getPttControlLabel(),
         transmitting: this.isTransmitting(),
         personalSpaceEnabled: this._personalSpaceEnabled,
         personalSpaceRadius: this._personalSpaceRadius,
@@ -739,9 +954,26 @@
     },
 
     _onRoomDisconnect: function () {
-      this._shutdownVoice(false);
+      const hadActiveMic =
+        this._micMode !== 'off' ||
+        this._micPendingMode !== null ||
+        this._micEnabled ||
+        Boolean(this._localStream) ||
+        this._pttHeld;
+      this._micGen++;
+      this._micPendingMode = null;
+      this._micRequestPromise = null;
+      this._micMode = 'off';
+      this._micEnabled = false;
+      this._pttHeld = false;
+      this._micMenuOpen = false;
+      this._stopMediaStream(this._localStream);
+      this._localStream = null;
+      this._teardownAllVoiceConnections(false);
       this._peers.clear();
       this._selectedPeerId = null;
+      this._syncPlaybackBlockedState();
+      if (hadActiveMic) this._emitVoiceChange();
       this._refreshMenu(false);
     },
 
@@ -883,6 +1115,7 @@
           outboxRetries: 0,
           remoteStream: null,
           audioEl: null,
+          audioPlayBlocked: false,
           sourceNode: null,
           panner: null,
           gainNode: null,
@@ -1180,8 +1413,12 @@
       const self = this;
       if (msg.t === 'ready') {
         if (!this._isPoliteWith(peer.id)) {
-          if (peer.pc && peer.pc.signalingState !== 'stable') {
-            this._cleanupPeerVoice(peer, false);
+          if (peer.pc) {
+            if (peer.pc.signalingState === 'have-local-offer' && peer.pc.localDescription && isValidAudioSdp(peer.pc.localDescription.sdp)) {
+              this._sendSignal(peer, { t: 'offer', sdp: peer.pc.localDescription.sdp });
+            } else if (peer.pc.signalingState === 'closed' || peer.pc.connectionState === 'failed' || peer.pc.iceConnectionState === 'failed') {
+              this._cleanupPeerVoice(peer, false);
+            }
           }
           if (!peer.pc && this._createPeerConnection(peer, true)) {
             this._sendOffer(peer);
@@ -1342,9 +1579,15 @@
 
     _shutdownVoice: function (sendBye) {
       this._micGen++;
+      this._micPendingMode = null;
+      this._micRequestPromise = null;
+      this._micMode = 'off';
       this._micEnabled = false;
       this._listenEnabled = false;
+      this._playbackBlocked = false;
       this._pttHeld = false;
+      this._micMenuOpen = false;
+      this._disarmPlaybackResume();
       this._stopMediaStream(this._localStream);
       this._localStream = null;
       this._teardownAllVoiceConnections(sendBye);
@@ -1376,12 +1619,44 @@
       }
     },
 
+    _watchLocalStreamEnd: function (stream) {
+      const self = this;
+      if (!stream || typeof stream.getAudioTracks !== 'function') return;
+      const tracks = stream.getAudioTracks();
+      for (let i = 0; i < tracks.length; i++) {
+        const track = tracks[i];
+        if (!track) continue;
+        const onEnded = function () {
+          if (self._localStream !== stream) return;
+          if (!self._getLiveMicTrack()) {
+            self.disableMic();
+          }
+        };
+        track._awOnEnded = onEnded;
+        if (typeof track.addEventListener === 'function') {
+          track.addEventListener('ended', onEnded);
+        } else {
+          track.onended = onEnded;
+        }
+      }
+    },
+
     _stopMediaStream: function (stream) {
       if (!stream || typeof stream.getTracks !== 'function') return;
       const tracks = stream.getTracks();
       for (let i = 0; i < tracks.length; i++) {
-        if (tracks[i] && typeof tracks[i].stop === 'function') {
-          try { tracks[i].stop(); } catch (_e) {}
+        const track = tracks[i];
+        if (!track) continue;
+        if (track._awOnEnded) {
+          if (typeof track.removeEventListener === 'function') {
+            try { track.removeEventListener('ended', track._awOnEnded); } catch (_e) {}
+          } else if (track.onended === track._awOnEnded) {
+            track.onended = null;
+          }
+          track._awOnEnded = null;
+        }
+        if (typeof track.stop === 'function') {
+          try { track.stop(); } catch (_e) {}
         }
       }
     },
@@ -1390,17 +1665,121 @@
     // Spatial Web Audio
     // -------------------------------------------------------------------------
 
-    _ensureAudioContext: function () {
+    _getOrCreateAudioContext: function () {
       if (!this._audioCtx) {
         const Ctor = root.AudioContext || root.webkitAudioContext;
         if (typeof Ctor === 'function') {
-          try { this._audioCtx = new Ctor(); } catch (_e) { return null; }
+          try {
+            this._audioCtx = new Ctor();
+          } catch (_e) {
+            this._markPlaybackBlocked();
+            return null;
+          }
         }
       }
-      if (this._audioCtx && this._audioCtx.state === 'suspended' && typeof this._audioCtx.resume === 'function') {
-        try { this._audioCtx.resume(); } catch (_e) {}
-      }
       return this._audioCtx;
+    },
+
+    _ensureAudioContext: function () {
+      const self = this;
+      const ctx = this._getOrCreateAudioContext();
+      if (!ctx) return null;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        try {
+          const res = ctx.resume();
+          if (res && typeof res.then === 'function') {
+            res
+              .then(function () {
+                if (self._audioCtx !== ctx) return;
+                if (ctx.state === 'running') self._syncPlaybackBlockedState();
+                else self._markPlaybackBlocked();
+              })
+              .catch(function () {
+                if (self._audioCtx !== ctx) return;
+                self._markPlaybackBlocked();
+              });
+          }
+        } catch (_e) {
+          this._markPlaybackBlocked();
+        }
+      }
+      if (ctx.state === 'suspended') {
+        this._markPlaybackBlocked();
+      } else if (ctx.state === 'running') {
+        this._syncPlaybackBlockedState();
+      }
+      return ctx;
+    },
+
+    _armPlaybackResume: function () {
+      if (this._playbackResumeArmed || !root.addEventListener) return;
+      this._playbackResumeArmed = true;
+      for (let i = 0; i < GESTURE_EVENTS.length; i++) {
+        root.addEventListener(GESTURE_EVENTS[i], this._onPlaybackGesture);
+      }
+    },
+
+    _disarmPlaybackResume: function () {
+      if (!this._playbackResumeArmed) return;
+      this._playbackResumeArmed = false;
+      if (root.removeEventListener) {
+        for (let i = 0; i < GESTURE_EVENTS.length; i++) {
+          root.removeEventListener(GESTURE_EVENTS[i], this._onPlaybackGesture);
+        }
+      }
+    },
+
+    _markPlaybackBlocked: function () {
+      if (!this._listenEnabled) return;
+      this._armPlaybackResume();
+      if (!this._playbackBlocked) {
+        this._playbackBlocked = true;
+        this._emitVoiceChange();
+        this._refreshMenu(false);
+      }
+    },
+
+    _syncPlaybackBlockedState: function () {
+      if (!this._listenEnabled) {
+        this._disarmPlaybackResume();
+        if (this._playbackBlocked) {
+          this._playbackBlocked = false;
+          this._emitVoiceChange();
+          this._refreshMenu(false);
+        }
+        return;
+      }
+      let stillBlocked = false;
+      if (this._audioCtx && this._audioCtx.state === 'suspended') {
+        stillBlocked = true;
+      }
+      const hasAudioCtxCtor = typeof (root.AudioContext || root.webkitAudioContext) === 'function';
+      this._peers.forEach((peer) => {
+        if (peer.audioPlayBlocked) stillBlocked = true;
+        if (peer.remoteStream && !peer.sourceNode && hasAudioCtxCtor && !this._audioCtx) {
+          stillBlocked = true;
+        }
+      });
+
+      if (stillBlocked) {
+        this._armPlaybackResume();
+      } else if (this._audioCtx && this._audioCtx.state === 'running') {
+        this._disarmPlaybackResume();
+      }
+
+      if (this._playbackBlocked !== stillBlocked) {
+        this._playbackBlocked = stillBlocked;
+        this._emitVoiceChange();
+        this._refreshMenu(false);
+      }
+    },
+
+    _onPlaybackGesture: function () {
+      if (!this._listenEnabled) {
+        this._disarmPlaybackResume();
+        return;
+      }
+      this.resumePlayback();
     },
 
     _updateAudioListener: function (camEl) {
@@ -1427,28 +1806,12 @@
       }
     },
 
-    _attachRemoteAudio: function (peer, stream) {
-      this._destroyPeerAudio(peer);
-      peer.remoteStream = stream;
-
-      if (root.document && typeof root.document.createElement === 'function') {
-        try {
-          const el = root.document.createElement('audio');
-          el.autoplay = true;
-          el.playsInline = true;
-          el.muted = true;
-          el.srcObject = stream;
-          if (typeof el.play === 'function') Promise.resolve(el.play()).catch(function () {});
-          peer.audioEl = el;
-        } catch (_e) {}
-      }
-
-      const ctx = this._ensureAudioContext();
+    _setupPeerAudioGraph: function (peer, stream, existingCtx) {
+      const ctx = existingCtx || this._ensureAudioContext();
       if (!ctx || typeof ctx.createMediaStreamSource !== 'function' || typeof ctx.createPanner !== 'function' || typeof ctx.createGain !== 'function') {
-        this._updatePeerGain(peer);
         return;
       }
-
+      if (peer.sourceNode) return;
       try {
         const source = ctx.createMediaStreamSource(stream);
         const panner = ctx.createPanner();
@@ -1467,7 +1830,41 @@
         peer.panner = panner;
         peer.gainNode = gain;
       } catch (_e) {}
+    },
 
+    _attachRemoteAudio: function (peer, stream) {
+      const self = this;
+      this._destroyPeerAudio(peer);
+      peer.remoteStream = stream;
+
+      if (root.document && typeof root.document.createElement === 'function') {
+        try {
+          const el = root.document.createElement('audio');
+          el.autoplay = true;
+          el.playsInline = true;
+          el.muted = true;
+          el.srcObject = stream;
+          peer.audioEl = el;
+          if (typeof el.play === 'function') {
+            Promise.resolve()
+              .then(function () { return el.play(); })
+              .then(function () {
+                if (peer.audioEl !== el) return;
+                peer.audioPlayBlocked = false;
+                self._syncPlaybackBlockedState();
+              })
+              .catch(function () {
+                if (peer.audioEl !== el) return;
+                peer.audioPlayBlocked = true;
+                self._markPlaybackBlocked();
+              });
+          }
+        } catch (_e) {}
+      }
+
+      if (this._listenEnabled) {
+        this._setupPeerAudioGraph(peer, stream, null);
+      }
       this._updatePeerGain(peer);
     },
 
@@ -1507,6 +1904,7 @@
       peer.panner = null;
       peer.gainNode = null;
       peer.audioEl = null;
+      peer.audioPlayBlocked = false;
       peer.remoteStream = null;
     },
 
@@ -1539,7 +1937,22 @@
       this._xrUpEvent = '';
     },
 
+    _isInVr: function () {
+      if (!this.el) return false;
+      if (typeof this.el.is === 'function' && this.el.is('vr-mode')) return true;
+      if (this.el.renderer && this.el.renderer.xr && this.el.renderer.xr.isPresenting) return true;
+      return false;
+    },
+
+    _getPttControlLabel: function () {
+      if (this._isInVr()) {
+        return 'Hold ' + formatXrControlLabel(this.data.pttXrHand, this.data.pttXrButton);
+      }
+      return 'Hold ' + formatKeyLabel(this.data.pttKey);
+    },
+
     _onKeyDown: function (e) {
+      if (this._micMode !== 'ptt' || !this._micEnabled) return;
       if (!e || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const key = String(this.data.pttKey || 'v').toLowerCase();
       if (!e.key || e.key.toLowerCase() !== key) return;
@@ -1556,10 +1969,20 @@
       this.setPttActive(false);
     },
 
-    _onXrPttDown: function () { this.setPttActive(true); },
+    _onXrPttDown: function () {
+      if (this._micMode !== 'ptt' || !this._micEnabled) return;
+      this.setPttActive(true);
+    },
     _onXrPttUp: function () { this.setPttActive(false); },
     _onWindowBlur: function () { this.setPttActive(false); },
-    _onExitVr: function () { this.setPttActive(false); },
+    _onEnterVr: function () {
+      this._refreshMenu(false);
+      if (this._listenEnabled) this._onPlaybackGesture();
+    },
+    _onExitVr: function () {
+      this.setPttActive(false);
+      this._refreshMenu(false);
+    },
     _onVisibilityChange: function () {
       if (root.document && root.document.hidden) this.setPttActive(false);
     },
@@ -1653,33 +2076,100 @@
         ];
       }
 
+      const pttControl = this._getPttControlLabel();
+      const transmitting = this.isTransmitting();
+
+      if (this._micMenuOpen) {
+        const micItems = [
+          {
+            type: 'button',
+            id: 'mic-back',
+            label: '< Back to People',
+            onClick: function () {
+              self._micMenuOpen = false;
+              self._refreshMenu(true);
+            }
+          },
+          { type: 'heading', text: this._formatMicSummary(pttControl, transmitting) },
+          {
+            type: 'button',
+            id: 'voice-mic-off',
+            label: this._micMode === 'off' ? 'Off (Current)' : 'Off',
+            primary: this._micMode === 'off',
+            onClick: function () {
+              self.setMicMode('off');
+              self._micMenuOpen = false;
+              self._refreshMenu(true);
+            }
+          },
+          {
+            type: 'button',
+            id: 'voice-mic-on',
+            label: this._micMode === 'on'
+              ? (transmitting ? 'On · Transmitting (Current)' : 'On (Current)')
+              : 'On',
+            primary: this._micMode === 'on',
+            onClick: function () {
+              self.setMicMode('on').then(function (ok) {
+                if (ok) {
+                  self._micMenuOpen = false;
+                  self._refreshMenu(true);
+                }
+              });
+            }
+          },
+          {
+            type: 'button',
+            id: 'voice-mic-ptt',
+            label: 'Push-to-talk (' + pttControl + ')' + (this._micMode === 'ptt' ? (transmitting ? ' · Transmitting' : ' (Current)') : ''),
+            primary: this._micMode === 'ptt',
+            onClick: function () {
+              self.setMicMode('ptt').then(function (ok) {
+                if (ok) {
+                  self._micMenuOpen = false;
+                  self._refreshMenu(true);
+                }
+              });
+            }
+          }
+        ];
+        if (this._lastError) micItems.push({ type: 'text', text: this._lastError });
+        return micItems;
+      }
+
       const modeLabels = { all: 'All', fallback: 'Robots', hidden: 'Hidden' };
-      const pttHint = String(this.data.pttKey || 'v').toUpperCase() + '/' + String(this.data.pttXrButton || 'x').replace('button', '').toUpperCase();
       const items = [
         { type: 'heading', text: 'Voice & Safety' },
         {
           type: 'toggle',
           id: 'voice-listen',
-          label: 'Listen to voice',
+          label: 'Hear others',
           value: this._listenEnabled,
           onChange: function (v) { self.setListenEnabled(v); }
-        },
+        }
+      ];
+
+      if (this._listenEnabled && this._playbackBlocked) {
+        items.push({
+          type: 'button',
+          id: 'voice-resume-audio',
+          label: 'Audio paused — select or press a key to hear others',
+          primary: true,
+          onClick: function () { self.resumePlayback(); }
+        });
+      }
+
+      items.push(
         {
-          type: 'toggle',
+          type: 'button',
           id: 'voice-mic',
-          label: this._micEnabled && this.isTransmitting() ? 'Microphone (Live)' : 'Microphone',
-          value: this._micEnabled,
-          onChange: function (v) {
-            if (v) self.enableMic();
-            else self.disableMic();
+          label: this._formatMicSummary(pttControl, transmitting),
+          primary: transmitting,
+          onClick: function () {
+            self._selectedPeerId = null;
+            self._micMenuOpen = true;
+            self._refreshMenu(true);
           }
-        },
-        {
-          type: 'toggle',
-          id: 'voice-ptt',
-          label: 'Push-to-talk (' + pttHint + ')',
-          value: this._pttEnabled,
-          onChange: function (v) { self.setPttEnabled(v); }
         },
         {
           type: 'toggle',
@@ -1697,7 +2187,7 @@
             self.setAvatarFilter(AVATAR_MODES[idx]);
           }
         }
-      ];
+      );
 
       if (this._lastError) items.push({ type: 'text', text: this._lastError });
 
@@ -1723,6 +2213,7 @@
             id: 'person-' + pid,
             label: formatPeerLabel(pid, peer && peer.rig) + suffix,
             onClick: function () {
+              self._micMenuOpen = false;
               self._selectedPeerId = pid;
               self._refreshMenu(true);
             }
@@ -1730,6 +2221,19 @@
         }
       }
       return items;
+    },
+
+    _formatMicSummary: function (pttControl, transmitting) {
+      if (this._micPendingMode) return 'Microphone: Requesting permission...';
+      if (this._micMode === 'on') {
+        return transmitting ? 'Microphone: On · Transmitting' : 'Microphone: On';
+      }
+      if (this._micMode === 'ptt') {
+        return transmitting
+          ? 'Microphone: Push-to-talk · Transmitting (' + pttControl + ')'
+          : 'Microphone: Push-to-talk (' + pttControl + ')';
+      }
+      return 'Microphone: Off';
     },
 
     // -------------------------------------------------------------------------
@@ -1749,9 +2253,12 @@
       const s = this.getState();
       this._emit('aw-voice-change', {
         listenEnabled: s.listenEnabled,
+        playbackBlocked: s.playbackBlocked,
+        micMode: s.micMode,
         micEnabled: s.micEnabled,
         pttEnabled: s.pttEnabled,
         pttHeld: s.pttHeld,
+        pttControl: s.pttControl,
         transmitting: s.transmitting,
         personalSpaceEnabled: s.personalSpaceEnabled,
         avatarFilter: s.avatarFilter

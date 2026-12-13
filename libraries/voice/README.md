@@ -1,14 +1,14 @@
-# Voice & Local Safety (`aw-voice`) · [Phase 3 · #17](https://github.com/arteeh/a-worlds/issues/17)
+# Voice & Local Safety (`aw-voice`) · [Phase 3 · #17](https://github.com/arteeh/a-worlds/issues/17) · [Refinement · #40](https://github.com/arteeh/a-worlds/issues/40)
 
 Standalone spatial voice and local safety controls for [A-Frame 1.8.0](https://aframe.io/).
 
 - **Classic browser script:** `libraries/voice/voice.js` (no bundler, no npm dependencies, zero extra globals).
-- **Safe defaults:** starts with **microphone OFF** and **listening OFF**; microphone capture only starts after explicit user action and `getUserMedia` permission, and stops all `MediaStreamTrack`s immediately on disable, disconnect, or page hide.
+- **Hear others by default:** defaults **Hear others** to **ON** for new visitors without requesting microphone capture on join. Prior explicit mute/unmute choices persist per origin in `localStorage` (`storageKey`), and browser autoplay restrictions (`AudioContext` suspension or blocked `<audio>` playback) resume automatically on the first permitted user interaction (`pointerdown`, `keydown`, `touchstart`, `click`, `enter-vr`, or the menu resume action).
+- **One Microphone selector (`Off`, `On`, `Push-to-talk`):** always starts **Off** with zero `getUserMedia` calls until a deliberate user choice. Selecting **Off** stops all `MediaStreamTrack`s immediately (as do disconnect and `pagehide`). Shows live transmitting status and the relevant push control (desktop key like `Hold V`, or VR controller button like `Hold Left X` when in VR), auto-releasing push-to-talk on key/button release, window blur, tab hide, or `exit-vr`.
 - **Audio-only per-peer WebRTC:** creates independent audio-only `RTCPeerConnection` instances signaled over `AWorldsRoom` (`kind: 'voice'`) with strict validation (`<= 12 KiB` audio-only SDP, trickled ICE, bounded backpressure retry).
 - **Relay-only fail-closed:** reads local `iceServers` and `iceTransportPolicy` from `easyrtc.getPeerConnectionByUserId(id).getConfiguration()` without transmitting server config. When `iceTransportPolicy: 'relay'` (or `relayOnly`) is active, voice inherits `'relay'`, filters ICE candidates to `typ relay`, and **fails closed** (refusing to open a voice connection) if TURN servers or EasyRTC config are unavailable.
 - **Spatial audio:** HRTF `PannerNode` + `GainNode` distance attenuation driven by `#camera` and remote peer rigs.
-- **Push-to-talk:** enabled by default; hold desktop `V` or left XR `X` button (`pttKey` / `pttXrButton`), auto-releasing on blur/exit-VR.
-- **Local safety & `aw-menu` "People" panel:** local mute, block (delegated to `AWorldsRoom.setBlocked`, immediately closing voice and blocking portals), personal space, and global/per-peer avatar filtering. Coordinates rig hiding via the `aw-safety-hidden` attribute without revealing unposed legacy rigs.
+- **Local safety & `aw-menu` "People" panel:** simplified **Hear others** toggle and single **Microphone** chooser alongside local mute, block (delegated to `AWorldsRoom.setBlocked`, immediately closing voice and blocking portals), personal space, and global/per-peer avatar filtering. Coordinates rig hiding via the `aw-safety-hidden` attribute without revealing unposed legacy rigs.
 
 ## Minimal example
 
@@ -28,8 +28,10 @@ Load `libraries/voice/voice.js` after A-Frame (and alongside `presence.js` and `
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
-| `ptt` | `boolean` | `true` | Enable push-to-talk gating when microphone is on. |
-| `pttKey` | `string` | `'v'` | Desktop hold-to-talk key (ignored while typing). |
+| `listen` | `boolean` | `true` | Default **Hear others** state for new visitors with no saved explicit preference. |
+| `storageKey` | `string` | `'aw-voice:prefs:v1'` | Per-origin `localStorage` key used to remember an explicit **Hear others** choice (`''` disables persistence). |
+| `ptt` | `boolean` | `true` | Default push-to-talk preference for the legacy `enableMic()` helper. |
+| `pttKey` | `string` | `'v'` | Desktop hold-to-talk key (ignored while typing or when the virtual keyboard is open). |
 | `pttXrHand` | `string` | `'left'` | Controller element for XR PTT (`'left'` → `#left`, `'right'` → `#right`). |
 | `pttXrButton` | `string` | `'xbutton'` | XR button event prefix (`<btn>down` / `<btn>up`). |
 | `personalSpace` | `boolean` | `true` | Hide remote rigs that come closer than `personalSpaceRadius`. |
@@ -45,19 +47,22 @@ Load `libraries/voice/voice.js` after A-Frame (and alongside `presence.js` and `
 
 ## Public API (`scene.components['aw-voice']`)
 
-- `setListenEnabled(enabled: boolean): void`
-- `enableMic(): Promise<boolean>` / `disableMic(): void`
+- `setListenEnabled(enabled: boolean): void` — toggles **Hear others** and persists the explicit choice.
+- `resumePlayback(): Promise<boolean>` — attempts to resume a suspended `AudioContext` and blocked remote `<audio>` playback.
+- `setMicMode('off' | 'on' | 'ptt'): Promise<boolean>` / `getMicMode(): 'off' | 'on' | 'ptt'`
+- `enableMic(): Promise<boolean>` / `disableMic(): void` (compatibility helpers)
 - `setPttEnabled(enabled: boolean): void` / `setPttActive(held: boolean): void` / `isTransmitting(): boolean`
 - `setMuted(id: string, muted: boolean): boolean` / `isMuted(id: string): boolean`
 - `setBlocked(id: string, blocked: boolean): boolean` / `isBlocked(id: string): boolean`
 - `setAvatarHidden(id: string, hidden: boolean): boolean` / `isAvatarHidden(id: string): boolean`
 - `setAvatarFilter('all' | 'fallback' | 'hidden'): boolean`
 - `setPersonalSpaceEnabled(enabled: boolean): void` / `setPersonalSpaceRadius(radius: number): boolean`
-- `getState()` / `getPeerState(id)`
+- `getState()` — includes `listenEnabled`, `playbackBlocked`, `micMode`, `micEnabled`, `pttEnabled`, `pttHeld`, `pttControl`, `transmitting`, `personalSpaceEnabled`, `personalSpaceRadius`, `avatarFilter`, `lastError`, `peerCount`
+- `getPeerState(id)`
 
 ### Scene events
 
-- **Listens:** `aw-room-ready`, `aw-room-disconnect`, `aw-room-leave`, `aw-peer-join`, `aw-peer-leave`, `aw-peer-message` (`kind: 'voice'`), `aw-peer-block`, `aw-avatar-loaded`, `exit-vr`
+- **Listens:** `aw-room-ready`, `aw-room-disconnect`, `aw-room-leave`, `aw-peer-join`, `aw-peer-leave`, `aw-peer-message` (`kind: 'voice'`), `aw-peer-block`, `aw-avatar-loaded`, `enter-vr`, `exit-vr`
 - **Emits:** `aw-voice-change`, `aw-voice-error`, `aw-peer-safety-change`
 
 ## Running tests

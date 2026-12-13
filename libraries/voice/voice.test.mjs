@@ -113,8 +113,9 @@ class ElementStub extends EventTargetStub {
   }
 }
 
-class FakeMediaStreamTrack {
+class FakeMediaStreamTrack extends EventTargetStub {
   constructor(kind = 'audio') {
+    super();
     this.kind = kind;
     this.enabled = true;
     this.readyState = 'live';
@@ -123,6 +124,11 @@ class FakeMediaStreamTrack {
   stop() {
     this.stopped = true;
     this.readyState = 'ended';
+  }
+  triggerExternalEnd() {
+    this.readyState = 'ended';
+    this.dispatchEvent({ type: 'ended', target: this });
+    if (typeof this.onended === 'function') this.onended();
   }
 }
 
@@ -220,8 +226,10 @@ class FakeRTCPeerConnection {
 }
 
 class FakeAudioContext {
-  constructor() {
-    this.state = 'running';
+  constructor({ initialState = 'running', canResume = () => true } = {}) {
+    this.state = initialState;
+    this._canResume = canResume;
+    this.resumeCalls = 0;
     this.closed = false;
     this.destination = { id: 'dest' };
     this.listener = {
@@ -256,8 +264,24 @@ class FakeAudioContext {
     this.gains.push(g);
     return g;
   }
-  resume() { this.state = 'running'; return Promise.resolve(); }
+  resume() {
+    this.resumeCalls++;
+    if (this._canResume()) {
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    return Promise.reject(new Error('Autoplay blocked'));
+  }
   close() { this.closed = true; this.state = 'closed'; return Promise.resolve(); }
+}
+
+class MemoryStorage {
+  constructor(initial = {}) {
+    this._map = new Map(Object.entries(initial));
+  }
+  getItem(k) { return this._map.has(k) ? this._map.get(k) : null; }
+  setItem(k, v) { this._map.set(k, String(v)); }
+  removeItem(k) { this._map.delete(k); }
 }
 
 function createHarness({
@@ -266,17 +290,24 @@ function createHarness({
   easyrtc = undefined,
   roomRelayOnly = false,
   getUserMediaImpl = null,
-  withMenu = true
+  withMenu = true,
+  storage = null,
+  audioCtxOptions = null,
+  audioPlayImpl = null
 } = {}) {
   const registered = {};
   const createdPcs = [];
+  const createdAudioCtxs = [];
+  const createdAudioEls = [];
   const sentMessages = [];
   const micTracks = [];
   const blockedSet = new Set();
   const peerRigs = new Map();
   let sendAllowed = true;
+  let vrMode = false;
 
   const scene = new ElementStub('scene');
+  scene.is = (state) => state === 'vr-mode' && vrMode;
   const camera = new ElementStub('camera', { x: 0, y: 1.6, z: 0 });
   const left = new ElementStub('left');
   const right = new ElementStub('right');
@@ -333,11 +364,32 @@ function createHarness({
   const win = new EventTargetStub();
   const doc = new EventTargetStub();
   doc.hidden = false;
-  doc.createElement = () => ({ autoplay: false, playsInline: false, muted: false, srcObject: null, play() { return Promise.resolve(); }, pause() {} });
+  doc.createElement = (tag) => {
+    const el = {
+      tagName: String(tag || 'audio').toUpperCase(),
+      autoplay: false,
+      playsInline: false,
+      muted: false,
+      paused: false,
+      srcObject: null,
+      playCalls: 0,
+      play() {
+        this.playCalls++;
+        if (audioPlayImpl) return audioPlayImpl(this);
+        this.paused = false;
+        return Promise.resolve();
+      },
+      pause() { this.paused = true; }
+    };
+    createdAudioEls.push(el);
+    return el;
+  };
 
+  const localStorageObj = storage || new MemoryStorage();
   const sandbox = {
     console,
     TextEncoder,
+    localStorage: localStorageObj,
     CustomEvent: class CustomEvent { constructor(type, opts = {}) { this.type = type; this.detail = opts.detail; this.bubbles = Boolean(opts.bubbles); } },
     AFRAME: {
       THREE: { Vector3, Quaternion },
@@ -350,7 +402,9 @@ function createHarness({
       constructor(cfg) { super(cfg); createdPcs.push(this); }
     },
     MediaStream: FakeMediaStream,
-    AudioContext: FakeAudioContext,
+    AudioContext: class TrackedAudioContext extends FakeAudioContext {
+      constructor() { super(audioCtxOptions || {}); createdAudioCtxs.push(this); }
+    },
     navigator: {
       mediaDevices: {
         getUserMedia(constraints) {
@@ -397,14 +451,19 @@ function createHarness({
   }
 
   return {
-    sandbox, scene, camera, left, right, room, comp,
-    createdPcs, sentMessages, micTracks, panels,
+    sandbox, scene, camera, left, right, room, comp, doc, storage: localStorageObj,
+    createdPcs, createdAudioCtxs, createdAudioEls, sentMessages, micTracks, panels,
     addPeer, removePeer,
     getGumCalls: () => gumCalls,
     getMenuRefreshCount: () => menuRefreshCount,
     setSendAllowed: (v) => { sendAllowed = v; },
     setMenuKeyboardActive: (v) => { menuKeyboardActive = v; },
-    emitWindow: (type, evt) => win.dispatchEvent(Object.assign({ type }, evt))
+    setVrMode: (v) => {
+      vrMode = Boolean(v);
+      scene.emit(vrMode ? 'enter-vr' : 'exit-vr', {});
+    },
+    emitWindow: (type, evt) => win.dispatchEvent(Object.assign({ type }, evt)),
+    emitDoc: (type, evt) => doc.dispatchEvent(Object.assign({ type }, evt))
   };
 }
 
@@ -412,71 +471,134 @@ function flushMicrotasks() {
   return new Promise((r) => setTimeout(r, 15));
 }
 
-test('starts with mic off, listen off, zero getUserMedia calls and zero voice PCs', () => {
-  const h = createHarness();
-  h.addPeer('bob', { x: 2, y: 0, z: 0 });
+test('defaults Hear others to on with mic off and zero getUserMedia on join; honours prior explicit mute', () => {
+  // Fresh user: Hear others ON, Microphone Off, zero capture on join
+  const h = createHarness({ localId: 'bob' });
+  h.addPeer('alice', { x: 2, y: 0, z: 0 });
   const s = h.comp.getState();
-  assert.equal(s.listenEnabled, false);
+  assert.equal(s.listenEnabled, true);
+  assert.equal(s.micMode, 'off');
   assert.equal(s.micEnabled, false);
   assert.equal(s.transmitting, false);
   assert.equal(h.getGumCalls(), 0);
-  assert.equal(h.createdPcs.length, 0);
-  assert.equal(h.sentMessages.length, 0);
+  // Receive-only voice PC opens so visitor can hear others without capturing mic
+  assert.equal(h.createdPcs.length, 1);
+  assert.equal(h.createdPcs[0].transceivers[0].direction, 'recvonly');
+  assert.equal(h.createdPcs[0].transceivers[0].sender.track, null);
+  // Does not write localStorage until user makes an explicit choice
+  assert.equal(h.storage.getItem('aw-voice:prefs:v1'), null);
+
+  // User explicitly mutes Hear others -> persists preference and tears down PC
+  h.comp.setListenEnabled(false);
+  assert.equal(h.comp.getState().listenEnabled, false);
+  assert.equal(h.createdPcs[0].closed, true);
+  assert.equal(JSON.parse(h.storage.getItem('aw-voice:prefs:v1')).listenEnabled, false);
+
+  // Returning user with prior explicit mute starts with Hear others OFF, 0 PCs, 0 getUserMedia
+  const returning = createHarness({ localId: 'bob', storage: h.storage });
+  returning.addPeer('alice', { x: 2, y: 0, z: 0 });
+  assert.equal(returning.comp.getState().listenEnabled, false);
+  assert.equal(returning.comp.getState().micMode, 'off');
+  assert.equal(returning.getGumCalls(), 0);
+  assert.equal(returning.createdPcs.length, 0);
+  assert.equal(returning.sentMessages.length, 0);
+  // Interaction does NOT unexpectedly unmute an explicitly muted user
+  returning.emitWindow('pointerdown', {});
+  assert.equal(returning.comp.getState().listenEnabled, false);
+  assert.equal(returning.createdAudioCtxs.length, 0);
+
+  // Corrupted storage falls back safely to default ON
+  const corrupt = createHarness({ storage: new MemoryStorage({ 'aw-voice:prefs:v1': '{bad-json' }) });
+  assert.equal(corrupt.comp.getState().listenEnabled, true);
 });
 
-test('explicit mic permission, PTT desktop key + XR button, and complete track stop on disable/disconnect', async () => {
+test('explicit mic selector (Off/On/Push-to-talk), PTT desktop+XR+focus loss, and complete track stop on Off/disconnect', async () => {
   const h = createHarness({ localId: 'bob' });
   h.addPeer('alice', { x: 2, y: 0, z: 0 });
+  assert.equal(h.getGumCalls(), 0);
 
-  // Enable mic requests explicit getUserMedia({ audio, video: false })
-  const ok = await h.comp.enableMic();
+  // Deliberately select Push-to-talk -> requests getUserMedia once, starts NOT transmitting
+  const ok = await h.comp.setMicMode('ptt');
   assert.equal(ok, true);
   assert.equal(h.getGumCalls(), 1);
   assert.equal(h.micTracks.length, 1);
+  assert.equal(h.comp.getState().micMode, 'ptt');
   assert.equal(h.comp.getState().micEnabled, true);
-  // PTT is on by default, so track starts disabled until key/button held
   assert.equal(h.comp.isTransmitting(), false);
   assert.equal(h.micTracks[0].enabled, false);
 
-  // Desktop PTT key ('v')
+  // Desktop PTT key ('v') press & release
   h.emitWindow('keydown', { key: 'v', target: { tagName: 'BODY' } });
   assert.equal(h.comp.isTransmitting(), true);
   assert.equal(h.micTracks[0].enabled, true);
-
-  // Ignored when typing in an input
   h.emitWindow('keyup', { key: 'v' });
   assert.equal(h.comp.isTransmitting(), false);
+  assert.equal(h.micTracks[0].enabled, false);
+
+  // Loss of focus (blur and document.hidden) releases PTT immediately
+  h.emitWindow('keydown', { key: 'v', target: { tagName: 'BODY' } });
+  assert.equal(h.comp.isTransmitting(), true);
+  h.emitWindow('blur', {});
+  assert.equal(h.comp.isTransmitting(), false);
+  assert.equal(h.micTracks[0].enabled, false);
+
+  h.emitWindow('keydown', { key: 'v', target: { tagName: 'BODY' } });
+  assert.equal(h.comp.isTransmitting(), true);
+  h.doc.hidden = true;
+  h.emitDoc('visibilitychange', {});
+  assert.equal(h.comp.isTransmitting(), false);
+  h.doc.hidden = false;
+
+  // Ignored when typing in an input or aw-menu virtual keyboard is open
   h.emitWindow('keydown', { key: 'v', target: { tagName: 'INPUT' } });
   assert.equal(h.comp.isTransmitting(), false);
-
-  // Ignored when aw-menu virtual keyboard is open
   h.setMenuKeyboardActive(true);
   h.emitWindow('keydown', { key: 'v', target: { tagName: 'BODY' } });
   assert.equal(h.comp.isTransmitting(), false);
   h.setMenuKeyboardActive(false);
 
-  // XR held button (#left xbuttondown / xbuttonup)
+  // XR held button (#left xbuttondown / xbuttonup) + exit-vr release
   h.left.emit('xbuttondown', {});
   assert.equal(h.comp.isTransmitting(), true);
   assert.equal(h.micTracks[0].enabled, true);
-  // exit-vr releases PTT so it never sticks
+  h.left.emit('xbuttonup', {});
+  assert.equal(h.comp.isTransmitting(), false);
+  h.left.emit('xbuttondown', {});
+  assert.equal(h.comp.isTransmitting(), true);
   h.scene.emit('exit-vr', {});
   assert.equal(h.comp.isTransmitting(), false);
-  assert.equal(h.micTracks[0].enabled, false);
 
-  // Disable mic stops track completely and tears down voice PC (listen is off)
-  h.comp.disableMic();
+  // Switching Push-to-talk -> On reuses live track without another getUserMedia call
+  assert.equal(await h.comp.setMicMode('on'), true);
+  assert.equal(h.getGumCalls(), 1);
+  assert.equal(h.comp.getState().micMode, 'on');
+  assert.equal(h.comp.isTransmitting(), true);
+  assert.equal(h.micTracks[0].enabled, true);
+
+  // Switching to Off stops capture immediately; keeps recvonly PC open while Hear others is ON
+  assert.equal(await h.comp.setMicMode('off'), true);
   assert.equal(h.micTracks[0].stopped, true);
+  assert.equal(h.comp.getState().micMode, 'off');
   assert.equal(h.comp.getState().micEnabled, false);
-  assert.equal(h.createdPcs[0].closed, true);
+  assert.equal(h.comp.isTransmitting(), false);
+  assert.equal(h.createdPcs[0].closed, false);
+  assert.equal(h.createdPcs[0].transceivers[0].direction, 'recvonly');
+  assert.equal(h.createdPcs[0].transceivers[0].sender.track, null);
 
-  // Re-enable mic and verify aw-room-disconnect stops capture too
-  assert.equal(await h.comp.enableMic(), true);
+  // When Hear others is OFF, switching mic to Off tears down voice PC too
+  h.comp.setListenEnabled(false);
+  assert.equal(h.createdPcs[0].closed, true);
+  h.comp.setListenEnabled(true);
+
+  // Re-enable mic and verify aw-room-disconnect stops capture, resets mic to Off, keeps Hear others
+  assert.equal(await h.comp.setMicMode('on'), true);
   assert.equal(h.micTracks.length, 2);
   assert.equal(h.micTracks[1].stopped, false);
   h.scene.emit('aw-room-disconnect', {});
   assert.equal(h.micTracks[1].stopped, true);
+  assert.equal(h.comp.getState().micMode, 'off');
   assert.equal(h.comp.getState().micEnabled, false);
+  assert.equal(h.comp.getState().listenEnabled, true);
 });
 
 test('cancels in-flight getUserMedia if disabled before permission resolves', async () => {
@@ -811,4 +933,178 @@ test('mic denial, open-mic mode, easyrtc error fail-closed, late avatar fallback
   assert.equal(h.micTracks[0].stopped, true);
   assert.equal(h.comp.getState().micEnabled, false);
   assert.equal(h.comp.getState().listenEnabled, false);
+});
+
+test('handles browser playback restrictions and resumes on first permitted interaction', async () => {
+  let allowAutoplay = false;
+  const h = createHarness({
+    localId: 'bob',
+    audioCtxOptions: { initialState: 'suspended', canResume: () => allowAutoplay },
+    audioPlayImpl: (el) => {
+      if (!allowAutoplay) {
+        el.paused = true;
+        return Promise.reject(new Error('NotAllowedError'));
+      }
+      el.paused = false;
+      return Promise.resolve();
+    }
+  });
+  h.addPeer('alice', { x: 2, y: 0, z: 0 });
+  await flushMicrotasks();
+
+  // Remote audio arrives while browser blocks autoplay
+  h.createdPcs[0].triggerRemoteAudio();
+  await flushMicrotasks();
+
+  assert.equal(h.comp.getState().listenEnabled, true);
+  assert.equal(h.comp.getState().playbackBlocked, true);
+  assert.equal(h.createdAudioCtxs[0].state, 'suspended');
+
+  const panel = h.panels.get('people');
+  assert.ok(panel.getItems().some((i) => i.id === 'voice-resume-audio'), 'resume prompt should appear while blocked');
+
+  // Non-permitted event that fails to unlock keeps playbackBlocked true and stays armed
+  h.emitWindow('pointerdown', {});
+  await flushMicrotasks();
+  assert.equal(h.comp.getState().playbackBlocked, true);
+
+  // First permitted user interaction unlocks AudioContext and audio element
+  allowAutoplay = true;
+  h.emitWindow('keydown', { key: 'w' });
+  await flushMicrotasks();
+
+  assert.equal(h.comp.getState().playbackBlocked, false);
+  assert.equal(h.createdAudioCtxs[0].state, 'running');
+  assert.equal(h.createdAudioEls[0].paused, false);
+  assert.equal(panel.getItems().some((i) => i.id === 'voice-resume-audio'), false);
+
+  // Disarmed after unlock: subsequent clicks do not call resume() again
+  const callsAfterUnlock = h.createdAudioCtxs[0].resumeCalls;
+  h.emitWindow('click', {});
+  await flushMicrotasks();
+  assert.equal(h.createdAudioCtxs[0].resumeCalls, callsAfterUnlock);
+});
+
+test('People panel simplifies to Hear others and one Microphone selector showing transmitting state and relevant push control', async () => {
+  const h = createHarness({ localId: 'bob' });
+  const panel = h.panels.get('people');
+  assert.ok(panel);
+
+  // Overview has "Hear others" toggle + single Microphone selector, no separate voice-ptt toggle
+  let items = panel.getItems();
+  const hearToggle = items.find((i) => i.id === 'voice-listen');
+  const micBtn = items.find((i) => i.id === 'voice-mic');
+  assert.ok(hearToggle);
+  assert.equal(hearToggle.label, 'Hear others');
+  assert.equal(hearToggle.value, true);
+  assert.ok(micBtn);
+  assert.equal(micBtn.label, 'Microphone: Off');
+  assert.equal(items.find((i) => i.id === 'voice-ptt'), undefined);
+
+  // Open Microphone chooser: shows Off, On, Push-to-talk with desktop push control (Hold V)
+  micBtn.onClick();
+  let chooser = panel.getItems();
+  assert.ok(chooser.find((i) => i.id === 'voice-mic-off'));
+  assert.ok(chooser.find((i) => i.id === 'voice-mic-on'));
+  const pttChoice = chooser.find((i) => i.id === 'voice-mic-ptt');
+  assert.ok(pttChoice);
+  assert.match(pttChoice.label, /Hold V/);
+
+  // Selecting Push-to-talk requests capture and returns to People overview
+  pttChoice.onClick();
+  await flushMicrotasks();
+  assert.equal(h.comp.getState().micMode, 'ptt');
+  items = panel.getItems();
+  assert.equal(items.find((i) => i.id === 'voice-mic').label, 'Microphone: Push-to-talk (Hold V)');
+
+  // Holding V shows Transmitting on the Microphone row
+  h.emitWindow('keydown', { key: 'v', target: { tagName: 'BODY' } });
+  items = panel.getItems();
+  assert.match(items.find((i) => i.id === 'voice-mic').label, /Transmitting/);
+  assert.equal(items.find((i) => i.id === 'voice-mic').primary, true);
+  h.emitWindow('keyup', { key: 'v' });
+
+  // Entering VR switches relevant push control to Hold Left X
+  h.setVrMode(true);
+  assert.equal(h.comp.getState().pttControl, 'Hold Left X');
+  items = panel.getItems();
+  assert.equal(items.find((i) => i.id === 'voice-mic').label, 'Microphone: Push-to-talk (Hold Left X)');
+
+  // Exiting VR returns to Hold V
+  h.setVrMode(false);
+  assert.equal(h.comp.getState().pttControl, 'Hold V');
+
+  // External mic track end cleanly transitions back to Off
+  h.micTracks[0].triggerExternalEnd();
+  assert.equal(h.comp.getState().micMode, 'off');
+  assert.equal(h.comp.getState().micEnabled, false);
+});
+
+test('two-way spatial audio from default join with zero initial capture and clean renegotiation', async () => {
+  const alice = createHarness({ localId: 'alice' });
+  const bob = createHarness({ localId: 'bob' });
+
+  const wire = (from, to) => {
+    const origSend = from.room.send.bind(from.room);
+    from.room.send = (id, kind, data) => {
+      const ok = origSend(id, kind, data);
+      if (ok && id === to.room.localId()) {
+        setTimeout(() => to.room.deliverMessage(from.room.localId(), kind, data), 0);
+      }
+      return ok;
+    };
+  };
+  wire(alice, bob);
+  wire(bob, alice);
+
+  const bobRigOnAlice = alice.addPeer('bob', { x: 2, y: 0, z: 0 });
+  const aliceRigOnBob = bob.addPeer('alice', { x: -2, y: 0, z: 0 });
+  await flushMicrotasks();
+
+  // Neither side called getUserMedia on join, yet recvonly audio PCs are already connected
+  assert.equal(alice.getGumCalls(), 0);
+  assert.equal(bob.getGumCalls(), 0);
+  assert.equal(alice.createdPcs.length, 1);
+  assert.equal(bob.createdPcs.length, 1);
+  assert.equal(bob.comp.getPeerState('alice').connected, true);
+
+  // Alice enables On, Bob enables Push-to-talk and holds V -> both renegotiate to sendrecv
+  assert.equal(await alice.comp.setMicMode('on'), true);
+  assert.equal(await bob.comp.setMicMode('ptt'), true);
+  bob.emitWindow('keydown', { key: 'v', target: { tagName: 'BODY' } });
+  await flushMicrotasks();
+
+  assert.equal(alice.comp.isTransmitting(), true);
+  assert.equal(bob.comp.isTransmitting(), true);
+  assert.equal(alice.createdPcs[0].transceivers[0].direction, 'sendrecv');
+  assert.equal(bob.createdPcs[0].transceivers[0].direction, 'sendrecv');
+
+  // Both receive remote spatial audio with HRTF panners & distance attenuation
+  alice.createdPcs[0].triggerRemoteAudio();
+  bob.createdPcs[0].triggerRemoteAudio();
+  alice.comp.tick(100);
+  bob.comp.tick(100);
+
+  const aPeer = alice.comp._peers.get('bob');
+  const bPeer = bob.comp._peers.get('alice');
+  assert.equal(aPeer.panner.panningModel, 'HRTF');
+  assert.equal(bPeer.panner.panningModel, 'HRTF');
+  assert.equal(aPeer.panner.positionX.value, 2);
+  assert.equal(bPeer.panner.positionX.value, -2);
+  assert.ok(aPeer.gainNode.gain.value > 0.9);
+  assert.ok(bPeer.gainNode.gain.value > 0.9);
+
+  // Moving Alice far away silences her on Bob while Bob remains loud when close
+  aliceRigOnBob.object3D.position.set(30, 0, 0);
+  bobRigOnAlice.object3D.position.set(1, 0, 0);
+  alice.comp.tick(200);
+  bob.comp.tick(200);
+  assert.equal(bPeer.gainNode.gain.value, 0);
+  assert.ok(aPeer.gainNode.gain.value > 0.9);
+
+  // pagehide tears down without overwriting user's saved Hear others preference
+  alice.comp.setListenEnabled(true);
+  alice.emitWindow('pagehide', {});
+  assert.equal(alice.comp.getState().listenEnabled, false);
+  assert.equal(JSON.parse(alice.storage.getItem('aw-voice:prefs:v1')).listenEnabled, true);
 });

@@ -1,0 +1,11 @@
+{
+  "name": "a-worlds-invitations",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "nostr-tools": "2.26.1"
+  },
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  }
+}

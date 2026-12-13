@@ -1685,7 +1685,7 @@
       var valid = Boolean(p.validation && p.validation.valid);
       var statusText = valid ? '' : '\u2715 ' + p.validation.message;
       var hintText = this._isInVR()
-        ? 'Trigger: Place \u00b7 A/X/Grip: Rotate \u00b7 B: Cancel'
+        ? 'Trigger: Place \u00b7 Grip: Rotate \u00b7 B: Cancel'
         : 'Click: Place \u00b7 Scroll / [ ]: Rotate \u00b7 Esc: Cancel';
 
       var isShared = p.audience !== 'only-me';
@@ -2090,12 +2090,6 @@
             self.closeConfirm();
           }
         };
-        var onAButton = function () {
-          if (self._placing) self.rotatePreview(15);
-        };
-        var onXButton = function () {
-          if (self._placing) self.rotatePreview(-15);
-        };
         var onGrip = function () {
           if (self._placing) {
             self.rotatePreview(hand === 'right' ? 15 : -15);
@@ -2107,8 +2101,6 @@
           ['controllerdisconnected', onDisconnected],
           ['triggerdown', onTrigger],
           ['bbuttondown', onBButton],
-          ['abuttondown', onAButton],
-          ['xbuttondown', onXButton],
           ['gripdown', onGrip]
         ];
         for (var i = 0; i < pairs.length; i++) {

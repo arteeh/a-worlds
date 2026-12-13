@@ -61,7 +61,7 @@ Movement controls (`aw-controls`) stay active during portal placement so visitor
 | --- | --- | --- | --- |
 | Aim preview | Move pointer over ground | Tap canvas to move preview | Point active laser controller at ground |
 | Look / move | Drag canvas / `aw-controls` | Drag canvas / `aw-controls` | Thumbsticks (`aw-controls`) |
-| Rotate preview | Mouse wheel, `[` / `]`, `R` / `Shift+R`, or HUD buttons | HUD `⟲ -15°` / `⟳ +15°` buttons | `A` / right grip (`+15°`), `X` / left grip (`-15°`), or in-VR `.aw-hit` buttons |
+| Rotate preview | Mouse wheel, `[` / `]`, `R` / `Shift+R`, or HUD buttons | HUD `⟲ -15°` / `⟳ +15°` buttons | right grip (`+15°`), left grip (`-15°`), or in-VR `.aw-hit` buttons |
 | Confirm placement | Left-click canvas (not drag), `Enter`, or HUD `Place portal` | Tap near preview or tap HUD `Place portal` | Trigger (`triggerdown`) |
 | Cancel placement | `Esc`, right-click canvas, or HUD `Cancel` | HUD `Cancel` button | `B` (`bbuttondown`), in-VR `Cancel`, or open menu (`Y`) |
 | Enter placed portal | Click `Enter →` button (or aperture / walk through to confirm) | Tap `Enter →` (or aperture to confirm) | Laser-click `.aw-hit` `Enter →` (or aperture / walk through to confirm) |

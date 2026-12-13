@@ -700,9 +700,12 @@ describe('aw-portals Phase 1 standalone library', () => {
 
     const yaw0 = env.comp._placing.rotationY;
     env.right.dispatchEvent(new env.MockEvent('abuttondown'));
+    assert.equal(env.comp._placing.rotationY, yaw0);
+    env.right.dispatchEvent(new env.MockEvent("gripdown"));
     assert.ok(Math.abs(env.comp._placing.rotationY - (yaw0 + (15 * Math.PI) / 180)) < 1e-6);
 
     env.left.dispatchEvent(new env.MockEvent('xbuttondown'));
+    env.left.dispatchEvent(new env.MockEvent("gripdown"));
     assert.ok(Math.abs(env.comp._placing.rotationY - yaw0) < 1e-6);
 
     // Trigger while hovering a preview VR button does NOT place on ground

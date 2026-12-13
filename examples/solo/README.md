@@ -1,6 +1,6 @@
 # Solo — Orbital Fitting Room
 
-A static [A-Frame 1.8.0](https://aframe.io/docs/1.8.0/introduction/) test site combining the four Phase 1 A-Worlds libraries (`controls`, `avatar`, `menu`, `portals`) with a full-body mirror and no networking, extension, or analytics.
+A static [A-Frame 1.8.0](https://aframe.io/docs/1.8.0/introduction/) test site combining the Phase 1 A-Worlds libraries (`controls`, `avatar`, `menu`, `portals`) with the reusable `orbit` sky/planet library with a full-body mirror and no networking, extension, or analytics.
 
 ## Serve from the repository root
 

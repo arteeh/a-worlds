@@ -14,6 +14,7 @@
 	<script src="../../libraries/avatar/avatar.js"></script>
 	<script src="../../libraries/menu/menu.js"></script>
 	<script src="../../libraries/portals/portals.js"></script>
+	<script src="../../libraries/orbit/orbit.js"></script>
 	<script src="world.js"></script>
 </head>
 
@@ -34,8 +35,8 @@
 		<a-entity light="type: point; color: #ffcf92; intensity: 1.8; distance: 7.5; decay: 2" position="0 2.65 -1.4"></a-entity>
 
 		<!-- Orbital sky, stars, giant eclipsed planet and circular inlaid deck -->
-		<a-entity solo-sky></a-entity>
-		<a-entity solo-planet></a-entity>
+		<a-entity aw-orbit-sky></a-entity>
+		<a-entity aw-orbit-planet></a-entity>
 		<a-entity id="floor" class="aw-hit" solo-floor></a-entity>
 
 		<!-- Full-body mirror monument immediately in front of spawn -->

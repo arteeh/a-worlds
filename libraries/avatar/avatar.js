@@ -1941,7 +1941,7 @@
           height: { type: 'number', default: 2.2 },
           resolution: { type: 'int', default: 1024 },
           tint: { type: 'color', default: '#eef4fa' },
-          clipBias: { type: 'number', default: 0.003 },
+          clipBias: { type: 'number', default: 0 },
           frame: { type: 'boolean', default: true },
           frameColor: { type: 'color', default: '#1f2937' },
           frameWidth: { type: 'number', default: 0.06 },
@@ -1970,6 +1970,8 @@
           this._target = new THREE.Vector3();
           this._q = new THREE.Vector4();
           this._textureMatrix = new THREE.Matrix4();
+          this._savedViewport = new THREE.Vector4();
+          this._savedScissor = new THREE.Vector4();
 
           this.el.setObject3D('mesh', this._group);
         },
@@ -2105,11 +2107,11 @@
           this._cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
 
           this._rotationMatrix.extractRotation(scope.matrixWorld);
-          this._normal.set(0, 0, 1).applyMatrix4(this._rotationMatrix);
+          this._normal.set(0, 0, 1).applyMatrix4(this._rotationMatrix).normalize();
 
           this._view.subVectors(this._reflectorWorldPos, this._cameraWorldPos);
-          // Skip reflection if viewer is behind mirror plane
-          if (this._view.dot(this._normal) > 0) return;
+          // Skip reflection if viewer is behind or coplanar with mirror plane
+          if (this._view.dot(this._normal) >= -1e-4) return;
 
           this._view.reflect(this._normal).negate();
           this._view.add(this._reflectorWorldPos);
@@ -2172,19 +2174,42 @@
           q.z = -1.0;
           q.w = (1.0 + proj.elements[10]) / proj.elements[14];
 
-          this._clipPlane.multiplyScalar(2.0 / this._clipPlane.dot(q));
-          proj.elements[2] = this._clipPlane.x;
-          proj.elements[6] = this._clipPlane.y;
-          proj.elements[10] = this._clipPlane.z + 1.0 - this.data.clipBias;
-          proj.elements[14] = this._clipPlane.w;
+          var clipDot = this._clipPlane.dot(q);
+          if (Math.abs(clipDot) > 1e-6) {
+            var clipBias = isFinite(this.data.clipBias) ? this.data.clipBias : 0;
+            this._clipPlane.multiplyScalar(2.0 / clipDot);
+            proj.elements[2] = this._clipPlane.x;
+            proj.elements[6] = this._clipPlane.y;
+            proj.elements[10] = this._clipPlane.z + 1.0 - clipBias;
+            proj.elements[14] = this._clipPlane.w;
+          }
+          if (vCam.projectionMatrixInverse && typeof vCam.projectionMatrixInverse.copy === 'function') {
+            vCam.projectionMatrixInverse.copy(proj).invert();
+          }
 
-          // Render reflection cleanly with WebXR temporarily suspended
+          // Render reflection cleanly with WebXR temporarily suspended and stereo viewport preserved
           var prevXrEnabled = renderer.xr.enabled;
           var prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
           var prevRenderTarget = renderer.getRenderTarget();
+          var prevFrameVisible = this._frameGroup ? this._frameGroup.visible : true;
+          var hasViewportApi = typeof renderer.getCurrentViewport === 'function' &&
+            renderer.state && typeof renderer.state.viewport === 'function';
+          var hasScissorApi = typeof renderer.getScissor === 'function' &&
+            typeof renderer.getScissorTest === 'function' &&
+            renderer.state && typeof renderer.state.scissor === 'function';
+          var prevScissorTest = false;
+
+          if (hasViewportApi) {
+            renderer.getCurrentViewport(this._savedViewport);
+          }
+          if (hasScissorApi) {
+            prevScissorTest = renderer.getScissorTest();
+            if (prevScissorTest) renderer.getScissor(this._savedScissor);
+          }
 
           mirrorRenderingActive = true;
           scope.visible = false;
+          if (this._frameGroup) this._frameGroup.visible = false;
           renderer.xr.enabled = false;
           renderer.shadowMap.autoUpdate = false;
 
@@ -2195,9 +2220,16 @@
             renderer.render(scene, vCam);
           } finally {
             scope.visible = true;
+            if (this._frameGroup) this._frameGroup.visible = prevFrameVisible;
             renderer.xr.enabled = prevXrEnabled;
             renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
             renderer.setRenderTarget(prevRenderTarget);
+            if (hasViewportApi) {
+              renderer.state.viewport(this._savedViewport);
+            }
+            if (hasScissorApi && prevScissorTest) {
+              renderer.state.scissor(this._savedScissor);
+            }
             mirrorRenderingActive = false;
           }
         }

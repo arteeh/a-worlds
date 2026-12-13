@@ -31,7 +31,7 @@
     <div class="site-head">
       <div class="site-meta">
         <span class="label">Current site</span>
-        <strong id="site-origin" class="mono truncate">Checking tab…</strong>
+        <strong id="site-origin" class="mono">Checking tab…</strong>
       </div>
       <span id="site-badge" class="badge badge-muted">Not connected</span>
     </div>
@@ -43,11 +43,11 @@
         <label class="check"><input type="checkbox" id="new-cap-avatar" checked> Avatar</label>
         <label class="check"><input type="checkbox" id="new-cap-preferences" checked> Comfort</label>
         <label class="check"><input type="checkbox" id="new-cap-destination" checked> Send site</label>
-        <label class="check"><input type="checkbox" id="new-cap-identity"> Identity</label>
+        <label class="check"><input type="checkbox" id="new-cap-identity"> Account</label>
       </fieldset>
       <div class="row-actions">
         <button id="btn-allow-site" class="btn btn-primary" type="button">Allow this site</button>
-        <button id="btn-save-tab-top" class="btn btn-ghost" type="button">Bookmark</button>
+        <button id="btn-save-tab-top" class="btn btn-ghost" type="button">Save this site</button>
       </div>
     </div>
 
@@ -56,14 +56,14 @@
         <label class="check"><input type="checkbox" id="grant-cap-avatar"> Avatar</label>
         <label class="check"><input type="checkbox" id="grant-cap-preferences"> Comfort</label>
         <label class="check"><input type="checkbox" id="grant-cap-destination"> Send site</label>
-        <label class="check"><input type="checkbox" id="grant-cap-identity"> Identity</label>
+        <label class="check"><input type="checkbox" id="grant-cap-identity"> Account</label>
       </div>
       <div class="field-inline">
         <label for="site-avatar-select" class="small muted">Avatar for this site</label>
         <select id="site-avatar-select" class="select"></select>
       </div>
       <div class="row-actions">
-        <button id="btn-save-tab-granted" class="btn btn-ghost" type="button">Bookmark</button>
+        <button id="btn-save-tab-granted" class="btn btn-ghost" type="button">Save this site</button>
         <button id="btn-revoke-site" class="btn btn-danger" type="button">Revoke site</button>
       </div>
     </div>
@@ -72,7 +72,7 @@
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button class="tab active" data-tab="wardrobe" role="tab" aria-selected="true" type="button">Wardrobe</button>
     <button class="tab" data-tab="comfort" role="tab" aria-selected="false" type="button">Comfort</button>
-    <button class="tab" data-tab="identity" role="tab" aria-selected="false" type="button">Identity</button>
+    <button class="tab" data-tab="identity" role="tab" aria-selected="false" type="button">Account</button>
     <button class="tab" data-tab="sites" role="tab" aria-selected="false" type="button">Saved</button>
     <button class="tab" data-tab="data" role="tab" aria-selected="false" type="button">Privacy</button>
   </nav>
@@ -116,15 +116,18 @@
     <section id="panel-identity" class="panel hidden" role="tabpanel">
       <div class="subblock">
         <div class="panel-head">
-          <span class="label">Local signing key (ECDSA P-256)</span>
-          <span id="identity-badge" class="badge badge-muted">Anonymous</span>
+          <span class="label">My profile</span>
+          <span id="identity-badge" class="badge badge-muted">Guest</span>
         </div>
-        <p id="identity-fingerprint" class="small mono">No local key generated.</p>
-        <p class="small muted">Non-extractable key stored in extension IndexedDB. Enable Identity per site above to sign origin-bound challenges.</p>
-        <div class="row-actions">
-          <button id="btn-generate-identity" class="btn btn-primary" type="button">Generate local key</button>
-          <button id="btn-delete-identity" class="btn btn-danger hidden" type="button">Delete key</button>
-        </div>
+        <p class="small muted">This account lives only in this browser profile. Removing the extension or clearing its data loses it permanently. There is no recovery service or account backup.</p>
+        <p id="account-status" class="small"></p>
+        <button id="btn-generate-identity" class="btn btn-primary" type="button">Create account</button>
+        <button id="account-session" class="btn btn-ghost hidden" type="button">Sign out</button>
+        <details id="account-details" class="hidden">
+          <summary>Verification details</summary>
+          <p class="small">Compare this ECDSA P-256 fingerprint with friends outside the site. Sites with account access can link your visits.</p>
+          <p id="identity-fingerprint" class="small mono"></p>
+        </details>
       </div>
 
       <div id="pending-requests-block" class="subblock hidden">
@@ -138,7 +141,7 @@
       </div>
 
       <div class="subblock">
-        <span class="label">Accepted friends (local public keys)</span>
+        <span class="label">Friends</span>
         <p class="small muted">Friendship requires mutual approval. Full contacts are never sent to webpages.</p>
         <ul id="contacts-list" class="item-list"></ul>
       </div>
@@ -146,7 +149,7 @@
 
     <section id="panel-sites" class="panel hidden" role="tabpanel">
       <div class="panel-head">
-        <span class="small muted">Bookmarks stay private until you send one.</span>
+        <span class="small muted">Saved sites stay private until you send one.</span>
         <button id="btn-save-current" class="btn btn-xs btn-ghost" type="button">Save this site</button>
       </div>
       <ul id="saved-sites-list" class="item-list"></ul>
@@ -181,10 +184,25 @@
           <button id="btn-import" class="btn btn-ghost" type="button">Import JSON</button>
           <input id="file-import" type="file" accept="application/json,.json" class="hidden">
         </div>
-        <button id="btn-delete-all" class="btn btn-danger full-width" type="button">Delete all local data</button>
+        <details>
+          <summary>Permanent deletion</summary>
+          <p class="small">Removing your account cannot be undone. Friends will need to add you again. Sign out instead to keep your account.</p>
+          <button id="btn-delete-identity" class="btn btn-danger hidden" type="button">Delete account</button>
+          <button id="btn-delete-all" class="btn btn-danger full-width" type="button">Delete all local data</button>
+        </details>
       </div>
     </section>
   </main>
+  <dialog id="delete-confirmation">
+    <form method="dialog">
+      <strong id="delete-title"></strong>
+      <p class="small" id="delete-loss"></p>
+      <div class="row-actions">
+        <button class="btn btn-ghost" value="cancel" autofocus>Cancel</button>
+        <button class="btn btn-danger" value="delete">Delete permanently</button>
+      </div>
+    </form>
+  </dialog>
 
   <script type="module" src="popup.js"></script>
 </body>

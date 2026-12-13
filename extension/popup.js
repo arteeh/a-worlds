@@ -14,8 +14,6 @@ let activePageInfo = null;
 let identityInfo = { exists: false, keyId: null, fingerprint: null, createdAt: null };
 let pendingRequests = [];
 let activeTabPeers = [];
-let confirmDeleteArmed = false;
-let confirmDeleteKeyArmed = false;
 let toastTimer = null;
 
 function showToast(message, kind = 'info') {
@@ -214,7 +212,7 @@ function renderSavedSites() {
   if (currentState.savedSites.length === 0) {
     const empty = document.createElement('li');
     empty.className = 'empty-state';
-    empty.textContent = 'No saved sites yet. Bookmark the current tab or add an HTTPS world.';
+    empty.textContent = 'No saved sites yet. Save this site or add an HTTPS world.';
     list.appendChild(empty);
     return;
   }
@@ -350,8 +348,21 @@ function renderPrivacyPanel() {
     }
   }
 
-  const delBtn = $('btn-delete-all');
-  delBtn.textContent = confirmDeleteArmed ? 'Click again to confirm deletion' : 'Delete all local data';
+}
+
+async function confirmDeletion(all) {
+  const dialog = $('delete-confirmation');
+  $('delete-title').textContent = all ? 'Delete everything?' : 'Delete your account?';
+  $('delete-loss').textContent = all
+    ? 'Your account, friends, saved sites and all extension settings will be lost forever.'
+    : 'This account cannot be recovered. Friends will no longer recognize you. Your local settings and contact list will stay.';
+  dialog.returnValue = 'cancel';
+  const closed = new Promise(resolve => {
+    dialog.addEventListener('close', resolve, { once: true });
+  });
+  dialog.showModal();
+  await closed;
+  return dialog.returnValue === 'delete';
 }
 
 function renderIdentityPanel() {
@@ -360,15 +371,22 @@ function renderIdentityPanel() {
   const genBtn = $('btn-generate-identity');
   const delBtn = $('btn-delete-identity');
 
-  if (identityInfo && identityInfo.exists) {
-    badge.textContent = currentState.guestMode ? 'Paused (Guest)' : 'Key ready';
+  const exists = Boolean(identityInfo?.exists);
+  $('account-details').classList.toggle('hidden', !exists);
+  $('account-session').classList.toggle('hidden', !exists);
+  $('account-session').textContent = currentState.guestMode ? 'Sign in' : 'Sign out';
+  $('account-status').textContent = !exists
+    ? 'Visit as a guest or create an account to add friends.'
+    : currentState.guestMode ? 'Signed out on all sites. Friends and settings are kept.'
+      : 'Signed in locally. Only sites with Account permission can recognize you.';
+  if (exists) {
+    badge.textContent = currentState.guestMode ? 'Signed out' : 'Signed in';
     badge.className = `badge ${currentState.guestMode ? 'badge-warn' : 'badge-ok'}`;
     fpEl.textContent = identityInfo.fingerprint || '';
     genBtn.classList.add('hidden');
     delBtn.classList.remove('hidden');
-    delBtn.textContent = confirmDeleteKeyArmed ? 'Click again to delete key' : 'Delete key';
   } else {
-    badge.textContent = 'Anonymous';
+    badge.textContent = 'Guest';
     badge.className = 'badge badge-muted';
     fpEl.textContent = 'No local key generated. Visiting anonymously.';
     genBtn.classList.remove('hidden');
@@ -466,7 +484,7 @@ function renderIdentityPanel() {
       });
       if (!res.ok) return showToast(res.error, 'error');
       await refresh();
-      showToast('Friend key saved.', 'ok');
+      showToast('Friend added.', 'ok');
     });
 
     actions.append(addBtn);
@@ -532,17 +550,17 @@ function render() {
   renderPrivacyPanel();
 }
 
-async function saveCurrentTabBookmark() {
+async function saveCurrentSite() {
   if (!activeTab || !activeTab.url) return;
   const urlCheck = validateHttpsUrl(activeTab.url);
   if (!urlCheck.ok) return showToast(urlCheck.error, 'error');
   const rawName = (activeTab.title || '').slice(0, 48);
   const name = sanitizeName(rawName) || sanitizeName(urlCheck.hostname) || 'Saved site';
-  const res = await send('aw-ext:add-saved-site', { name, url: urlCheck.url });
+  const res = await send('aw-ext:add-saved-site', { name, url: urlCheck.url, tabId: activeTab.id });
   if (!res.ok) return showToast(res.error, 'error');
   currentState = res.state;
   render();
-  showToast(`Bookmarked "${res.site.name}".`, 'ok');
+  showToast(`Saved "${res.site.name}".`, 'ok');
 }
 
 function wireEvents() {
@@ -560,6 +578,8 @@ function wireEvents() {
       }
     });
   }
+
+  $('account-session').addEventListener('click', () => $('toggle-guest').click());
 
   $('toggle-guest').addEventListener('change', async (e) => {
     const res = await send('aw-ext:set-guest-mode', { enabled: e.target.checked });
@@ -638,9 +658,9 @@ function wireEvents() {
     showToast(`Revoked ${activeOrigin}.`);
   });
 
-  $('btn-save-tab-top').addEventListener('click', saveCurrentTabBookmark);
-  $('btn-save-tab-granted').addEventListener('click', saveCurrentTabBookmark);
-  $('btn-save-current').addEventListener('click', saveCurrentTabBookmark);
+  $('btn-save-tab-top').addEventListener('click', saveCurrentSite);
+  $('btn-save-tab-granted').addEventListener('click', saveCurrentSite);
+  $('btn-save-current').addEventListener('click', saveCurrentSite);
 
   $('btn-use-robot').addEventListener('click', async () => {
     const res = await send('aw-ext:select-avatar', { id: null });
@@ -696,20 +716,11 @@ function wireEvents() {
     currentState = res.state;
     identityInfo = res.identity;
     render();
-    showToast('Local ECDSA P-256 key generated.', 'ok');
+    showToast('Account created.', 'ok');
   });
 
   $('btn-delete-identity').addEventListener('click', async () => {
-    if (!confirmDeleteKeyArmed) {
-      confirmDeleteKeyArmed = true;
-      renderIdentityPanel();
-      setTimeout(() => {
-        confirmDeleteKeyArmed = false;
-        renderIdentityPanel();
-      }, 5000);
-      return;
-    }
-    confirmDeleteKeyArmed = false;
+    if (!await confirmDeletion(false)) return;
     const res = await send('aw-ext:delete-identity');
     if (!res.ok) return showToast(res.error, 'error');
     currentState = res.state;
@@ -717,7 +728,7 @@ function wireEvents() {
     pendingRequests = res.pendingRequests || [];
     activeTabPeers = [];
     render();
-    showToast('Local identity key deleted.');
+    showToast('Account deleted.');
   });
 
   $('form-add-site').addEventListener('submit', async (e) => {
@@ -795,16 +806,7 @@ function wireEvents() {
   });
 
   $('btn-delete-all').addEventListener('click', async () => {
-    if (!confirmDeleteArmed) {
-      confirmDeleteArmed = true;
-      renderPrivacyPanel();
-      setTimeout(() => {
-        confirmDeleteArmed = false;
-        renderPrivacyPanel();
-      }, 5000);
-      return;
-    }
-    confirmDeleteArmed = false;
+    if (!await confirmDeletion(true)) return;
     const res = await send('aw-ext:delete-all');
     if (!res.ok) return showToast(res.error, 'error');
     currentState = res.state;

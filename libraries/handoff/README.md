@@ -22,7 +22,7 @@ Always call `openPicker` or `importSelectionFromInput` directly inside a user cl
 
 <script>
   document.getElementById('btn-picker').addEventListener('click', () => {
-    window.AWorldsHandoff.openPicker('https://arteeh.com/picker/', {
+    window.AWorldsHandoff.openPicker('https://example.org/picker/', {
       capabilities: ['avatar', 'preferences', 'destination']
     }).then((result) => {
       // result.status: 'ok' | 'cancelled' | 'blocked' | 'expired' | 'invalid'
@@ -37,7 +37,7 @@ Always call `openPicker` or `importSelectionFromInput` directly inside a user cl
 </script>
 ```
 
-Any user-chosen HTTPS picker URL works — there is no requirement to use `https://arteeh.com/picker/`.
+Any user-chosen HTTPS picker URL works — there is no requirement to use `https://example.org/picker/`.
 
 ## Selection contract
 

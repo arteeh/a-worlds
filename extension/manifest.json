@@ -3,7 +3,7 @@
   "name": "A-Worlds Personal Client",
   "short_name": "A-Worlds",
   "description": "Opt-in personal wardrobe, comfort preferences, saved sites, local identity and friends for A-Worlds WebXR sites.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "homepage_url": "https://github.com/arteeh/a-worlds",
   "permissions": [
     "storage",

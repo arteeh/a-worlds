@@ -116,13 +116,13 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 - **`aw-menu`**: adds an approved `destination` via `menu.addSite(url, name)` (idempotent by normalized URL). Never emits `aw-portal-place`.
 - **Late scenes & non-A-Frame pages**: watches `DOMContentLoaded`, `MutationObserver`, `loaded`, and `componentinitialized`, waiting until each component is initialized before applying queued selections. Pages without A-Frame or `<a-scene>` run cleanly with zero errors.
 
-### Fallback, revocation, and bookmark persistence
+### Fallback, revocation, and saved site persistence
 
 - **Missing, denied, revoked, or incompatible client (and `reset()`):**
   - Restores local `[aw-avatar]` to guest mode (`src: ''`, built-in robot) whenever the client had applied an avatar or received an explicit `denied` / `revoked` / `incompatible` / `reset()`.
   - Restores any `aw-controls` `speed` / `snapAngle` fields previously overridden by the client back to the site's original values, then stops managing those fields so future site updates are preserved.
   - Drops any not-yet-applied `pendingDestination` (so a destination revoked before a late `<a-scene>` mounts is never added).
-  - **Saved bookmarks persist:** once an approved `destination` has been added to `aw-menu`, it lives in that origin's per-site saved-sites list (`localStorage`) and is **not** deleted when client access is revoked, denied, or reset. Visitors can forget it at any time in the in-scene menu.
+  - **Saved sites persist:** once an approved `destination` has been added to `aw-menu`, it lives in that origin's per-site saved-sites list (`localStorage`) and is **not** deleted when client access is revoked, denied, or reset. Visitors can forget it at any time in the in-scene menu.
 
 ## Site API (`window.AWorldsClient`)
 
@@ -131,7 +131,7 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 | `version` | Protocol version (`1`). |
 | `capabilities` | Frozen array `['avatar', 'preferences', 'destination']`. |
 | `request(options?)` | Sends a new `aw-client:request` with a fresh nonce. Optional `{ capabilities, timeoutMs }`. Returns `{ sent, nonce, capabilities, reason? }`. |
-| `apply(selection, options?)` | Validates and applies a manual import using the exact same `selection` shape (e.g. from an extension-free picker or JSON import). Merges partial fields by default; pass `{ replace: true }` to replace the full selection and restore omitted fields. Returns `{ ok, applied, rejected, state }`. |
+| `apply(selection, options?)` | Validates and applies a manual import using the exact same `selection` shape. Merges partial fields by default; pass `{ replace: true }` to replace the full selection and restore omitted fields. Returns `{ ok, applied, rejected, state }`. |
 | `reset()` | Clears active client overrides, restores guest avatar and original overridden `aw-controls` preferences, drops pending unapplied destinations, and returns `getState()`. |
 | `getState()` | Returns a defensive snapshot `{ version, status, source, capabilities, selection, pendingDestination }`. |
 | `sync()` | Re-scans the DOM and applies active state to any newly initialized `aw-*` components. |

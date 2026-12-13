@@ -6,7 +6,8 @@ import {
   hostnameToScriptId,
   originToHostPattern,
   parseClientRequest,
-  parseExactOrigin
+  parseExactOrigin,
+  sanitizeName
 } from './protocol.js';
 import {
   computeKeyId,
@@ -37,7 +38,6 @@ import {
   removeContact,
   renameContact,
   removeSavedSite,
-  renameSavedSite,
   resolveSelectionForOrigin,
   revokeSiteGrant,
   selectActiveAvatar,
@@ -47,6 +47,34 @@ import {
   STORAGE_KEY,
   updatePreferences
 } from './state.js';
+
+async function readCreatorName(expectedUrl) {
+  if (location.href !== expectedUrl) return null;
+  const link = document.querySelector('link[rel~="a-worlds"]');
+  if (!link || new URL(link.href).origin !== location.origin) return null;
+  const response = await fetch(link.href, {
+    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+    signal: AbortSignal.timeout(2500)
+  });
+  if (!response.ok || !response.body) return null;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > 32768) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  const manifest = JSON.parse(text + decoder.decode());
+  if (manifest.manifestVersion !== '1.0' || new URL(manifest.url).origin !== location.origin) return null;
+  return typeof manifest.name === 'string' ? manifest.name.slice(0, 48) : null;
+}
 
 export function createController(env) {
   const revokedTabs = new Map();
@@ -988,19 +1016,32 @@ export function createController(env) {
         });
         if (!res.ok) return res;
 
-        return { ok: true, state: res.state, site: res.site };
-      }
-
-      case 'aw-ext:rename-saved-site': {
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const next = renameSavedSite(state, msg.id, msg.name);
-          if (!next.ok) return next;
-          await saveStateUnlocked(next.state);
-          return next;
-        });
-        if (!res.ok) return res;
-        return { ok: true, state: res.state };
+        if (Number.isInteger(msg.tabId)) {
+          try {
+            const [frame] = await env.scripting.executeScript({
+              target: { tabId: msg.tabId },
+              func: readCreatorName,
+              args: [res.site.url]
+            });
+            const name = sanitizeName(frame?.result);
+            if (name && name !== res.site.name) {
+              return await withStateLock(async () => {
+                const state = await loadStateUnlocked();
+                const site = state.savedSites.find(item => item.id === res.site.id);
+                if (!site || site.name !== res.site.name || site.url !== res.site.url) {
+                  return { ok: true, state, site: res.site };
+                }
+                const updated = addSavedSite(state, { name, url: site.url }, env.clock);
+                if (!updated.ok) return updated;
+                await saveStateUnlocked(updated.state);
+                return updated;
+              });
+            }
+          } catch {
+            return res;
+          }
+        }
+        return res;
       }
 
       case 'aw-ext:remove-saved-site': {
@@ -1156,6 +1197,13 @@ export function createController(env) {
       case 'aw-ext:generate-identity': {
         const { state, keyRecord } = await withStateLock(async () => {
           const current = await loadStateUnlocked();
+          const existing = await keyStore.get();
+          if (existing) {
+            if (!existing.privateKey || !existing.publicJwk || !isValidKeyId(existing.keyId)) {
+              throw new Error('Stored account is unreadable. Creation cancelled.');
+            }
+            return { state: current, keyRecord: existing };
+          }
           const record = await generateIdentityKeyRecord({
             cryptoObj: env.crypto,
             clock: env.clock

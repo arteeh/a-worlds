@@ -4,7 +4,7 @@ A static, dependency-free HTTPS picker page for standalone headsets and browsers
 
 ## Files
 
-- `index.html`, `picker.js`, `style.css` — Self-contained static picker app ready to host at `https://arteeh.com/picker/` or any user-chosen static HTTPS origin (GitHub Pages, Cloudflare Pages, personal server).
+- `index.html`, `picker.js`, `style.css` — Self-contained static picker app ready to host at `https://example.org/picker/` or any user-chosen static HTTPS origin (GitHub Pages, Cloudflare Pages, personal server).
 - `demo-site.html` — Minimal A-Frame 1.8.0 demo world showing user-click picker launch, manual file fallback, avatar mirror, saved-sites menu, and XR interruption measurement.
 
 ## Comparison: Manual File Import/Export vs User-Chosen HTTPS Picker
@@ -13,13 +13,13 @@ A static, dependency-free HTTPS picker page for standalone headsets and browsers
 | --- | --- | --- |
 | **Pop-up blockers** | Immune — uses standard `<input type="file">`. | Requires a direct user click; if blocked, `openPicker` reports `status: 'blocked'` and the site can fall back to file import. |
 | **WebXR interruption** | A native file dialog might interrupt immersion. Check re-entry on your device. | An emulated Chromium/IWER session stayed active. PICO and Quest popup and re-entry behavior still need physical testing. |
-| **Cross-origin convenience** | User picks a saved `.json` file on each site; works offline and across any host with zero shared cookies. | One click opens the user's preferred picker origin (e.g. `https://arteeh.com/picker/` or self-hosted) where their local wardrobe and bookmarks live; zero shared cookies between worlds. |
+| **Cross-origin convenience** | User picks a saved `.json` file on each site; works offline and across any host with zero shared cookies. | One click opens the user's preferred picker origin (e.g. `https://example.org/picker/` or self-hosted) where their local wardrobe and bookmarks live; zero shared cookies between worlds. |
 | **Trust & privacy** | User inspects or exports only one selection; no origin-to-origin window reference. | Picker verifies the requesting origin via browser-enforced exact-origin `postMessage`, displays it before approval, returns one single-use selection, and never exposes the full wardrobe or bookmark list. |
-| **Host independence** | Zero hosting required. | Any static HTTPS host works; the demo accepts a custom picker URL. The live sites offer a configured picker or import from a file. |
+| **Host independence** | Zero hosting required. | Any static HTTPS host works; the demo accepts a custom picker URL. The live sites do not load this experiment. |
 
-**Takeaway:** Ship both together. The HTTPS picker gives fast cross-origin reuse of one avatar and one bookmark without an extension or shared cookies; explicit JSON import/export remains a zero-popup fallback when pop-ups are blocked or offline.
+**Experimental only.** The HTTPS picker gives fast cross-origin reuse of one avatar and one bookmark without an extension or shared cookies; explicit JSON import/export remains a zero-popup fallback when pop-ups are blocked or offline.
 
-## Deploying to `arteeh.com/picker/` (or your own HTTPS host)
+## Deploying to `example.org/picker/` (or your own HTTPS host)
 
 Copy `index.html`, `picker.js`, and `style.css` into a `/picker/` directory on any static HTTPS host:
 
@@ -31,14 +31,14 @@ Copy `index.html`, `picker.js`, and `style.css` into a `/picker/` directory on a
 ```
 
 Requirements:
-- Serve over **HTTPS** (`https://arteeh.com/picker/` or your own domain). When served over HTTPS, the picker strictly rejects non-HTTPS recipient origins and non-HTTPS avatar/destination URLs.
+- Serve over **HTTPS** (`https://example.org/picker/` or your own domain). When served over HTTPS, the picker strictly rejects non-HTTPS recipient origins and non-HTTPS avatar/destination URLs.
 - Do **not** set `Cross-Origin-Opener-Policy: same-origin` on `/picker/`, because the picker requires `window.opener` to complete the exact-origin `postMessage` handshake (`same-origin-allow-popups` or default is fine).
 
 ## Launching from a site (user click only)
 
 ```js
 button.addEventListener('click', () => {
-  window.AWorldsHandoff.openPicker('https://arteeh.com/picker/', {
+  window.AWorldsHandoff.openPicker('https://example.org/picker/', {
     capabilities: ['avatar', 'preferences', 'destination']
   }).then((res) => {
     // Automatically calls window.AWorldsClient.apply(res.selection) when present.

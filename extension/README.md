@@ -70,22 +70,26 @@ All messages use `window.postMessage(payload, window.location.origin)` on the **
 - Exact origin **including port** is enforced in both the worker (`sender.frameId === 0`, `sender.url`, `sender.origin`) and `content.js` (`window.location.origin`), even when Chrome's host match pattern spans ports on the same hostname.
 - **Revoke** or external removal in `chrome://extensions` pushes `status: 'revoked'` to live tabs (triggering guest fallback) and removes unused scripts and host permissions.
 - **Guest mode** pauses sharing across all origins, pushes `status: 'revoked'` to connected tabs, replies `'denied'` to new requests, and pauses opt-in visit history.
-- **Export / Import / Delete:** JSON backups exclude secrets (there are none) and importing a backup never grants browser host permissions silently. **Delete all local data** revokes connected tabs, unregisters all scripts, removes optional host permissions, and clears storage.
+- **Export / Import / Delete:** JSON backups exclude your account key and importing a backup never grants browser host permissions silently. **Delete all local data** revokes connected tabs, unregisters all scripts, removes optional host permissions, and clears storage.
 
 
-## Portable identity & local friends (opt-in)
+## Account and friends (opt-in)
 
-- **Non-extractable ECDSA P-256 key:** Generated on demand from the popup **Identity** tab and persisted in extension `IndexedDB` (`aw-identity-keys`). Private keys are created with `extractable: false` and never exported.
-- **Explicit per-origin opt-in:** Each approved HTTPS site has a separate **Identity** checkbox (unchecked by default). Only origins with `identity` granted—while Guest mode is off and a local key exists—can request signed proofs.
+Choose **Account → Create account** in the toolbar popup. This account lives only in this browser profile. Uninstalling or clearing the extension can lose it permanently. Update an unpacked installation in its original folder and use **Reload** in Chrome; do not uninstall it. A JSON export is not an account backup.
+
+**Sign out** switches all tabs to Guest without deleting your friends or settings. **Sign in** resumes access only for approved sites. Revoke a single site on its own. **Privacy → Permanent deletion** is separate and requires confirmation.
+
+- **Non-extractable ECDSA P-256 key:** Generated on demand from the popup **Account** tab and persisted in extension `IndexedDB` (`aw-identity-keys`). Private keys are created with `extractable: false` and never exported.
+- **Explicit per-origin opt-in:** Each approved HTTPS site has a separate **Account** checkbox (unchecked by default). Only origins with `identity` granted—while Guest mode is off and a local key exists—can request signed proofs.
 - **Typed signing only (no arbitrary signing):** The worker constructs a domain-separated, newline-delimited payload binding the **verified Chrome sender origin**, both peer IDs (`signerPeerId`, `challengerPeerId`), a 32-hex random `nonce`, `issuedAt`, `expiresAt` (max 120 s), and `keyId`. Signer-side replay protection and rate limiting are enforced.
 - **Trusted popup contact approval & zero contacts enumeration:** Accepted friend public keys stay inside extension storage and are never sent as a list to webpages. The worker only checks contact membership after independently verifying a peer's fresh, origin-bound ECDSA proof, and only pushes contact add/remove updates to tabs that already verified that peer.
-- **Immediate teardown:** Enabling **Guest**, revoking a site, turning off **Identity**, deleting the local key, or clicking **Delete all local data** immediately disables signing and pushes `active: false` to connected tabs.
+- **Immediate teardown:** Enabling **Guest**, revoking a site, turning off **Account**, deleting the local key, or clicking **Delete all local data** immediately disables signing and pushes `active: false` to connected tabs.
 
 ## Two-site check
 
 1. Load the unpacked extension in a clean Chrome profile. Open Hub and Greenhouse and verify guest robots and unchanged controls.
-2. In Hub's toolbar popup add a trusted, CORS-accessible public humanoid GLB or VRM. Allow avatar and comfort and set snap turn to 45°. Reload. Under **M → Personal**, check the format. Greenhouse should still use the guest robot.
+2. In Hub's toolbar popup add a trusted, CORS-accessible public humanoid GLB or VRM. Allow avatar and comfort and set snap turn to 45°. Reload. Check the model in the mirror. Greenhouse should still use the guest robot.
 3. Save Hub in the extension. Approve Greenhouse separately, including **Send site**. In the popup send Hub only. Verify **M → Saved sites** lists Hub and that no portal appears until you place it.
-4. Toggle **Guest** and verify both sites revert. Turn it off, revoke Greenhouse only and reload Hub. Hub should retain the selected model. Site-local bookmarks remain after revocation.
+4. Toggle **Guest** and verify both sites revert. Turn it off, revoke Greenhouse only and reload Hub. Hub should retain the selected model. Site-local saved sites remain after revocation.
 
 Bedrock Chromium passed this flow using unrelated HTTPS test origins and Eris v6. The test fixture pre-granted Chrome host access only for those two test origins; the actual extension has no required host access. The native optional-permission dialog and physical headset still need device checks. Restrict permission to sites you trust: every page on an approved origin can request the granted data.

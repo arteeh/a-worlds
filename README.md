@@ -34,8 +34,8 @@ Meta Quest Browser is a candidate for a second target, subject to testing and an
 
 ## Bring your settings
 
-- **With Chrome:** [download the preview](https://github.com/arteeh/a-worlds/releases), unzip it, [install the unpacked extension](extension/), choose a public avatar URL and approve each site separately. Use the toolbar to adjust comfort or send one bookmark. The site does not get the rest of the list.
-- **Without an extension:** open the menu with **M** or **left Y**, then **More → Personal** on Hub or Greenhouse. Choose the [picker](https://arteeh.com/picker/) or import its selection file. Verify the receiving origin before approving. [Host your own picker](examples/picker/) if you prefer.
+- **With Chrome:** [download the preview](https://github.com/arteeh/a-worlds/releases), unzip it, [install the unpacked extension](extension/), choose a public avatar URL and approve each site separately. Use the toolbar to adjust comfort or send one saved site. The site does not get the rest of the list.
+- **Without an extension:** enter as a guest. Open **M** or **left Y** for Saved sites, portals, people and account status. Saved sites stay in this browser on the current site.
 - **Just visiting?** Neither is required. Only use avatars you trust. Model sharing is off by default. See [room features](libraries/README.md#optional-multiplayer) for voice, safety and avatar sharing.
 
 ## What should belong to whom?
@@ -54,7 +54,7 @@ Save a destination. In **Saved sites → Place portal**, choose who can see it, 
 - **Anyone here** — shares a temporary portal with the room. Each person chooses whether to enter.
 - **Friends** — sends the portal only to verified friends present. If the site can't do that, the option stays unavailable.
 
-A shared portal shows its destination, can be hidden locally and expires. Sharing a portal doesn't share your bookmarks. Restricting its audience doesn't make a public destination private, either.
+A shared portal shows its destination, can be hidden locally and expires. Sharing a portal doesn't share your saved sites. Restricting its audience doesn't make a public destination private, either.
 
 Try the [three-person walkthrough](docs/rooms.md) for voice, avatar sharing, mutual verification and a return trip from Greenhouse without a permanent portal.
 
@@ -65,7 +65,7 @@ Try the [three-person walkthrough](docs/rooms.md) for voice, avatar sharing, mut
 | [libraries/](libraries/) | One folder per library. Start with [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
 | [examples/solo/](examples/solo/) · [tools/preview/](tools/preview/) | Try the mirror or run the two example sites locally without joining a room. See the [test plan](docs/phase-1.md). |
 | [examples/directory/](examples/directory/) · [live reader](https://arteeh.com/directory/) | Browse sites from one or more independent lists. [Publish a manifest](docs/manifest.md). |
-| [extension/](extension/) | Optional Chrome client for a wardrobe, movement settings and individual bookmark handoffs, identity and friends. |
+| [extension/](extension/) | Optional Chrome client for a wardrobe, movement settings and individual saved sites, identity and friends. |
 | [server/](server/) · [Hosting guide](docs/guides/multiplayer.md) | Operate signalling and TURN. [Private invitations](docs/invitations.md) are a separate prototype. |
 | [tools/vrm/](tools/vrm/) | [Port an authorized avatar](docs/guides/avatar-vrm.md) and check it before sharing. |
 | [docs/](docs/) | [Guides](docs/guides/), [browser research](docs/browsers.md) and device test plans. |

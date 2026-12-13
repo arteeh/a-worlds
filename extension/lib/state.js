@@ -316,20 +316,6 @@ export function addSavedSite(state, { name, url }, clock) {
   };
 }
 
-export function renameSavedSite(state, id, name) {
-  const cleanName = sanitizeName(name);
-  if (!cleanName) return { ok: false, error: 'Site name must be 1–48 characters.' };
-  const exists = state.savedSites.some((item) => item.id === id);
-  if (!exists) return { ok: false, error: 'Saved site not found.' };
-  return {
-    ok: true,
-    state: {
-      ...state,
-      savedSites: state.savedSites.map((item) => (item.id === id ? { ...item, name: cleanName } : item))
-    }
-  };
-}
-
 export function removeSavedSite(state, id) {
   const exists = state.savedSites.some((item) => item.id === id);
   if (!exists) return { ok: false, error: 'Saved site not found.' };

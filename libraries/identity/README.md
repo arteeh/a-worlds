@@ -32,7 +32,7 @@ Load after A-Frame 1.8.0 and `presence.js` (`window.AWorldsRoom`):
 | --- | --- | --- | --- |
 | `enabled` | `boolean` | `true` | Enable or disable identity verification on the scene. |
 | `challengeTtlMs` | `number` | `60000` | Challenge validity window in ms (clamped 10 000–120 000). |
-| `registerMenu` | `boolean` | `true` | Register an `Identity` panel with `aw-menu` when present. |
+| `registerMenu` | `boolean` | `true` | Register an Account panel with `aw-menu` when present. |
 | `displayName` | `string` | `''` | Optional unverified display label (never trusted for identity). |
 
 ### Global API (`window.AWorldsIdentity`)

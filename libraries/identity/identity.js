@@ -1127,17 +1127,25 @@
       }
     }
 
+    let showDetails = false;
+
     function buildMenuItems() {
-      const items = [
-        { type: 'heading', text: 'Your identity' },
-        {
-          type: 'text',
-          text: local.active
-            ? 'Verified · ' + shortFingerprint(local.fingerprint)
-            : 'Anonymous visitor (enable Identity in extension popup)'
-        },
-        { type: 'heading', text: 'People here' }
-      ];
+      const items = [{
+        type: 'text',
+        text: local.active ? 'Signed in on this site' : 'Guest · Create an account or sign in from the A-Worlds extension.'
+      }, {
+        type: 'button',
+        id: 'account-details',
+        label: showDetails ? 'Hide verification details' : 'Verification details',
+        onClick() {
+          showDetails = !showDetails;
+          refreshMenu();
+        }
+      }];
+      if (showDetails && local.active) {
+        items.push({ type: 'text', text: 'Your fingerprint: ' + shortFingerprint(local.fingerprint) });
+      }
+      items.push({ type: 'heading', text: 'People here' });
 
       const list = [];
       peers.forEach(function (rec) {
@@ -1153,13 +1161,14 @@
         const rec = list[i];
         const friend = computeIsFriend(rec.id);
         if (friend) {
-          const nick = rec.localNickname || shortFingerprint(rec.fingerprint);
+          const nick = rec.localNickname || 'Friend ' + (i + 1);
           items.push({
             type: 'text',
-            text: '[Friend] ' + nick + ' · ' + shortFingerprint(rec.fingerprint)
+            text: 'Friend · ' + nick + (showDetails ? ' · ' + shortFingerprint(rec.fingerprint) : '')
           });
         } else if (rec.verified) {
-          let desc = 'Verified · ' + shortFingerprint(rec.fingerprint);
+          let desc = 'Visitor ' + (i + 1) + ' · Signed in';
+          if (showDetails) desc += ' · ' + shortFingerprint(rec.fingerprint);
           if (rec.unverifiedLabel) desc += ' (unverified: ' + rec.unverifiedLabel + ')';
           items.push({ type: 'text', text: desc });
           if (local.active && !rec.localFriend) {
@@ -1167,7 +1176,7 @@
               items.push({
                 type: 'button',
                 id: 'id-req-' + targetId,
-                label: 'Request friend (' + shortFingerprint(rec.fingerprint) + ')',
+                label: 'Add visitor ' + (i + 1) + ' as a friend',
                 onClick: function () {
                   api.requestFriend(targetId);
                 }
@@ -1175,7 +1184,7 @@
             })(rec.id);
           }
         } else {
-          let anonDesc = 'Anonymous · ' + rec.id.slice(0, 12);
+          let anonDesc = 'Guest ' + (i + 1);
           if (rec.unverifiedLabel) anonDesc += ' (unverified: ' + rec.unverifiedLabel + ')';
           items.push({ type: 'text', text: anonDesc });
         }
@@ -1189,7 +1198,7 @@
       if (typeof menu.registerPanel !== 'function') return;
       menu.registerPanel({
         id: 'identity',
-        title: 'Identity',
+        title: 'Account',
         order: 55,
         getItems: buildMenuItems
       });

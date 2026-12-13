@@ -75,7 +75,7 @@
     return {
       ok: false,
       code: 'unsupported-audience',
-      message: 'Only "Only me" and "Anyone here" are available; enable Identity to share with verified friends.'
+      message: 'Only "Only me" and "Anyone here" are available; sign in to share with verified friends.'
     };
   }
 

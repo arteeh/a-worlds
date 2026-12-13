@@ -13,8 +13,8 @@ Use separate browser profiles or devices. Grant microphone permission only if yo
 
 ## Verify friends before sharing a link
 
-1. Use two Chrome profiles with [Personal Client 0.3.0](https://github.com/arteeh/a-worlds/releases/tag/client-v0.3.0). In each trusted toolbar popup, open **Identity → Generate local key** and check **Identity** for Hub. It starts unchecked. The key stays with that extension installation; the fingerprint can link visits across approved sites.
-2. Compare fingerprints over a channel you already trust. Display names are not proof of identity. On Hub, open **M → Identity** and request friendship. Both visitors confirm the expected key in their own toolbar popups. A third, anonymous visitor should not be listed as a friend.
+1. Use two Chrome profiles with [Personal Client 0.3.1](https://github.com/arteeh/a-worlds/releases/tag/client-v0.3.1). In each trusted toolbar popup, open **Account → Create account** and check **Account** for Hub. It starts unchecked. The key stays with that extension installation; the fingerprint can link visits across approved sites.
+2. Compare fingerprints over a channel you already trust. Display names are not proof of identity. On Hub, open **M → Account** and request friendship. Both visitors confirm the expected key in their own toolbar popups. A third, anonymous visitor should not be listed as a friend.
 3. Choose **Saved sites → Place portal → Friends**. Your friend should see it; the third visitor should not receive its URL. This controls delivery, not destination access. A site you visit can see links you place, and someone who saw a link can keep or forward it.
 4. Visit Greenhouse together. It should not receive your identity until separately approved. After approval, the same contact should be recognized. Remove the contact in either popup and check both sides lose mutual status.
 5. For actual restricted room entry, run the [separate invitation prototype](invitations.md#reproduce-the-private-room-check). This is a developer demo, not an invitation button on the two public sites.

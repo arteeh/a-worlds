@@ -11,7 +11,6 @@ Independent prototypes for A-Frame 1.8.0. Load A-Frame first and include just th
 | [orbit/orbit.js](orbit/) | Sky and planet entities | Procedural stars and ringed planet, no skybox download. |
 | [directory/directory.js](directory/) | Plain web page | Read optional [site manifests](../docs/manifest.md) and directories. |
 | [client/client.js](client/) | Document | Receive one approved avatar, preference set or bookmark. |
-| [handoff/handoff.js](handoff/) | Document | Optional user-initiated [picker](../examples/picker/) or JSON transfer. |
 
 ## Connecting components
 

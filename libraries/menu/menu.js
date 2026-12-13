@@ -132,14 +132,7 @@
   }
 
   function defaultTitleFromUrl(parsed) {
-    const host = parsed.hostname || 'Site';
-    if (parsed.pathname && parsed.pathname !== '/') {
-      const trimmedPath = parsed.pathname.replace(/\/+$/, '');
-      if (trimmedPath && trimmedPath.length <= 28) {
-        return host + trimmedPath;
-      }
-    }
-    return host;
+    return parsed.hostname || 'Site';
   }
 
   function normalizeHttpsUrl(raw, allowImplicitHttps) {

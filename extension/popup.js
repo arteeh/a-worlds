@@ -16,7 +16,11 @@ let currentState = null;
 let activeTab = null;
 let activeOrigin = null;
 let activePageInfo = null;
+let identityInfo = { exists: false, keyId: null, fingerprint: null, createdAt: null };
+let pendingRequests = [];
+let activeTabPeers = [];
 let confirmDeleteArmed = false;
+let confirmDeleteKeyArmed = false;
 let toastTimer = null;
 
 function showToast(message, kind = 'info') {
@@ -47,6 +51,9 @@ async function refresh() {
   }
   currentState = res.state;
   activePageInfo = res.pageInfo || null;
+  identityInfo = res.identity || { exists: false, keyId: null, fingerprint: null, createdAt: null };
+  pendingRequests = Array.isArray(res.pendingRequests) ? res.pendingRequests : [];
+  activeTabPeers = Array.isArray(res.activeTabPeers) ? res.activeTabPeers : [];
   render();
 }
 
@@ -102,6 +109,7 @@ function renderSiteCard() {
   $('grant-cap-avatar').checked = Boolean(grant.capabilities.avatar);
   $('grant-cap-preferences').checked = Boolean(grant.capabilities.preferences);
   $('grant-cap-destination').checked = Boolean(grant.capabilities.destination);
+  $('grant-cap-identity').checked = Boolean(grant.capabilities.identity);
 
   const select = $('site-avatar-select');
   select.textContent = '';
@@ -351,6 +359,176 @@ function renderPrivacyPanel() {
   delBtn.textContent = confirmDeleteArmed ? 'Click again to confirm deletion' : 'Delete all local data';
 }
 
+
+function renderIdentityPanel() {
+  const badge = $('identity-badge');
+  const fpEl = $('identity-fingerprint');
+  const genBtn = $('btn-generate-identity');
+  const delBtn = $('btn-delete-identity');
+
+  if (identityInfo && identityInfo.exists) {
+    badge.textContent = currentState.guestMode ? 'Paused (Guest)' : 'Key ready';
+    badge.className = `badge ${currentState.guestMode ? 'badge-warn' : 'badge-ok'}`;
+    fpEl.textContent = identityInfo.fingerprint || '';
+    genBtn.classList.add('hidden');
+    delBtn.classList.remove('hidden');
+    delBtn.textContent = confirmDeleteKeyArmed ? 'Click again to delete key' : 'Delete key';
+  } else {
+    badge.textContent = 'Anonymous';
+    badge.className = 'badge badge-muted';
+    fpEl.textContent = 'No local key generated. Visiting anonymously.';
+    genBtn.classList.remove('hidden');
+    delBtn.classList.add('hidden');
+  }
+
+  // Pending friend requests
+  const pendingBlock = $('pending-requests-block');
+  const pendingList = $('pending-requests-list');
+  pendingList.textContent = '';
+  pendingBlock.classList.toggle('hidden', pendingRequests.length === 0);
+
+  for (const req of pendingRequests) {
+    const li = document.createElement('li');
+    li.className = 'item';
+
+    const text = document.createElement('div');
+    text.className = 'item-text';
+    const title = document.createElement('span');
+    title.className = 'item-title mono truncate';
+    title.textContent = req.fingerprint;
+    const sub = document.createElement('span');
+    sub.className = 'item-sub truncate';
+    const dirText = req.direction === 'outgoing' ? 'Confirm add' : 'Incoming request';
+    const labelPart = req.unverifiedLabel ? ` · unverified name "${req.unverifiedLabel}"` : '';
+    sub.textContent = `${dirText} on ${req.origin}${labelPart}`;
+    text.append(title, sub);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    const acceptBtn = document.createElement('button');
+    acceptBtn.type = 'button';
+    acceptBtn.className = 'btn btn-xs btn-primary';
+    acceptBtn.textContent = 'Accept';
+    acceptBtn.addEventListener('click', async () => {
+      const res = await send('aw-ext:accept-contact', {
+        requestId: req.id,
+        keyId: req.keyId,
+        nickname: req.unverifiedLabel || req.fingerprint.slice(0, 9)
+      });
+      if (!res.ok) return showToast(res.error, 'error');
+      currentState = res.state;
+      pendingRequests = res.pendingRequests || [];
+      await refresh();
+      showToast('Contact accepted.', 'ok');
+    });
+
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'btn btn-xs btn-ghost';
+    dismissBtn.textContent = 'Dismiss';
+    dismissBtn.addEventListener('click', async () => {
+      const res = await send('aw-ext:dismiss-request', { requestId: req.id });
+      if (!res.ok) return showToast(res.error, 'error');
+      pendingRequests = res.pendingRequests || [];
+      renderIdentityPanel();
+    });
+
+    actions.append(acceptBtn, dismissBtn);
+    li.append(text, actions);
+    pendingList.appendChild(li);
+  }
+
+  // Verified peers in current tab (not yet contacts)
+  const peerBlock = $('tab-peers-block');
+  const peerList = $('tab-peers-list');
+  peerList.textContent = '';
+  const nonContactPeers = activeTabPeers.filter((p) => !p.isContact);
+  peerBlock.classList.toggle('hidden', nonContactPeers.length === 0);
+
+  for (const peer of nonContactPeers) {
+    const li = document.createElement('li');
+    li.className = 'item';
+
+    const text = document.createElement('div');
+    text.className = 'item-text';
+    const title = document.createElement('span');
+    title.className = 'item-title mono truncate';
+    title.textContent = peer.fingerprint;
+    const sub = document.createElement('span');
+    sub.className = 'item-sub truncate';
+    sub.textContent = `Verified peer ${peer.peerId}`;
+    text.append(title, sub);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'btn btn-xs btn-primary';
+    addBtn.textContent = 'Add friend';
+    addBtn.addEventListener('click', async () => {
+      const res = await send('aw-ext:accept-contact', {
+        keyId: peer.keyId,
+        nickname: peer.fingerprint.slice(0, 9)
+      });
+      if (!res.ok) return showToast(res.error, 'error');
+      await refresh();
+      showToast('Friend key saved.', 'ok');
+    });
+
+    actions.append(addBtn);
+    li.append(text, actions);
+    peerList.appendChild(li);
+  }
+
+  // Accepted contacts
+  const contactsList = $('contacts-list');
+  contactsList.textContent = '';
+  const contacts = Object.values(currentState.contacts || {});
+  if (contacts.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'empty-state';
+    empty.textContent = 'No accepted friends yet.';
+    contactsList.appendChild(empty);
+    return;
+  }
+
+  for (const contact of contacts) {
+    const li = document.createElement('li');
+    li.className = 'item';
+
+    const text = document.createElement('div');
+    text.className = 'item-text';
+    const title = document.createElement('span');
+    title.className = 'item-title truncate';
+    title.textContent = contact.nickname;
+    const sub = document.createElement('span');
+    sub.className = 'item-sub mono truncate';
+    sub.textContent = contact.fingerprint;
+    text.append(title, sub);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    const delContactBtn = document.createElement('button');
+    delContactBtn.type = 'button';
+    delContactBtn.className = 'btn btn-xs btn-danger';
+    delContactBtn.textContent = 'Remove';
+    delContactBtn.addEventListener('click', async () => {
+      const res = await send('aw-ext:remove-contact', { keyId: contact.keyId });
+      if (!res.ok) return showToast(res.error, 'error');
+      currentState = res.state;
+      await refresh();
+      showToast(`Removed ${contact.nickname}.`);
+    });
+
+    actions.append(delContactBtn);
+    li.append(text, actions);
+    contactsList.appendChild(li);
+  }
+}
+
 function render() {
   if (!currentState) return;
   $('toggle-guest').checked = Boolean(currentState.guestMode);
@@ -358,6 +536,7 @@ function render() {
   renderSiteCard();
   renderWardrobe();
   renderComfort();
+  renderIdentityPanel();
   renderSavedSites();
   renderPrivacyPanel();
 }
@@ -409,7 +588,8 @@ function wireEvents() {
     const capabilities = {
       avatar: $('new-cap-avatar').checked,
       preferences: $('new-cap-preferences').checked,
-      destination: $('new-cap-destination').checked
+      destination: $('new-cap-destination').checked,
+      identity: $('new-cap-identity').checked
     };
 
     let granted = false;
@@ -444,7 +624,8 @@ function wireEvents() {
       capabilities: {
         avatar: $('grant-cap-avatar').checked,
         preferences: $('grant-cap-preferences').checked,
-        destination: $('grant-cap-destination').checked
+        destination: $('grant-cap-destination').checked,
+        identity: $('grant-cap-identity').checked
       },
       avatarId: $('site-avatar-select').value || null
     });
@@ -456,6 +637,7 @@ function wireEvents() {
   $('grant-cap-avatar').addEventListener('change', updateCurrentGrant);
   $('grant-cap-preferences').addEventListener('change', updateCurrentGrant);
   $('grant-cap-destination').addEventListener('change', updateCurrentGrant);
+  $('grant-cap-identity').addEventListener('change', updateCurrentGrant);
   $('site-avatar-select').addEventListener('change', updateCurrentGrant);
 
   $('btn-revoke-site').addEventListener('click', async () => {
@@ -521,6 +703,38 @@ function wireEvents() {
       showToast(`Snap turn set to ${snapAngle}°.`, 'ok');
     });
   }
+
+
+  // Identity key controls
+  $('btn-generate-identity').addEventListener('click', async () => {
+    const res = await send('aw-ext:generate-identity');
+    if (!res.ok) return showToast(res.error, 'error');
+    currentState = res.state;
+    identityInfo = res.identity;
+    render();
+    showToast('Local ECDSA P-256 key generated.', 'ok');
+  });
+
+  $('btn-delete-identity').addEventListener('click', async () => {
+    if (!confirmDeleteKeyArmed) {
+      confirmDeleteKeyArmed = true;
+      renderIdentityPanel();
+      setTimeout(() => {
+        confirmDeleteKeyArmed = false;
+        renderIdentityPanel();
+      }, 5000);
+      return;
+    }
+    confirmDeleteKeyArmed = false;
+    const res = await send('aw-ext:delete-identity');
+    if (!res.ok) return showToast(res.error, 'error');
+    currentState = res.state;
+    identityInfo = res.identity;
+    pendingRequests = res.pendingRequests || [];
+    activeTabPeers = [];
+    render();
+    showToast('Local identity key deleted.');
+  });
 
   // Saved sites
   $('form-add-site').addEventListener('submit', async (e) => {
@@ -612,6 +826,9 @@ function wireEvents() {
     if (!res.ok) return showToast(res.error, 'error');
     currentState = res.state;
     activePageInfo = null;
+    identityInfo = res.identity || { exists: false, keyId: null, fingerprint: null, createdAt: null };
+    pendingRequests = [];
+    activeTabPeers = [];
     render();
     showToast('All local extension data deleted.');
   });

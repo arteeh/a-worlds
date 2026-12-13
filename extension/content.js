@@ -3,7 +3,7 @@
  *
  * Registered dynamically per approved HTTPS origin only (never globally).
  * Does not mutate the page DOM or inject a menu; bridges `window.postMessage`
- * (`aw-client:*`) between `libraries/client/client.js` and the extension worker.
+ * (`aw-client:*` and `aw-identity:*`) between page libraries and the extension worker.
  */
 (function () {
   'use strict';
@@ -22,6 +22,16 @@
   const MSG_REQUEST = 'aw-client:request';
   const MSG_RESPONSE = 'aw-client:response';
   const MSG_READY = 'aw-client:ready';
+
+  const MSG_ID_STATUS_REQ = 'aw-identity:status-request';
+  const MSG_ID_SIGN_PROOF = 'aw-identity:sign-proof';
+  const MSG_ID_VERIFY_PEER = 'aw-identity:verify-peer';
+  const MSG_ID_PROPOSE_CONTACT = 'aw-identity:propose-contact';
+  const MSG_ID_PEER_LEFT = 'aw-identity:peer-left';
+  const MSG_ID_REPLY = 'aw-identity:reply';
+  const MSG_ID_STATUS = 'aw-identity:status';
+  const MSG_ID_PEER_CONTACT_UPDATE = 'aw-identity:peer-contact-update';
+
   const KNOWN_CAPABILITIES = ['avatar', 'preferences', 'destination'];
   const NONCE_RE = /^[0-9a-f]{32}$/;
 
@@ -76,31 +86,89 @@
     }
   }
 
+  function forwardIdentityRequest(data, workerType, extra) {
+    if (data.version !== PROTOCOL_VERSION) return;
+    if (typeof data.requestId !== 'string' || !NONCE_RE.test(data.requestId)) return;
+    sendToWorker({
+      type: workerType,
+      version: PROTOCOL_VERSION,
+      requestId: data.requestId,
+      ...extra
+    }).then((reply) => {
+      if (!reply || reply.ignore || !reply.reply) return;
+      if (reply.reply.requestId !== data.requestId) return;
+      postToPage({
+        type: MSG_ID_REPLY,
+        version: PROTOCOL_VERSION,
+        ...reply.reply
+      });
+    });
+  }
+
   function onPageMessage(event) {
     if (window !== window.top) return;
     if (!event || event.source !== window) return;
     if (event.origin !== exactOrigin || window.location.origin !== exactOrigin) return;
 
     const data = event.data;
-    if (!data || typeof data !== 'object' || data.type !== MSG_REQUEST) return;
-    if (typeof data.nonce !== 'string' || !NONCE_RE.test(data.nonce)) return;
+    if (!data || typeof data !== 'object' || typeof data.type !== 'string') return;
 
-    hasRequested = true;
-    latestNonce = data.nonce;
-    if (data.version === PROTOCOL_VERSION && Array.isArray(data.capabilities)) {
-      latestCapabilities = filterCapabilities(data.capabilities);
+    if (data.type === MSG_REQUEST) {
+      if (typeof data.nonce !== 'string' || !NONCE_RE.test(data.nonce)) return;
+
+      hasRequested = true;
+      latestNonce = data.nonce;
+      if (data.version === PROTOCOL_VERSION && Array.isArray(data.capabilities)) {
+        latestCapabilities = filterCapabilities(data.capabilities);
+      }
+
+      sendToWorker({
+        type: 'aw-ext:page-request',
+        version: data.version,
+        nonce: data.nonce,
+        capabilities: data.capabilities
+      }).then((reply) => {
+        if (!reply || reply.ignore || !reply.response) return;
+        if (reply.response.nonce !== data.nonce) return;
+        postToPage(reply.response);
+      });
+      return;
     }
 
-    sendToWorker({
-      type: 'aw-ext:page-request',
-      version: data.version,
-      nonce: data.nonce,
-      capabilities: data.capabilities
-    }).then((reply) => {
-      if (!reply || reply.ignore || !reply.response) return;
-      if (reply.response.nonce !== data.nonce) return;
-      postToPage(reply.response);
-    });
+    if (data.type === MSG_ID_STATUS_REQ) {
+      forwardIdentityRequest(data, 'aw-ext:identity-status-request', {});
+      return;
+    }
+    if (data.type === MSG_ID_SIGN_PROOF) {
+      forwardIdentityRequest(data, 'aw-ext:identity-sign-proof', {
+        challenge: data.challenge
+      });
+      return;
+    }
+    if (data.type === MSG_ID_VERIFY_PEER) {
+      forwardIdentityRequest(data, 'aw-ext:identity-verify-peer', {
+        peerId: data.peerId,
+        proof: data.proof,
+        localPeerId: data.localPeerId,
+        sessionNonce: data.sessionNonce
+      });
+      return;
+    }
+    if (data.type === MSG_ID_PROPOSE_CONTACT) {
+      forwardIdentityRequest(data, 'aw-ext:identity-propose-contact', {
+        peerId: data.peerId,
+        direction: data.direction,
+        label: data.label
+      });
+      return;
+    }
+    if (data.type === MSG_ID_PEER_LEFT) {
+      if (data.version !== PROTOCOL_VERSION || typeof data.peerId !== 'string') return;
+      sendToWorker({
+        type: 'aw-ext:identity-peer-left',
+        peerId: data.peerId
+      });
+    }
   }
 
   window.addEventListener('message', onPageMessage, false);
@@ -162,6 +230,33 @@
       return false;
     }
 
+    if (message.type === 'aw-ext:push-identity-status') {
+      postToPage({
+        type: MSG_ID_STATUS,
+        version: PROTOCOL_VERSION,
+        active: Boolean(message.active),
+        keyId: message.active ? message.keyId || null : null,
+        fingerprint: message.active ? message.fingerprint || null : null,
+        reason: message.reason || null
+      });
+      sendResponse({ ok: true, delivered: true });
+      return false;
+    }
+
+    if (message.type === 'aw-ext:push-peer-contact-update') {
+      postToPage({
+        type: MSG_ID_PEER_CONTACT_UPDATE,
+        version: PROTOCOL_VERSION,
+        peerId: message.peerId,
+        keyId: message.keyId,
+        isContact: Boolean(message.isContact),
+        localNickname: message.localNickname || null,
+        friendAttest: message.friendAttest || null
+      });
+      sendResponse({ ok: true, delivered: true });
+      return false;
+    }
+
     return false;
   });
 
@@ -170,6 +265,16 @@
     if (reply && reply.active && !hasRequested && !readySent) {
       readySent = true;
       postToPage({ type: MSG_READY, version: PROTOCOL_VERSION });
+    }
+    if (reply && reply.identity && reply.identity.active) {
+      postToPage({
+        type: MSG_ID_STATUS,
+        version: PROTOCOL_VERSION,
+        active: true,
+        keyId: reply.identity.keyId,
+        fingerprint: reply.identity.fingerprint,
+        reason: null
+      });
     }
   });
 })();

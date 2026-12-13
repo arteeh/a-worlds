@@ -16,16 +16,33 @@ import {
   parseExactOrigin
 } from './protocol.js';
 import {
+  computeKeyId,
+  generateIdentityKeyRecord,
+  isValidKeyId,
+  isValidNonce,
+  isValidPeerId,
+  sanitizeLabel,
+  sanitizePublicJwk,
+  signChallengeProof,
+  signFriendAttest,
+  verifyChallengeProof
+} from './identity.js';
+import { createMemoryKeyStore } from './keystore.js';
+import {
   addAvatar,
+  addOrUpdateContact,
   addSavedSite,
   clearHistory,
   deleteAllState,
   exportState,
+  getContact,
   importState,
   listOriginsForHostname,
   normalizeState,
   recordHistoryVisit,
   removeAvatar,
+  removeContact,
+  renameContact,
   removeSavedSite,
   renameSavedSite,
   resolveSelectionForOrigin,
@@ -41,6 +58,122 @@ import {
 export function createController(env) {
   const revokedTabs = new Map(); // tabId -> Set<exactOrigin>
   const tabRequests = new Map(); // tabId -> { origin, capabilities }
+  const tabPeers = new Map(); // tabId -> Map<peerId, verifiedPeerInfo>
+  const pendingRequests = new Map(); // `${origin}|${keyId}` -> request
+  const signedChallenges = new Map(); // `${origin}|${challengerPeerId}|${nonce}` -> expiresAt
+  const signRateMap = new Map(); // origin -> number[] timestamps
+  const keyStore = env.keyStore || createMemoryKeyStore();
+
+  const MAX_PENDING_REQUESTS = 64;
+  const MAX_SIGNED_CHALLENGES = 512;
+  const MAX_SIGNS_PER_MINUTE = 60;
+
+  function nowMs() {
+    return typeof env.now === 'function' ? env.now() : Date.now();
+  }
+
+  function nowIso() {
+    return typeof env.clock === 'function' ? env.clock() : new Date(nowMs()).toISOString();
+  }
+
+  async function loadKeyRecord() {
+    try {
+      const rec = await keyStore.get();
+      if (!rec || !rec.privateKey || !rec.publicJwk || !isValidKeyId(rec.keyId)) return null;
+      return rec;
+    } catch {
+      return null;
+    }
+  }
+
+  function identitySummary(keyRecord) {
+    if (!keyRecord) {
+      return { exists: false, keyId: null, fingerprint: null, createdAt: null };
+    }
+    return {
+      exists: true,
+      keyId: keyRecord.keyId,
+      fingerprint: keyRecord.fingerprint,
+      createdAt: keyRecord.createdAt || null
+    };
+  }
+
+  function canUseIdentityForOrigin(state, exactOrigin, keyRecord) {
+    if (!keyRecord || state.guestMode) return false;
+    const grant = state.grants[exactOrigin];
+    return Boolean(grant && grant.capabilities && grant.capabilities.identity);
+  }
+
+  function checkSignRateLimit(origin) {
+    const now = nowMs();
+    const cutoff = now - 60_000;
+    const list = (signRateMap.get(origin) || []).filter((ts) => ts > cutoff);
+    if (list.length >= MAX_SIGNS_PER_MINUTE) {
+      signRateMap.set(origin, list);
+      return false;
+    }
+    list.push(now);
+    signRateMap.set(origin, list);
+    return true;
+  }
+
+  function recordSignedChallenge(key, expiresAt) {
+    const now = nowMs();
+    if (signedChallenges.has(key)) return false;
+    if (signedChallenges.size >= MAX_SIGNED_CHALLENGES) {
+      for (const [k, exp] of signedChallenges.entries()) {
+        if (exp <= now || signedChallenges.size >= MAX_SIGNED_CHALLENGES) {
+          signedChallenges.delete(k);
+          if (signedChallenges.size < MAX_SIGNED_CHALLENGES) break;
+        }
+      }
+    }
+    signedChallenges.set(key, expiresAt);
+    return true;
+  }
+
+  function clearTabPeersForOrigin(exactOrigin) {
+    for (const [tabId, peers] of tabPeers.entries()) {
+      for (const [peerId, info] of peers.entries()) {
+        if (info.origin === exactOrigin) peers.delete(peerId);
+      }
+      if (peers.size === 0) tabPeers.delete(tabId);
+    }
+    for (const [k, req] of pendingRequests.entries()) {
+      if (req.origin === exactOrigin) pendingRequests.delete(k);
+    }
+  }
+
+  function listPendingRequests() {
+    return Array.from(pendingRequests.values()).map((r) => ({
+      id: r.id,
+      keyId: r.keyId,
+      fingerprint: r.fingerprint,
+      origin: r.origin,
+      peerId: r.peerId,
+      direction: r.direction,
+      unverifiedLabel: r.unverifiedLabel,
+      requestedAt: r.requestedAt
+    }));
+  }
+
+  function listActiveTabPeers(tabId, state) {
+    const map = typeof tabId === 'number' && tabId >= 0 ? tabPeers.get(tabId) : null;
+    if (!map) return [];
+    const out = [];
+    for (const info of map.values()) {
+      const contact = getContact(state, info.keyId);
+      out.push({
+        peerId: info.peerId,
+        origin: info.origin,
+        keyId: info.keyId,
+        fingerprint: info.fingerprint,
+        isContact: Boolean(contact),
+        localNickname: contact ? contact.nickname : null
+      });
+    }
+    return out;
+  }
 
   // Serialize every storage read-modify-write so concurrent history writes,
   // revocations, and permission reconciliations can never clobber newer state.
@@ -178,7 +311,8 @@ export function createController(env) {
     }
   }
 
-  async function pushRevokeToOrigin(exactOrigin) {
+  async function pushRevokeToOrigin(exactOrigin, reason = 'revoked') {
+    clearTabPeersForOrigin(exactOrigin);
     const tabs = await queryExactOriginTabs(exactOrigin);
     let delivered = 0;
     for (const tab of tabs) {
@@ -189,9 +323,77 @@ export function createController(env) {
         status: 'revoked',
         selection: {}
       });
+      await safeSendToTab(tab.id, {
+        type: 'aw-ext:push-identity-status',
+        expectedOrigin: exactOrigin,
+        active: false,
+        reason
+      });
       if (res && res.delivered) delivered++;
     }
     return delivered;
+  }
+
+  async function pushIdentityStatusToOrigin(state, exactOrigin, keyRecord, reason = null) {
+    const active = canUseIdentityForOrigin(state, exactOrigin, keyRecord);
+    if (!active) {
+      clearTabPeersForOrigin(exactOrigin);
+    }
+    const tabs = await queryExactOriginTabs(exactOrigin);
+    let delivered = 0;
+    for (const tab of tabs) {
+      const res = await safeSendToTab(tab.id, {
+        type: 'aw-ext:push-identity-status',
+        expectedOrigin: exactOrigin,
+        active,
+        keyId: active ? keyRecord.keyId : null,
+        fingerprint: active ? keyRecord.fingerprint : null,
+        reason: active ? null : reason || (state.guestMode ? 'guest' : !keyRecord ? 'no-key' : 'disabled')
+      });
+      if (res && res.delivered) delivered++;
+    }
+    return delivered;
+  }
+
+  async function pushIdentityStatusToAllOrigins(state, keyRecord, reason = null) {
+    for (const origin of Object.keys(state.grants)) {
+      await pushIdentityStatusToOrigin(state, origin, keyRecord, reason);
+    }
+  }
+
+  async function pushContactUpdateForKey(state, keyRecord, targetKeyId) {
+    const contact = getContact(state, targetKeyId);
+    for (const [tabId, peers] of tabPeers.entries()) {
+      for (const info of peers.values()) {
+        if (info.keyId !== targetKeyId) continue;
+        if (!canUseIdentityForOrigin(state, info.origin, keyRecord)) continue;
+
+        let friendAttest = null;
+        if (contact && info.localPeerId && info.sessionNonce) {
+          const signed = await signFriendAttest({
+            keyRecord,
+            origin: info.origin,
+            signerPeerId: info.localPeerId,
+            targetPeerId: info.peerId,
+            targetKeyId,
+            sessionNonce: info.sessionNonce,
+            cryptoObj: env.crypto,
+            now: nowMs()
+          });
+          if (signed.ok) friendAttest = signed.attest;
+        }
+
+        await safeSendToTab(tabId, {
+          type: 'aw-ext:push-peer-contact-update',
+          expectedOrigin: info.origin,
+          peerId: info.peerId,
+          keyId: targetKeyId,
+          isContact: Boolean(contact),
+          localNickname: contact ? contact.nickname : null,
+          friendAttest
+        });
+      }
+    }
   }
 
   async function pushStateToOrigin(state, exactOrigin) {
@@ -252,7 +454,262 @@ export function createController(env) {
 
       if (msg.type === 'aw-ext:bridge-init') {
         const isApproved = Boolean(state.grants[exactOrigin]);
-        return { active: isApproved };
+        const keyRecord = await loadKeyRecord();
+        const idActive = canUseIdentityForOrigin(state, exactOrigin, keyRecord);
+        return {
+          active: isApproved,
+          identity: idActive
+            ? { active: true, keyId: keyRecord.keyId, fingerprint: keyRecord.fingerprint }
+            : { active: false }
+        };
+      }
+
+      if (msg.type === 'aw-ext:identity-status-request') {
+        if (!isValidNonce(msg.requestId)) return { ignore: true };
+        const isApproved = Boolean(state.grants[exactOrigin]);
+        const wasRevoked = revokedTabs.get(tabId)?.has(exactOrigin) === true;
+        if (!isApproved && !wasRevoked) return { ignore: true };
+
+        const keyRecord = await loadKeyRecord();
+        if (canUseIdentityForOrigin(state, exactOrigin, keyRecord)) {
+          return {
+            reply: {
+              requestId: msg.requestId,
+              status: 'ok',
+              active: true,
+              keyId: keyRecord.keyId,
+              fingerprint: keyRecord.fingerprint,
+              origin: exactOrigin
+            }
+          };
+        }
+        const reason = !isApproved
+          ? 'revoked'
+          : state.guestMode
+            ? 'guest'
+            : !keyRecord
+              ? 'no-key'
+              : 'disabled';
+        return {
+          reply: {
+            requestId: msg.requestId,
+            status: 'denied',
+            active: false,
+            reason
+          }
+        };
+      }
+
+      if (msg.type === 'aw-ext:identity-sign-proof') {
+        if (!isValidNonce(msg.requestId)) return { ignore: true };
+        const isApproved = Boolean(state.grants[exactOrigin]);
+        if (!isApproved) return { ignore: true };
+
+        const keyRecord = await loadKeyRecord();
+        if (!canUseIdentityForOrigin(state, exactOrigin, keyRecord)) {
+          return {
+            reply: {
+              requestId: msg.requestId,
+              status: 'denied',
+              reason: state.guestMode ? 'guest' : !keyRecord ? 'no-key' : 'disabled'
+            }
+          };
+        }
+        if (!checkSignRateLimit(exactOrigin)) {
+          return {
+            reply: {
+              requestId: msg.requestId,
+              status: 'rate-limited',
+              reason: 'rate-limited'
+            }
+          };
+        }
+
+        const challenge = msg.challenge;
+        if (!challenge || typeof challenge !== 'object' || !isValidNonce(challenge.nonce) || !isValidPeerId(challenge.challengerPeerId)) {
+          return {
+            reply: { requestId: msg.requestId, status: 'invalid', reason: 'invalid-challenge' }
+          };
+        }
+        const replayKey = `${exactOrigin}|${challenge.challengerPeerId}|${challenge.nonce}`;
+        if (signedChallenges.has(replayKey)) {
+          return {
+            reply: { requestId: msg.requestId, status: 'replay', reason: 'challenge-replay' }
+          };
+        }
+
+        // Always bind the verified sender origin, never any page-supplied origin.
+        const signed = await signChallengeProof({
+          keyRecord,
+          origin: exactOrigin,
+          challenge,
+          cryptoObj: env.crypto,
+          now: nowMs()
+        });
+        if (!signed.ok) {
+          return {
+            reply: { requestId: msg.requestId, status: 'invalid', reason: signed.error }
+          };
+        }
+
+        recordSignedChallenge(replayKey, signed.proof.expiresAt);
+        return {
+          reply: {
+            requestId: msg.requestId,
+            status: 'ok',
+            proof: signed.proof
+          }
+        };
+      }
+
+      if (msg.type === 'aw-ext:identity-verify-peer') {
+        if (!isValidNonce(msg.requestId)) return { ignore: true };
+        const isApproved = Boolean(state.grants[exactOrigin]);
+        if (!isApproved) return { ignore: true };
+
+        const keyRecord = await loadKeyRecord();
+        if (!canUseIdentityForOrigin(state, exactOrigin, keyRecord)) {
+          return {
+            reply: {
+              requestId: msg.requestId,
+              status: 'denied',
+              reason: state.guestMode ? 'guest' : !keyRecord ? 'no-key' : 'disabled'
+            }
+          };
+        }
+        if (!isValidPeerId(msg.peerId)) {
+          return { reply: { requestId: msg.requestId, status: 'invalid', reason: 'invalid-peer-id' } };
+        }
+
+        // Cryptographic proof gate: never query state.contacts without verifying a fresh origin-bound proof!
+        const verified = await verifyChallengeProof(msg.proof, {
+          expectedOrigin: exactOrigin,
+          expectedSignerPeerId: msg.peerId,
+          expectedChallengerPeerId: isValidPeerId(msg.localPeerId) ? msg.localPeerId : null,
+          now: nowMs(),
+          cryptoObj: env.crypto
+        });
+        if (!verified.ok) {
+          return {
+            reply: { requestId: msg.requestId, status: 'invalid', reason: verified.reason }
+          };
+        }
+        if (verified.keyId === keyRecord.keyId) {
+          return {
+            reply: { requestId: msg.requestId, status: 'invalid', reason: 'self-key' }
+          };
+        }
+
+        let peersForTab = tabPeers.get(tabId);
+        if (!peersForTab) {
+          peersForTab = new Map();
+          tabPeers.set(tabId, peersForTab);
+        }
+        const localPeerId = isValidPeerId(msg.localPeerId) ? msg.localPeerId : null;
+        const sessionNonce = isValidNonce(msg.sessionNonce) ? msg.sessionNonce : null;
+        peersForTab.set(msg.peerId, {
+          origin: exactOrigin,
+          peerId: msg.peerId,
+          keyId: verified.keyId,
+          fingerprint: verified.fingerprint,
+          publicKey: verified.publicKey,
+          localPeerId,
+          sessionNonce,
+          verifiedAt: nowIso()
+        });
+
+        const contact = getContact(state, verified.keyId);
+        let friendAttest = null;
+        if (contact && localPeerId && sessionNonce) {
+          const signed = await signFriendAttest({
+            keyRecord,
+            origin: exactOrigin,
+            signerPeerId: localPeerId,
+            targetPeerId: msg.peerId,
+            targetKeyId: verified.keyId,
+            sessionNonce,
+            cryptoObj: env.crypto,
+            now: nowMs()
+          });
+          if (signed.ok) friendAttest = signed.attest;
+        }
+
+        return {
+          reply: {
+            requestId: msg.requestId,
+            status: 'ok',
+            verified: true,
+            keyId: verified.keyId,
+            fingerprint: verified.fingerprint,
+            isContact: Boolean(contact),
+            localNickname: contact ? contact.nickname : null,
+            friendAttest
+          }
+        };
+      }
+
+      if (msg.type === 'aw-ext:identity-propose-contact') {
+        if (!isValidNonce(msg.requestId)) return { ignore: true };
+        const isApproved = Boolean(state.grants[exactOrigin]);
+        if (!isApproved) return { ignore: true };
+
+        const keyRecord = await loadKeyRecord();
+        if (!canUseIdentityForOrigin(state, exactOrigin, keyRecord)) {
+          return {
+            reply: {
+              requestId: msg.requestId,
+              status: 'denied',
+              reason: state.guestMode ? 'guest' : !keyRecord ? 'no-key' : 'disabled'
+            }
+          };
+        }
+        if (!isValidPeerId(msg.peerId)) {
+          return { reply: { requestId: msg.requestId, status: 'invalid', reason: 'invalid-peer-id' } };
+        }
+
+        const peerInfo = tabPeers.get(tabId)?.get(msg.peerId);
+        if (!peerInfo || peerInfo.origin !== exactOrigin) {
+          return {
+            reply: { requestId: msg.requestId, status: 'unverified', reason: 'peer-not-verified' }
+          };
+        }
+        if (getContact(state, peerInfo.keyId)) {
+          return {
+            reply: { requestId: msg.requestId, status: 'already-contact', keyId: peerInfo.keyId }
+          };
+        }
+
+        const reqKey = `${exactOrigin}|${peerInfo.keyId}`;
+        if (!pendingRequests.has(reqKey) && pendingRequests.size >= MAX_PENDING_REQUESTS) {
+          const oldestKey = pendingRequests.keys().next().value;
+          if (oldestKey) pendingRequests.delete(oldestKey);
+        }
+        const direction = msg.direction === 'outgoing' ? 'outgoing' : 'incoming';
+        pendingRequests.set(reqKey, {
+          id: reqKey,
+          keyId: peerInfo.keyId,
+          fingerprint: peerInfo.fingerprint,
+          publicKey: peerInfo.publicKey,
+          origin: exactOrigin,
+          peerId: msg.peerId,
+          direction,
+          unverifiedLabel: sanitizeLabel(msg.label),
+          requestedAt: nowIso()
+        });
+        return {
+          reply: { requestId: msg.requestId, status: 'queued', keyId: peerInfo.keyId }
+        };
+      }
+
+      if (msg.type === 'aw-ext:identity-peer-left') {
+        if (isValidPeerId(msg.peerId)) {
+          const peers = tabPeers.get(tabId);
+          if (peers) {
+            peers.delete(msg.peerId);
+            if (peers.size === 0) tabPeers.delete(tabId);
+          }
+        }
+        return { ok: true };
       }
 
       if (msg.type === 'aw-ext:page-request') {
@@ -350,7 +807,15 @@ export function createController(env) {
             pageInfo = ping;
           }
         }
-        return { ok: true, state, pageInfo };
+        const keyRecord = await loadKeyRecord();
+        return {
+          ok: true,
+          state,
+          pageInfo,
+          identity: identitySummary(keyRecord),
+          pendingRequests: listPendingRequests(),
+          activeTabPeers: listActiveTabPeers(msg.tabId, state)
+        };
       }
 
       case 'aw-ext:grant-origin': {
@@ -407,6 +872,11 @@ export function createController(env) {
           }
         }
 
+        if (res.grant && res.grant.capabilities && res.grant.capabilities.identity) {
+          const keyRecord = await loadKeyRecord();
+          await pushIdentityStatusToOrigin(res.state, exactOrigin, keyRecord);
+        }
+
         return { ok: true, state: res.state, grant: res.grant };
       }
 
@@ -432,6 +902,8 @@ export function createController(env) {
         if (!res.ok) return res;
 
         await pushStateToOrigin(res.state, exactOrigin);
+        const keyRecord = await loadKeyRecord();
+        await pushIdentityStatusToOrigin(res.state, exactOrigin, keyRecord, 'disabled');
         return { ok: true, state: res.state, grant: res.grant };
       }
 
@@ -632,6 +1104,11 @@ export function createController(env) {
           return next;
         });
         await pushStateToAllGrantedOrigins(res.state);
+        const keyRecord = await loadKeyRecord();
+        if (res.state.guestMode) {
+          tabPeers.clear();
+        }
+        await pushIdentityStatusToAllOrigins(res.state, keyRecord, res.state.guestMode ? 'guest' : null);
         return { ok: true, state: res.state };
       }
 
@@ -684,18 +1161,149 @@ export function createController(env) {
           }
           const empty = deleteAllState();
           await saveStateUnlocked(empty);
+          await keyStore.delete();
           return { origins: list, hostnames: hosts, fresh: empty };
         });
 
         for (const origin of origins) {
-          await pushRevokeToOrigin(origin);
+          await pushRevokeToOrigin(origin, 'deleted');
         }
         for (const hostname of hostnames) {
           await unregisterHostScriptIfUnused(hostname);
         }
         revokedTabs.clear();
         tabRequests.clear();
-        return { ok: true, state: fresh };
+        tabPeers.clear();
+        pendingRequests.clear();
+        signedChallenges.clear();
+        signRateMap.clear();
+        return { ok: true, state: fresh, identity: identitySummary(null), pendingRequests: [] };
+      }
+
+      case 'aw-ext:generate-identity': {
+        const { state, keyRecord } = await withStateLock(async () => {
+          const current = await loadStateUnlocked();
+          const record = await generateIdentityKeyRecord({
+            cryptoObj: env.crypto,
+            clock: env.clock
+          });
+          await keyStore.set(record);
+          signedChallenges.clear();
+          return { state: current, keyRecord: record };
+        });
+        await pushIdentityStatusToAllOrigins(state, keyRecord);
+        return { ok: true, state, identity: identitySummary(keyRecord) };
+      }
+
+      case 'aw-ext:delete-identity': {
+        const state = await withStateLock(async () => {
+          const current = await loadStateUnlocked();
+          await keyStore.delete();
+          return current;
+        });
+        tabPeers.clear();
+        pendingRequests.clear();
+        signedChallenges.clear();
+        await pushIdentityStatusToAllOrigins(state, null, 'deleted');
+        return { ok: true, state, identity: identitySummary(null), pendingRequests: [] };
+      }
+
+      case 'aw-ext:accept-contact': {
+        const keyRecord = await loadKeyRecord();
+        let candidatePub = null;
+        let candidateKeyId = isValidKeyId(msg.keyId) ? msg.keyId : null;
+
+        if (typeof msg.requestId === 'string' && pendingRequests.has(msg.requestId)) {
+          const req = pendingRequests.get(msg.requestId);
+          candidatePub = req.publicKey;
+          candidateKeyId = req.keyId;
+        }
+        if (!candidatePub && candidateKeyId) {
+          for (const peers of tabPeers.values()) {
+            for (const info of peers.values()) {
+              if (info.keyId === candidateKeyId) {
+                candidatePub = info.publicKey;
+                break;
+              }
+            }
+            if (candidatePub) break;
+          }
+        }
+        if (!candidatePub && msg.publicKey) {
+          candidatePub = sanitizePublicJwk(msg.publicKey);
+        }
+        if (!candidatePub) {
+          return { ok: false, error: 'Verified contact public key not found.' };
+        }
+
+        const verifiedKeyId = await computeKeyId(candidatePub, env.crypto);
+        if (!verifiedKeyId || (candidateKeyId && candidateKeyId !== verifiedKeyId)) {
+          return { ok: false, error: 'Contact public key does not match keyId.' };
+        }
+        if (keyRecord && verifiedKeyId === keyRecord.keyId) {
+          return { ok: false, error: 'Cannot add your own identity key as a contact.' };
+        }
+
+        const res = await withStateLock(async () => {
+          const state = await loadStateUnlocked();
+          const next = addOrUpdateContact(
+            state,
+            { keyId: verifiedKeyId, publicKey: candidatePub, nickname: msg.nickname },
+            env.clock
+          );
+          if (!next.ok) return next;
+          await saveStateUnlocked(next.state);
+          return next;
+        });
+        if (!res.ok) return res;
+
+        for (const [reqKey, req] of pendingRequests.entries()) {
+          if (req.keyId === verifiedKeyId) pendingRequests.delete(reqKey);
+        }
+        await pushContactUpdateForKey(res.state, keyRecord, verifiedKeyId);
+        return {
+          ok: true,
+          state: res.state,
+          contact: res.contact,
+          pendingRequests: listPendingRequests()
+        };
+      }
+
+      case 'aw-ext:dismiss-request': {
+        if (typeof msg.requestId === 'string') {
+          pendingRequests.delete(msg.requestId);
+        }
+        return { ok: true, pendingRequests: listPendingRequests() };
+      }
+
+      case 'aw-ext:remove-contact': {
+        if (!isValidKeyId(msg.keyId)) return { ok: false, error: 'Invalid contact keyId.' };
+        const res = await withStateLock(async () => {
+          const state = await loadStateUnlocked();
+          const next = removeContact(state, msg.keyId);
+          if (!next.ok) return next;
+          await saveStateUnlocked(next.state);
+          return next;
+        });
+        if (!res.ok) return res;
+        const keyRecord = await loadKeyRecord();
+        await pushContactUpdateForKey(res.state, keyRecord, msg.keyId);
+        return { ok: true, state: res.state };
+      }
+
+      case 'aw-ext:rename-contact': {
+        if (!isValidKeyId(msg.keyId)) return { ok: false, error: 'Invalid contact keyId.' };
+        const res = await withStateLock(async () => {
+          const state = await loadStateUnlocked();
+          const next = renameContact(state, msg.keyId, msg.nickname);
+          if (!next.ok) return next;
+          await saveStateUnlocked(next.state);
+          return next;
+        });
+        if (!res.ok) return res;
+        const keyRecord = await loadKeyRecord();
+        await pushContactUpdateForKey(res.state, keyRecord, msg.keyId);
+        return { ok: true, state: res.state, contact: res.contact };
       }
 
       default:
@@ -772,6 +1380,7 @@ export function createController(env) {
   function handleTabRemoved(tabId) {
     revokedTabs.delete(tabId);
     tabRequests.delete(tabId);
+    tabPeers.delete(tabId);
   }
 
   function handleMessage(msg, sender) {

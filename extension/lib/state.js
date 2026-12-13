@@ -15,6 +15,11 @@ import {
   sanitizeSpeed,
   validateHttpsUrl
 } from './protocol.js';
+import {
+  formatFingerprint,
+  isValidKeyId,
+  sanitizePublicJwk
+} from './identity.js';
 
 export const STORAGE_KEY = 'awClientStateV1';
 export const SCHEMA_VERSION = 1;
@@ -22,6 +27,7 @@ export const EXPORT_FORMAT = 'a-worlds-client-export';
 export const MAX_WARDROBE_ITEMS = 64;
 export const MAX_SAVED_SITES = 128;
 export const MAX_HISTORY_ITEMS = 50;
+export const MAX_CONTACTS = 256;
 
 function makeId(prefix) {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
@@ -47,6 +53,7 @@ export function createDefaultState() {
     },
     savedSites: [],
     grants: {},
+    contacts: {},
     history: []
   };
 }
@@ -56,7 +63,8 @@ function normalizeCapabilitiesMap(raw) {
   return {
     avatar: Boolean(src.avatar),
     preferences: Boolean(src.preferences),
-    destination: Boolean(src.destination)
+    destination: Boolean(src.destination),
+    identity: Boolean(src.identity)
   };
 }
 
@@ -134,6 +142,26 @@ export function normalizeState(raw) {
         capabilities: normalizeCapabilitiesMap(entry.capabilities),
         avatarId
       };
+    }
+  }
+
+  if (isPlainObject(raw.contacts)) {
+    let count = 0;
+    for (const [key, entry] of Object.entries(raw.contacts)) {
+      if (count >= MAX_CONTACTS) break;
+      if (!isValidKeyId(key) || !isPlainObject(entry)) continue;
+      const publicKey = sanitizePublicJwk(entry.publicKey);
+      if (!publicKey) continue;
+      const fingerprint = formatFingerprint(key);
+      const nickname = sanitizeName(entry.nickname) || fingerprint.slice(0, 9);
+      base.contacts[key] = {
+        keyId: key,
+        fingerprint,
+        publicKey,
+        nickname,
+        addedAt: typeof entry.addedAt === 'string' ? entry.addedAt : nowIso()
+      };
+      count++;
     }
   }
 
@@ -328,7 +356,7 @@ export function setSiteGrant(state, rawOrigin, { capabilities, avatarId } = {}, 
     ? normalizeCapabilitiesMap({ ...(prev ? prev.capabilities : {}), ...capabilities })
     : prev
       ? normalizeCapabilitiesMap(prev.capabilities)
-      : { avatar: true, preferences: true, destination: true };
+      : { avatar: true, preferences: true, destination: true, identity: false };
 
   let nextAvatarId = prev ? prev.avatarId : null;
   if (avatarId !== undefined) {
@@ -494,6 +522,80 @@ export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilitie
   };
 }
 
+
+export function addOrUpdateContact(state, { keyId, publicKey, nickname }, clock) {
+  if (!isValidKeyId(keyId)) return { ok: false, error: 'Invalid contact keyId.' };
+  const cleanPub = sanitizePublicJwk(publicKey);
+  if (!cleanPub) return { ok: false, error: 'Invalid contact public key.' };
+  const fingerprint = formatFingerprint(keyId);
+  const cleanNick = sanitizeName(nickname) || fingerprint.slice(0, 9);
+
+  const existing = state.contacts[keyId];
+  if (!existing && Object.keys(state.contacts).length >= MAX_CONTACTS) {
+    return { ok: false, error: `Contacts list is limited to ${MAX_CONTACTS} entries.` };
+  }
+
+  const contact = {
+    keyId,
+    fingerprint,
+    publicKey: cleanPub,
+    nickname: cleanNick,
+    addedAt: existing ? existing.addedAt : nowIso(clock)
+  };
+  return {
+    ok: true,
+    contact,
+    state: {
+      ...state,
+      contacts: {
+        ...state.contacts,
+        [keyId]: contact
+      }
+    }
+  };
+}
+
+export function renameContact(state, keyId, nickname) {
+  if (!isValidKeyId(keyId) || !state.contacts[keyId]) {
+    return { ok: false, error: 'Contact not found.' };
+  }
+  const cleanNick = sanitizeName(nickname);
+  if (!cleanNick) return { ok: false, error: 'Nickname must be 1–48 characters.' };
+  const updated = { ...state.contacts[keyId], nickname: cleanNick };
+  return {
+    ok: true,
+    contact: updated,
+    state: {
+      ...state,
+      contacts: {
+        ...state.contacts,
+        [keyId]: updated
+      }
+    }
+  };
+}
+
+export function removeContact(state, keyId) {
+  if (!isValidKeyId(keyId) || !state.contacts[keyId]) {
+    return { ok: false, error: 'Contact not found.', state };
+  }
+  const contacts = { ...state.contacts };
+  delete contacts[keyId];
+  return {
+    ok: true,
+    keyId,
+    state: {
+      ...state,
+      contacts
+    }
+  };
+}
+
+export function getContact(state, keyId) {
+  if (!isValidKeyId(keyId) || !state || !state.contacts) return null;
+  return state.contacts[keyId] || null;
+}
+
 export function exportState(state, clock) {
   return {
     format: EXPORT_FORMAT,
@@ -506,6 +608,18 @@ export function exportState(state, clock) {
       snapAngle: state.preferences.snapAngle
     },
     savedSites: state.savedSites.map(({ id, name, url, addedAt }) => ({ id, name, url, addedAt })),
+    contacts: Object.fromEntries(
+      Object.entries(state.contacts || {}).map(([keyId, c]) => [
+        keyId,
+        {
+          keyId: c.keyId,
+          fingerprint: c.fingerprint,
+          publicKey: { ...c.publicKey },
+          nickname: c.nickname,
+          addedAt: c.addedAt
+        }
+      ])
+    ),
     historyEnabled: state.historyEnabled,
     history: state.historyEnabled
       ? state.history.map(({ origin, url, title, visitedAt }) => ({ origin, url, title, visitedAt }))

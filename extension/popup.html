@@ -43,6 +43,7 @@
         <label class="check"><input type="checkbox" id="new-cap-avatar" checked> Avatar</label>
         <label class="check"><input type="checkbox" id="new-cap-preferences" checked> Comfort</label>
         <label class="check"><input type="checkbox" id="new-cap-destination" checked> Send site</label>
+        <label class="check"><input type="checkbox" id="new-cap-identity"> Identity</label>
       </fieldset>
       <div class="row-actions">
         <button id="btn-allow-site" class="btn btn-primary" type="button">Allow this site</button>
@@ -55,6 +56,7 @@
         <label class="check"><input type="checkbox" id="grant-cap-avatar"> Avatar</label>
         <label class="check"><input type="checkbox" id="grant-cap-preferences"> Comfort</label>
         <label class="check"><input type="checkbox" id="grant-cap-destination"> Send site</label>
+        <label class="check"><input type="checkbox" id="grant-cap-identity"> Identity</label>
       </div>
       <div class="field-inline">
         <label for="site-avatar-select" class="small muted">Avatar for this site</label>
@@ -70,6 +72,7 @@
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button class="tab active" data-tab="wardrobe" role="tab" aria-selected="true" type="button">Wardrobe</button>
     <button class="tab" data-tab="comfort" role="tab" aria-selected="false" type="button">Comfort</button>
+    <button class="tab" data-tab="identity" role="tab" aria-selected="false" type="button">Identity</button>
     <button class="tab" data-tab="sites" role="tab" aria-selected="false" type="button">Saved</button>
     <button class="tab" data-tab="data" role="tab" aria-selected="false" type="button">Privacy</button>
   </nav>
@@ -109,6 +112,39 @@
         </div>
       </div>
       <p class="small muted">Changes apply right away to open approved sites with Comfort enabled.</p>
+    </section>
+
+
+    <!-- Identity & Friends -->
+    <section id="panel-identity" class="panel hidden" role="tabpanel">
+      <div class="subblock">
+        <div class="panel-head">
+          <span class="label">Local signing key (ECDSA P-256)</span>
+          <span id="identity-badge" class="badge badge-muted">Anonymous</span>
+        </div>
+        <p id="identity-fingerprint" class="small mono">No local key generated.</p>
+        <p class="small muted">Non-extractable key stored in extension IndexedDB. Enable Identity per site above to sign origin-bound challenges.</p>
+        <div class="row-actions">
+          <button id="btn-generate-identity" class="btn btn-primary" type="button">Generate local key</button>
+          <button id="btn-delete-identity" class="btn btn-danger hidden" type="button">Delete key</button>
+        </div>
+      </div>
+
+      <div id="pending-requests-block" class="subblock hidden">
+        <span class="label">Pending friend requests</span>
+        <ul id="pending-requests-list" class="item-list"></ul>
+      </div>
+
+      <div id="tab-peers-block" class="subblock hidden">
+        <span class="label">Verified people in this tab</span>
+        <ul id="tab-peers-list" class="item-list"></ul>
+      </div>
+
+      <div class="subblock">
+        <span class="label">Accepted friends (local public keys)</span>
+        <p class="small muted">Friendship requires mutual approval. Full contacts are never sent to webpages.</p>
+        <ul id="contacts-list" class="item-list"></ul>
+      </div>
     </section>
 
     <!-- Saved Sites -->

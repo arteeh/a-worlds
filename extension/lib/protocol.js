@@ -8,6 +8,15 @@ export const MSG_REQUEST = 'aw-client:request';
 export const MSG_RESPONSE = 'aw-client:response';
 export const MSG_READY = 'aw-client:ready';
 
+export const MSG_IDENTITY_STATUS_REQUEST = 'aw-identity:status-request';
+export const MSG_IDENTITY_SIGN_PROOF = 'aw-identity:sign-proof';
+export const MSG_IDENTITY_VERIFY_PEER = 'aw-identity:verify-peer';
+export const MSG_IDENTITY_PROPOSE_CONTACT = 'aw-identity:propose-contact';
+export const MSG_IDENTITY_PEER_LEFT = 'aw-identity:peer-left';
+export const MSG_IDENTITY_REPLY = 'aw-identity:reply';
+export const MSG_IDENTITY_STATUS = 'aw-identity:status';
+export const MSG_IDENTITY_PEER_CONTACT_UPDATE = 'aw-identity:peer-contact-update';
+
 export const CAPABILITIES = Object.freeze(['avatar', 'preferences', 'destination']);
 export const VALID_STATUSES = Object.freeze(['ok', 'denied', 'revoked', 'incompatible']);
 

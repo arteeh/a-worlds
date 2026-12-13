@@ -3,6 +3,7 @@
  */
 
 import { createController } from './lib/controller.js';
+import { createIndexedDbKeyStore } from './lib/keystore.js';
 
 if (chrome.storage && chrome.storage.local && typeof chrome.storage.local.setAccessLevel === 'function') {
   chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
@@ -13,7 +14,8 @@ const controller = createController({
   storage: chrome.storage.local,
   permissions: chrome.permissions,
   scripting: chrome.scripting,
-  tabs: chrome.tabs
+  tabs: chrome.tabs,
+  keyStore: createIndexedDbKeyStore()
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

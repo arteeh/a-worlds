@@ -71,11 +71,20 @@ All messages use `window.postMessage(payload, window.location.origin)` on the **
 - **Guest mode** pauses sharing across all origins, pushes `status: 'revoked'` to connected tabs, replies `'denied'` to new requests, and pauses opt-in visit history.
 - **Export / Import / Delete:** JSON backups exclude secrets (there are none) and importing a backup never grants browser host permissions silently. **Delete all local data** revokes connected tabs, unregisters all scripts, removes optional host permissions, and clears storage.
 
+
+## Portable identity & local friends (opt-in)
+
+- **Non-extractable ECDSA P-256 key:** Generated on demand from the popup **Identity** tab and persisted in extension `IndexedDB` (`aw-identity-keys`). Private keys are created with `extractable: false` and never exported.
+- **Explicit per-origin opt-in:** Each approved HTTPS site has a separate **Identity** checkbox (unchecked by default). Only origins with `identity` granted—while Guest mode is off and a local key exists—can request signed proofs.
+- **Typed signing only (no arbitrary signing):** The worker constructs a domain-separated, newline-delimited payload binding the **verified Chrome sender origin**, both peer IDs (`signerPeerId`, `challengerPeerId`), a 32-hex random `nonce`, `issuedAt`, `expiresAt` (max 120 s), and `keyId`. Signer-side replay protection and rate limiting are enforced.
+- **Trusted popup contact approval & zero contacts enumeration:** Accepted friend public keys stay inside extension storage and are never sent as a list to webpages. The worker only checks contact membership after independently verifying a peer's fresh, origin-bound ECDSA proof, and only pushes contact add/remove updates to tabs that already verified that peer.
+- **Immediate teardown:** Enabling **Guest**, revoking a site, turning off **Identity**, deleting the local key, or clicking **Delete all local data** immediately disables signing and pushes `active: false` to connected tabs.
+
 ## Tests
 
 ```bash
 for f in extension/*.js extension/lib/*.js; do node --check "$f"; done
-node --test extension/extension.test.mjs
+node --test extension/*.test.mjs
 ```
 
 ## Two-site check

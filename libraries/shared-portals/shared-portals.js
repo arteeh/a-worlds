@@ -146,7 +146,11 @@
       this._onPeerBlock = function (evt) { self._handlePeerBlock(evt && evt.detail); };
       this._onPeerMessage = function (evt) { self._handlePeerMessage(evt && evt.detail); };
       this._onPortalPlaced = function (evt) { self._handlePortalPlaced(evt && evt.detail); };
-      this._onPortalCancel = function () { self._resetNextAudience(); };
+      this._onPortalCancel = function () { self._rememberOnConfirm = false; self._resetNextAudience(); };
+      this._onMenuClosed = function (evt) {
+        if (!evt.detail?.open) self._destination = null;
+      };
+      this.el.addEventListener('aw-menu-change', this._onMenuClosed);
       this._onPortalDismissed = function (evt) { self._handlePortalDismissed(evt && evt.detail); };
       this._onComponentInitialized = function (evt) {
         var name = evt && evt.detail && evt.detail.name;
@@ -194,6 +198,7 @@
       this.el.removeEventListener('aw-peer-leave', this._onPeerLeave);
       this.el.removeEventListener('aw-peer-block', this._onPeerBlock);
       this.el.removeEventListener('aw-peer-message', this._onPeerMessage);
+      this.el.removeEventListener('aw-menu-change', this._onMenuClosed);
       this.el.removeEventListener('aw-portal-placed', this._onPortalPlaced);
       this.el.removeEventListener('aw-portal-placement-cancel', this._onPortalCancel);
       this.el.removeEventListener('aw-portal-dismissed', this._onPortalDismissed);
@@ -447,6 +452,7 @@
       var self = this;
       portals.setAudienceAdapter({
         allowAnyoneHere: true,
+        canConfirm: function (audience) { return !self._rememberOnConfirm || self._available(audience); },
         allowFriends: !!hasIdentity(),
         resolveDefaultAudience: function () {
           return self._nextAudience;
@@ -465,6 +471,54 @@
       }
     },
 
+    chooseAudience: function (destination) {
+      var menu = this._getMenu();
+      if (!menu || !menu.isOpen || !this._menuRegistered) return false;
+      this._destination = destination;
+      menu.selectPanel(MENU_PANEL_ID);
+      return true;
+    },
+
+    _available: function (audience) {
+      if (audience === 'only-me') return true;
+      return Boolean(this._getRoom()?.localId()) &&
+        (audience === 'anyone-here' || (audience === 'friends' && hasIdentity()));
+    },
+
+    _choices: function () {
+      var self = this;
+      var dest = this._destination;
+      var last = this._lastAudience;
+      try { last = window.localStorage.getItem('aw.portal.lastAudience') || last; } catch (_) {}
+      if (!this._available(last)) last = 'only-me';
+      function choice(value, label) {
+        return {
+          type: 'button', id: 'audience-' + value,
+          label: (value === last ? '●  ' : '○  ') + label,
+          disabled: !self._available(value),
+          onClick: function () {
+            if (self._destination !== dest) return;
+            var audience = self._available(value) ? value : 'only-me';
+            var menu = self._getMenu();
+            menu.selectPanel('saved-sites');
+            menu.close();
+            var preview = self._getPortals().startPlacement({
+              url: dest.url, title: dest.title, audience: audience
+            });
+            self._rememberOnConfirm = Boolean(preview?.ok);
+          }
+        };
+      }
+      return [
+        { type: 'text', text: 'Who can see this portal?   ·   ' + new URL(dest.url).host },
+        choice('only-me', 'Only me'), choice('friends', 'Friends'), choice('anyone-here', 'Anyone here'),
+        { type: 'button', id: 'cancel-audience', label: 'Cancel', onClick: function () {
+          self._destination = null;
+          self._getMenu().selectPanel('saved-sites');
+        } }
+      ];
+    },
+
     _registerMenuPanel: function () {
       var menu = this._getMenu();
       if (!menu || typeof menu.registerPanel !== 'function') return;
@@ -475,47 +529,16 @@
         order: 20,
         getItems: function () {
           var st = self.getState();
-          var audienceText = st.nextAudience === 'friends' ? 'Next: Friends only' : st.nextAudience === 'anyone-here'
-            ? 'Next: Anyone here (resets after placing)'
-            : 'Next: Only me (private default)';
-          var roomText = st.roomReady
-            ? ('Peers: ' + st.peerCount + ' \u00b7 Shared: ' + st.localSharedCount + ' \u00b7 Remote: ' + st.remotePortalCount)
-            : ('Room offline \u00b7 Shared: ' + st.localSharedCount);
-
+          if (self._destination) return self._choices();
           return [
             {
               type: 'toggle',
-              id: 'share-next-portal',
-              label: 'Next portal: Anyone here (resets after placing)',
-              value: st.nextAudience === 'anyone-here',
-              onChange: function (val) {
-                self.setNextAudience(val ? 'anyone-here' : 'only-me');
-              }
-            },
-            hasIdentity() ? {
-              type: 'toggle', id: 'friends-next',
-              label: 'Next portal: Verified friends only',
-              value: st.nextAudience === 'friends',
-              onChange: function (v) { self.setNextAudience(v ? 'friends' : 'only-me'); }
-            } : {
-              type: 'button',
-              id: 'friends-unavailable',
-              label: 'Friends (enable Identity first)',
-              disabled: true,
-              onClick: function () {}
-            },
-            {
-              type: 'toggle',
               id: 'hide-remote-portals',
-              label: 'Hide remote portals locally',
+              label: 'Hide other visitors’ portals',
               value: st.hideRemotePortals,
               onChange: function (val) {
                 self.setHideRemotePortals(val);
               }
-            },
-            {
-              type: 'text',
-              text: audienceText + ' \u00b7 ' + roomText
             },
             {
               type: 'button',
@@ -567,7 +590,12 @@
     // --- Local portal lifecycle ---
 
     _handlePortalPlaced: function (detail) {
-      // Always reset one-shot audience opt-in on placement use
+      if (this._rememberOnConfirm && detail && !detail.isRemote) {
+        this._lastAudience = detail.audience;
+        this._rememberOnConfirm = false;
+        try { window.localStorage.setItem('aw.portal.lastAudience', detail.audience); } catch (_) {}
+      }
+      // Programmatic placements still default to private.
       this._resetNextAudience();
 
       if (!detail || detail.isRemote) return;

@@ -51,7 +51,7 @@
   var MAX_TERRAIN_DELTA = 2.5;
 
   var REASON_MESSAGES = {
-    ok: 'Ready to place.',
+    ok: '',
     'invalid-point': 'Aim at a valid ground surface.',
     'invalid-terrain': 'Portal position is not on valid terrain.',
     'aim-ground': 'Aim down toward the ground to place.',
@@ -833,6 +833,7 @@
       }
       this._audienceAdapter = {
         allowAnyoneHere: Boolean(adapter.allowAnyoneHere),
+        canConfirm: typeof adapter.canConfirm === 'function' ? adapter.canConfirm : null,
         allowFriends: adapter.allowFriends === true,
         resolveDefaultAudience: typeof adapter.resolveDefaultAudience === 'function' ? adapter.resolveDefaultAudience : null
       };
@@ -1179,6 +1180,11 @@
         return null;
       }
 
+      if (state.audience !== 'only-me' && (!this._audienceAdapter ||
+          (this._audienceAdapter.canConfirm && !this._audienceAdapter.canConfirm(state.audience)))) {
+        state.audience = 'only-me';
+        state.audienceLabel = 'Only me';
+      }
       var placedResult = this._createPortalRecord({
         url: state.url,
         origin: state.origin,
@@ -1677,14 +1683,14 @@
       if (!this._preview || !this._preview.cardTex || !this._placing) return;
       var p = this._placing;
       var valid = Boolean(p.validation && p.validation.valid);
-      var statusText = valid ? '\u2713 ' + p.validation.message : '\u2715 ' + p.validation.message;
+      var statusText = valid ? '' : '\u2715 ' + p.validation.message;
       var hintText = this._isInVR()
         ? 'Trigger: Place \u00b7 A/X/Grip: Rotate \u00b7 B: Cancel'
         : 'Click: Place \u00b7 Scroll / [ ]: Rotate \u00b7 Esc: Cancel';
 
       var isShared = p.audience !== 'only-me';
       var previewAccent = !valid ? COLOR_INVALID : (isShared ? COLOR_SHARED : COLOR_VALID);
-      var audienceHint = p.audience === 'friends' ? 'Verified friends only · ' : isShared ? 'Shared with room (resets after placing) \u00b7 ' : '';
+      var audienceHint = p.audience === 'friends' ? 'Verified friends only · ' : isShared ? 'Shared with room \u00b7 ' : '';
       drawPortalCard(this._preview.cardTex.ctx, 768, 256, {
         title: p.title,
         origin: p.origin,
@@ -2604,8 +2610,8 @@
 
       var status = document.createElement('div');
       status.className = 'aw-portals-status';
-      status.textContent = valid ? '\u2713 ' + p.validation.message : '\u2715 ' + p.validation.message;
-      top.appendChild(status);
+      status.textContent = valid ? '' : '\u2715 ' + p.validation.message;
+      if (!valid) top.appendChild(status);
       hud.appendChild(top);
 
       var actions = document.createElement('div');

@@ -36,7 +36,7 @@ Meta Quest Browser is a candidate for a second target, subject to testing and an
 
 ## A portal is a link you can put somewhere
 
-Save a destination. For a shared portal, select the audience under **Portals** first. Then go to **Saved sites → Place portal**, aim at a clear spot and confirm. The next placement resets to **Only me**:
+Save a destination. In **Saved sites → Place portal**, choose who can see it, aim at a clear spot and confirm. The last confirmed option on this site is marked next time:
 
 - **Only me** — stays on your device, even in a crowded room.
 - **Anyone here** — shares a temporary portal with the room. Each person chooses whether to enter.

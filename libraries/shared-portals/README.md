@@ -25,8 +25,8 @@ Sites that do not load this script keep Phase 1 `Only me` personal portals uncha
 
 ## Privacy & safety defaults
 
-- **Private by default (`Only me`):** No portal or saved site is ever broadcast unless the visitor explicitly arms `Next portal: Anyone here` in the `Portals` menu panel (or chooses the friends-only option).
-- **One-shot opt-in:** `Anyone here` is shown prominently on the 3D placement plaque and desktop HUD during placement, and automatically resets back to `Only me` when the portal is placed or cancelled (including `Esc`, `B`, menu open, or replacement).
+- **Choose while placing:** In Saved sites, select Place portal, then Only me, Friends or Anyone here. The last confirmed choice is marked on this site; cancelling does not change it. If the audience becomes unavailable, start private. Programmatic placements still default to private.
+- **Visibility:** The Portals tab hides or restores other visitors’ portals independently of placement.
 - **Friends:** Requires [identity](../identity/) and an active origin grant. Only mutually verified peers are sent details, including on late join and retry. Removing a friend cannot retract a URL already seen. A trusted site can still see the portal you place; this is not server access control.
 - **No forced navigation:** Remote portals use the same deliberate traversal flow as personal portals — never auto-navigating on spawn or walk-through, always showing the full destination origin, owner attribution, and a direct confirmation link.
 - **Local quota & terrain protection:** Remote portals validate HTTPS URL, site bounds (`aw-portals.validate`), terrain height (`aw-portals.groundHeight`), `[aw-spawn]`/`[aw-person]` clearances, per-peer rate limits and active caps, and never consume the local visitor's `maxPortals` quota.

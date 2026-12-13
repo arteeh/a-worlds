@@ -594,13 +594,13 @@ describe('aw-shared-portals (Issue #18 — Room-replicated portals)', () => {
     const friendsBtn = items0.find((i) => i.id === 'friends-unavailable');
     const hideToggle = items0.find((i) => i.id === 'hide-remote-portals');
 
-    assert.equal(shareToggle.value, false);
-    assert.equal(friendsBtn.disabled, true);
+    assert.equal(shareToggle, undefined);
+    assert.equal(friendsBtn, undefined);
     assert.equal(hideToggle.value, false);
     assert.equal(alice.shared.getNextAudience(), 'only-me');
 
-    // Arm Anyone here via menu toggle
-    shareToggle.onChange(true);
+    // API clients can still arm one placement.
+    alice.shared.setNextAudience('anyone-here');
     assert.equal(alice.shared.getNextAudience(), 'anyone-here');
 
     // Start placement via menu's aw-portal-place event (no audience field)
@@ -641,6 +641,38 @@ describe('aw-shared-portals (Issue #18 — Room-replicated portals)', () => {
     assert.equal(alice.portals.getPlacementState().audience, 'only-me');
     alice.portals.cancelPlacement('user');
     assert.equal(alice.shared.getNextAudience(), 'only-me');
+  });
+
+  it('chooses per destination, remembers only confirmation and fails private offline', () => {
+    const bus = createRoomBus();
+    const a = track(createClient('alice'));
+    bus.attach(a);
+    a.menu.close = () => { a.menu.isOpen = false; };
+    a.menu.selectPanel = () => {};
+    a.win.localStorage = a.win.sessionStorage;
+    function open() {
+      a.menu.isOpen = true;
+      assert.ok(a.shared.chooseAudience({url: 'https://garden.example/', title: 'Garden'}));
+      const rows = a.menu.getPanelItems('shared-portals');
+      assert.ok(rows.find(i => i.id === 'audience-friends').disabled);
+      return key => rows.find(i => i.id === 'audience-' + key);
+    }
+    const first = open();
+    assert.match(first('only-me').label, /^●/);
+    first('anyone-here').onClick();
+    assert.equal(a.shared.getLocalSharedPortals().length, 0);
+    a.portals.cancelPlacement();
+    assert.match(open()('only-me').label, /^●/);
+    open()('anyone-here').onClick();
+    a.portals.setPreviewPoint({ x: 2, y: 0, z: -2 });
+    assert.equal(a.portals.confirmPlacement().audience, 'anyone-here');
+    const again = open();
+    assert.match(again('anyone-here').label, /^●/);
+    again('anyone-here').onClick();
+    a.win.AWorldsRoom = null;
+    a.portals.setPreviewPoint({ x: -2, y: 0, z: -2 });
+    assert.equal(a.portals.confirmPlacement().audience, 'only-me');
+    assert.match(open()('only-me').label, /^●/);
   });
 
   it('never transmits Only me portals or unrelated saved bookmarks to peers', () => {

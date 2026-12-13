@@ -159,4 +159,4 @@ node --test *.test.mjs
 
 ## Optional room replication (Phase 3)
 
-By default `aw-portals` only permits `Only me` personal portals. Loading the optional [`../shared-portals/shared-portals.js`](../shared-portals/) script attaches an audience adapter (`setAudienceAdapter`) enabling one-shot `Anyone here` opt-in and renders validated remote portals via `upsertRemotePortal`, `removeRemotePortal`, `setRemotePortalsHidden`, and `getLocalPortals`/`getRemotePortals` without consuming the local `maxPortals` quota (`maxRemotePortals` defaults to `12`).
+By default `aw-portals` only permits `Only me` personal portals. Loading the optional [`../shared-portals/shared-portals.js`](../shared-portals/) script attaches an audience adapter (`setAudienceAdapter`) enabling an audience choice during placement and renders validated remote portals via `upsertRemotePortal`, `removeRemotePortal`, `setRemotePortalsHidden`, and `getLocalPortals`/`getRemotePortals` without consuming the local `maxPortals` quota (`maxRemotePortals` defaults to `12`).

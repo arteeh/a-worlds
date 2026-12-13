@@ -4,18 +4,18 @@ Use separate browser profiles or devices. Grant microphone permission only if yo
 
 ## Two visitors and a late arrival
 
-1. Open [Hub](https://arteeh.com/) in A and B. Walk apart and face each other. You start as robots. If you enter VR, look around and raise one hand; check the pose from the other browser. A third person in [Greenhouse](https://greenhouse.arteeh.com/) should see neither of you.
+1. Open [Hub](https://arteeh.com/) in A and B. Walk apart and face each other. You start as floating robot heads. If you enter VR, look around and raise one hand; check the pose from the other browser. A third person in [Greenhouse](https://greenhouse.arteeh.com/) should see neither of you.
 2. Open **M** or **left Y**. Under **People**, enable listening on A. Enable B's microphone, then hold **V** or **left X** to talk. Release to silence the track; turn the mic **off** to stop capture. Walk closer and farther. Test mute, personal space, avatar filtering and block. These controls are local, not bans. A new connection can have a new peer ID.
 3. On B select a trusted, shareable humanoid GLB using **Personal**. Under **Avatars**, offer a public URL. A can decline without contacting the file host or accept and check the rendered model. A public offer tells peers the URL; loading it contacts that host. Never put tokens or private links in it.
 4. Stop sharing, then try the stripped nearby copy. Only a consenting peer should load it. Stopping or leaving removes the displayed copy, **not** any copy the recipient saved. Stripping common metadata isn't anonymization. A budget or validation failure should leave a robot.
-5. On A save Greenhouse, place a private portal and confirm B cannot see it. Under **Portals** enable **Anyone here** for just the next placement. Place another doorway on clear ground. B and a newly joined third visitor should see only the shared one. Try hiding it and blocking its owner. No navigation should occur without the visitor choosing to travel.
+5. On A save Greenhouse, place a private portal and confirm B cannot see it. Choose **Place portal → Anyone here**. Place another doorway on clear ground. B and a newly joined third visitor should see only the shared one. Try hiding it and blocking its owner. No navigation should occur without the visitor choosing to travel.
 6. Have B and the third visitor follow the shared link first. A must stay until both have left: the portal disappears when its owner leaves. Verify the destination origin at confirmation. Join them in Greenhouse. There is no permanent portal back.
 
 ## Verify friends before sharing a link
 
 1. Use two Chrome profiles with [Personal Client 0.3.0](https://github.com/arteeh/a-worlds/releases/tag/client-v0.3.0). In each trusted toolbar popup, open **Identity → Generate local key** and check **Identity** for Hub. It starts unchecked. The key stays with that extension installation; the fingerprint can link visits across approved sites.
 2. Compare fingerprints over a channel you already trust. Display names are not proof of identity. On Hub, open **M → Identity** and request friendship. Both visitors confirm the expected key in their own toolbar popups. A third, anonymous visitor should not be listed as a friend.
-3. Choose **Portals → Next portal: Verified friends only**, then **Saved sites → Place portal**. Your friend should see it; the third visitor should not receive its URL. This controls delivery, not destination access. A site you visit can see links you place, and someone who saw a link can keep or forward it.
+3. Choose **Saved sites → Place portal → Friends**. Your friend should see it; the third visitor should not receive its URL. This controls delivery, not destination access. A site you visit can see links you place, and someone who saw a link can keep or forward it.
 4. Visit Greenhouse together. It should not receive your identity until separately approved. After approval, the same contact should be recognized. Remove the contact in either popup and check both sides lose mutual status.
 5. For actual restricted room entry, run the [separate invitation prototype](invitations.md#reproduce-the-private-room-check). This is a developer demo, not an invitation button on the two public sites.
 

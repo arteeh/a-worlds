@@ -820,6 +820,8 @@
         }
       }
 
+      var shared = this.el.components && this.el.components['aw-shared-portals'];
+      if (this.isOpen && shared?.chooseAudience?.({url: url, title: title})) return true;
       // Close first so controls resume and menu .aw-hit targets are cleared
       // before portals enters placement mode.
       if (this.isOpen) {

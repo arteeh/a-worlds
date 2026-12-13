@@ -442,7 +442,9 @@
     /* ---------- frame update ---------- */
 
     tick(_time, dt) {
-      if (this.isSuspended()) return;
+      // Opening the menu captures input, not gravity. Finish landing even with the menu up.
+      const inactive = this.isSuspended();
+      if (inactive && (this._grounded || this._paused || !this.data.enabled)) return;
       if (!(dt > 0)) return;
 
       const rig = this.el.object3D;
@@ -450,7 +452,7 @@
       if (!rig || !camera) return;
 
       const stepSec = Math.min(dt, MAX_DT_MS) / 1000;
-      const input = this._readMoveInput();
+      const input = inactive ? {mag: 0} : this._readMoveInput();
 
       rig.updateMatrixWorld(true);
       camera.getWorldPosition(this._head);

@@ -972,3 +972,14 @@ test('jumping works with Hub circle bounds, Greenhouse navmesh slopes, groundHei
   flat.component.tick(1100, 100);
   approx(flat.rigObj.position.y, 0.4, 1e-5, 'jump:false blocks jumping');
 });
+
+test('opening the menu in mid-air still allows landing', () => {
+  const h = createHarness();
+  h.component.jump();
+  h.component.tick(100, 100);
+  assert.ok(h.rigObj.position.y > 0);
+  h.sceneEl.dispatchEvent(new MockEvent('aw-menu-change', { detail: { open: true } }));
+  for (let t = 200; t <= 1200; t += 100) h.component.tick(t, 100);
+  assert.equal(h.component.isGrounded(), true);
+  assert.equal(h.rigObj.position.y, 0);
+});

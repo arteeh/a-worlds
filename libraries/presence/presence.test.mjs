@@ -843,6 +843,7 @@ describe('local pose rate limiting and reconnect / disconnect lifecycle', () => 
     assert.deepEqual(plain(h.room.peers()), ['peer5']);
 
     // External disconnect -> emits aw-room-disconnect, cleans peers, schedules reconnect
+    h.easyrtc.webSocket = {connected: false};
     h.easyrtc.disconnectListener();
     assert.deepEqual(plain(h.room.peers()), []);
     assert.equal(h.room.isReady(), false);
@@ -852,6 +853,7 @@ describe('local pose rate limiting and reconnect / disconnect lifecycle', () => 
     h.easyrtcCalls.pcConfig = null;
     h.timers[0].fired = true; h.timers[0].fn();
     assert.equal(reconnectCalls, 1);
+    assert.equal(h.easyrtc.webSocket, null);
     assert.equal(h.easyrtcCalls.pcConfig.iceTransportPolicy, 'relay');
 
     h.NAF.clientId = 'me2';

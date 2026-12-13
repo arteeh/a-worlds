@@ -958,6 +958,13 @@
       if (manualDisconnect || !scene || !activeConfig.server) return;
       var rtc = getRTC();
       applyIceConfig(rtc, activeConfig);
+      // EasyRTC 2.1.8 leaves webSocket set after unexpected disconnect,
+      // but refuses a new connect() when that field is populated.
+      if (rtc && rtc.webSocket && rtc.webSocket.connected === false) {
+        var oldSocket = rtc.webSocket;
+        rtc.webSocket = null;
+        if (typeof oldSocket.disconnect === 'function') oldSocket.disconnect();
+      }
       var ns = scene.components && scene.components['networked-scene'];
       if (ns && typeof ns.connect === 'function') {
         ns.connect();

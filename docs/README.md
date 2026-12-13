@@ -3,6 +3,7 @@
 - [Phase 1 test plan](phase-1.md) — solo sites, personal portals and headset checks.
 - [Room walkthrough](rooms.md) — voice, safety, sharing and a three-person portal trip.
 - [Site manifests and directories](manifest.md) — publish optional discovery data.
+- [Private invitation prototype](invitations.md) — opt-in NIP-17 and server admission, not enabled on public sites.
 - [Guides](guides/) — start a site, publish it, and track the multiplayer and avatar guides.
 - [Browser research](browsers.md) — standalone headsets, PCVR and the extension-free path.
 - [Headset-free testing](../tools/iwer/) — drive the Chrome emulator from a local CLI.

@@ -192,3 +192,5 @@ Direct peer-to-peer often succeeds on permissive home networks, hiding a broken 
   docker compose restart signalling turn
   ```
 - **TURN shared secret rotation**: Generate a new 64-hex secret into `secrets/turn.secret.new`, atomically replace `secrets/turn.secret` (`mv secrets/turn.secret.new secrets/turn.secret`), and restart both services together (`docker compose restart turn signalling`). Active peers refresh credentials on reconnect, and existing relayed sessions expire within `TURN_TTL_SECONDS`.
+
+Local-only browser check: when both peers and coturn run on the same host, set TURN_ALLOW_LOOPBACK_PEERS=1 in the isolated test stack only. This pins relay candidates to 127.0.0.1 for that test and keeps the private LAN denylist intact. Never enable it on a network-facing deployment.

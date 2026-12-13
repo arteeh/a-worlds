@@ -155,6 +155,7 @@ CONF="${TURN_CONF_PATH:-/tmp/turnserver.conf}"
 
   if [ "$LOOPBACK_ON" = "1" ]; then
     printf 'allow-loopback-peers\n'
+    printf "relay-ip=127.0.0.1\n"
   else
     printf 'denied-peer-ip=127.0.0.0-127.255.255.255\n'
     printf 'denied-peer-ip=::1\n'

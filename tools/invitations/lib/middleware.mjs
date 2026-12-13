@@ -161,10 +161,10 @@ export function createSocketIoMiddleware(gate) {
  */
 export function createEasyRtcHooks(
   gate,
-  { publicAuthenticate, publicRoomJoin } = {}
+  { publicAuthenticate, publicRoomJoin, privateRoomJoin } = {}
 ) {
-  if (typeof publicAuthenticate !== 'function' || typeof publicRoomJoin !== 'function') {
-    throw new Error('publicAuthenticate and publicRoomJoin delegates are required.');
+  if (typeof publicAuthenticate !== 'function' || typeof publicRoomJoin !== 'function' || typeof privateRoomJoin !== 'function') {
+    throw new Error('publicAuthenticate, publicRoomJoin and privateRoomJoin delegates are required.');
   }
 
   async function authenticate(socket, id, app, user, credential, msg, next) {
@@ -218,7 +218,8 @@ export function createEasyRtcHooks(
     if (!gate.isAdmissionActive(admission, { origin, app, room })) {
       return next(new Error('private_admission_mismatch_or_expired'));
     }
-    return next(null);
+    // EasyRTC requires a real connectionRoomObj and a room delta after authorization.
+    return privateRoomJoin(conn, room, params, next);
   }
 
   return { authenticate, roomJoin };

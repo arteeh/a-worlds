@@ -36,6 +36,11 @@ jobs:
           npm ci --ignore-scripts
           npm test
 
+      - name: Install invitation and signalling dependencies
+        run: |
+          npm ci --ignore-scripts --prefix tools/invitations
+          npm ci --ignore-scripts --prefix server/signalling
+
       - name: Syntax check libraries
         shell: bash
         run: |
@@ -48,7 +53,7 @@ jobs:
         shell: bash
         run: |
           shopt -s nullglob
-          tests=(extension/*.test.mjs libraries/*/*.test.mjs tools/preview/*.test.mjs)
+          tests=(extension/*.test.mjs libraries/*/*.test.mjs tools/preview/*.test.mjs tools/vrm/*.test.mjs tools/invitations/*.test.mjs server/*.test.mjs)
           if ((${#tests[@]} > 0)); then
             node --test "${tests[@]}"
           fi

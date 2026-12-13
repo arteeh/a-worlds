@@ -92,7 +92,7 @@ Because recipient proof verification happens **before** consuming `inviteId`, an
 
 - `createHttpChallengeHandler(gate)`: serves `POST /private/challenge` (and optional `POST /private/admit`), returning `false` for all other paths so `GET /health` is unaffected.
 - `createSocketIoMiddleware(gate)`: verifies private handshakes and stores frozen `socket.data.awPrivateAdmission`; public handshakes pass straight through.
-- `createEasyRtcHooks(gate, { publicAuthenticate, publicRoomJoin })`: delegates non-private apps and rooms to existing public handlers, while enforcing active, non-expired, room-matched admission for private apps and rooms (blocking both public-to-private joins and private room-hopping).
+- `createEasyRtcHooks(gate, { publicAuthenticate, publicRoomJoin, privateRoomJoin })`: delegates non-private apps and rooms to existing public handlers, while enforcing active, non-expired, room-matched admission for private apps and rooms (blocking both public-to-private joins and private room-hopping). Pass the EasyRTC default roomJoin listener as privateRoomJoin to actually create membership only after successful admission.
 
 ---
 

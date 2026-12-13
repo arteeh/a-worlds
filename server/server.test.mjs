@@ -453,6 +453,7 @@ test('turn/start-turn.sh fails closed and generates hardened 0600 coturn config 
     });
     const localConf = readFileSync(localConfPath, 'utf8');
     assert.match(localConf, /^allow-loopback-peers$/m);
+    assert.ok(localConf.includes("relay-ip=127.0.0.1"));
     assert.match(localConf, /^no-tls$/m);
     assert.match(localConf, /^denied-peer-ip=10\.0\.0\.0-10\.255\.255\.255$/m);
     assert.equal(localConf.includes('denied-peer-ip=127.0.0.0'), false);

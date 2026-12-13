@@ -102,7 +102,8 @@ const handlePrivateHttp = createHttpChallengeHandler(gate);
 const privateSocketMiddleware = createSocketIoMiddleware(gate);
 const easyRtcHooks = createEasyRtcHooks(gate, {
   publicAuthenticate: existingPublicAuthenticate,
-  publicRoomJoin: existingPublicRoomJoin
+  publicRoomJoin: existingPublicRoomJoin,
+  privateRoomJoin: rtc.events.defaultListeners.roomJoin
 });
 ```
 

@@ -511,7 +511,9 @@ test('EasyRTC and Socket.IO middleware isolate private rooms without changing pu
     });
 
     const publicCalls = [];
+    let joins = 0;
     const hooks = createEasyRtcHooks(gate, {
+      privateRoomJoin(conn, room, params, next) { joins++; next(null); },
       publicAuthenticate(socket, _id, app, _user, _cred, _msg, next) {
         publicCalls.push(`auth:${app}`);
         next(socket.handshake.headers.origin === 'https://arteeh.com' && app === 'hub' ? null : new Error('Wrong application'));
@@ -584,11 +586,13 @@ test('EasyRTC and Socket.IO middleware isolate private rooms without changing pu
       hooks.roomJoin({ socket: privSocket, getAppName: () => APP }, ROOM, {}, resolve)
     );
     assert.equal(privJoinErr, null);
+    assert.equal(joins, 1);
 
     // ...cannot hop into a different room...
     const hopErr = await new Promise((resolve) =>
       hooks.roomJoin({ socket: privSocket, getAppName: () => APP }, 'private:other', {}, resolve)
     );
+    assert.equal(joins, 1);
     assert.equal(hopErr.message, 'private_admission_mismatch_or_expired');
 
     // ...and is rejected once the admission expires.
@@ -731,7 +735,7 @@ test('Replay store prune removes expired records while retaining active ones, an
     assert.equal(await store.hasInvite('b'.repeat(32)), true);
 
     const demoDir = join(dir, 'cli-subproc-demo');
-    const { stdout, stderr } = await execFileAsync(process.execPath, ['cli.mjs', 'demo', '--work-dir', demoDir]);
+    const { stdout, stderr } = await execFileAsync(process.execPath, ['cli.mjs', 'demo', '--work-dir', demoDir], {cwd: import.meta.dirname});
     assert.equal(stderr, '');
     assert.equal(stdout.includes('nsec1'), false);
     const parsed = JSON.parse(stdout);

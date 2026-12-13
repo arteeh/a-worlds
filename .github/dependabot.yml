@@ -4,6 +4,14 @@ updates:
     directory: /tools/iwer
     schedule:
       interval: weekly
+  - package-ecosystem: npm
+    directory: /tools/invitations
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /server/signalling
+    schedule:
+      interval: weekly
   - package-ecosystem: gitsubmodule
     directory: /
     schedule:

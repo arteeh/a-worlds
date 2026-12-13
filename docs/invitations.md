@@ -109,3 +109,7 @@ Because recipient proof verification happens **before** consuming `inviteId`, an
 - [NIP-59: Gift Wrap](https://github.com/nostr-protocol/nips/blob/master/59.md)
 - [NIP-44: Encrypted Payloads (Versioned)](https://github.com/nostr-protocol/nips/blob/master/44.md)
 - [`tools/invitations/README.md`](../tools/invitations/README.md)
+
+## Reproduce the private room check
+
+[Run the private signalling instance](../tools/invitations/README.md#test-actual-private-room-membership) for a complete Socket.IO and EasyRTC room admission test. It is separate from the public installation and does not change anonymous access to the example sites.

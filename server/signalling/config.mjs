@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-const ROOM_NAME_RE = /^[a-zA-Z0-9._-]{1,64}$/;
+const ROOM_NAME_RE = /^[a-zA-Z0-9._-]{1,32}$/;
 const HEADER_NAME_RE = /^[a-z0-9-]{1,64}$/;
 const HOSTNAME_RE = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*|\[[0-9a-fA-F:]+\])$/;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);

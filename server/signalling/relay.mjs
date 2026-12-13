@@ -64,6 +64,7 @@ export function extractClientAddress(handshake, trustProxyHeader) {
 export async function startRelay({
   env = process.env,
   config: providedConfig,
+  admission = null,
   ServerClass,
   rtcModule,
   logger = console
@@ -81,7 +82,18 @@ export async function startRelay({
   const SocketIOServer = ServerClass || (await import('socket.io')).Server;
   const rtc = rtcModule || (await import('open-easyrtc')).default;
 
-  const handleRequest = createRequestHandler();
+  const publicRequest = createRequestHandler();
+  if (admission !== null && ['handleHttp', 'authorizeSocket', 'isAdmitted'].some(k => typeof admission[k] !== 'function')) {
+    throw new Error('Incomplete private room admission adapter');
+  }
+  const handleRequest = admission === null ? publicRequest : async (req, res) => {
+    try {
+      if (!(await admission.handleHttp(req, res))) publicRequest(req, res);
+    } catch {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }
+  };
   const server = config.tls.enabled
     ? createHttpsServer(
         {
@@ -106,15 +118,24 @@ export async function startRelay({
     }
   });
 
+  if (admission !== null) io.use(admission.authorizeSocket);
+  function denied(socket, origin, room) {
+    if (admission === null) return false;
+    try { return admission.isAdmitted(socket, origin, room) !== true; }
+    catch { return true; }
+  }
+
   // Strict per-origin isolation: each allowed origin maps to its own EasyRTC application and room.
   rtc.events.on('authenticate', (socket, easyrtcid, appName, username, credential, easyrtcAuthMessage, next) => {
     const origin = socket && socket.handshake && socket.handshake.headers ? socket.handshake.headers.origin : undefined;
+    if (denied(socket, origin, appName)) return next(new Error('Private admission required'));
     next(guards.authorizeApp(origin, appName));
   });
 
   rtc.events.on('roomJoin', (connectionObj, roomName, roomParameter, next) => {
     const socket = connectionObj.socket;
     const origin = socket && socket.handshake && socket.handshake.headers ? socket.handshake.headers.origin : undefined;
+    if (denied(socket, origin, roomName)) return next(new Error('Private admission required'));
     const err = guards.authorizeRoom(origin, roomName);
     if (err) return next(err);
 

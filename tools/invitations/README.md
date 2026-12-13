@@ -9,13 +9,14 @@ See [docs/invitations.md](../../docs/invitations.md) for the protocol design, th
 ## Install and test
 
 ```bash
+npm ci --ignore-scripts --prefix server/signalling
 cd tools/invitations
 npm ci --ignore-scripts
 npm test
 npm audit
 ```
 
-Dependencies are intentionally minimal: only pinned `nostr-tools` (`2.26.1`) and its `@noble/*` / `@scure/*` cryptographic primitives. Tests run completely offline using a loopback mock Nostr relay and local loopback HTTP server—no external relays are contacted.
+Dependencies are intentionally minimal: only pinned `nostr-tools` (`2.26.1`) and its `@noble/*` / `@scure/*` cryptographic primitives. Socket.IO client is a test-only dependency. Tests run completely offline using a loopback mock Nostr relay and local loopback HTTP server—no external relays are contacted.
 
 ## Security constraints
 
@@ -54,7 +55,7 @@ node cli.mjs create \
   --recipient npub1... \
   --origin https://private.example.test \
   --app private-hub \
-  --room private:studio-1 \
+  --room private-hub \
   --ttl 900 \
   --out ./invite-wrap.json
 
@@ -91,7 +92,7 @@ const gate = createAdmissionGate({
   privateRooms: [{
     origin: 'https://private.example.test',
     app: 'private-hub',
-    room: 'private:studio-1',
+    room: 'private-hub',
     trustedIssuers: ['<issuer-hex-pubkey>']
   }],
   publicRooms: new Set(['hub', 'greenhouse']),
@@ -108,3 +109,22 @@ const easyRtcHooks = createEasyRtcHooks(gate, {
 ```
 
 Public apps and rooms continue through `publicAuthenticate` / `publicRoomJoin` untouched; private rooms refuse unauthenticated sockets, room hopping, forwarded tokens, expired tokens, and replays across concurrent requests or server restarts.
+
+## Test actual private room membership
+
+From the repository root, install both packages as above. Run:
+
+```sh
+node --test tools/invitations/room-server.test.mjs
+```
+
+This starts an isolated loopback instance of the [actual signalling server](../../server/), generates temporary keys, wraps and unwraps a NIP-17 invitation, tests a forwarded token and verifies the intended recipient gets an EasyRTC **room membership**, not just an HTTP 200. No external relays or headset required.
+
+For a separate private service, export the [signalling environment](../../docs/guides/multiplayer.md) with its own ports, certificates and allowed origin(s), plus:
+
+- `AW_TRUSTED_ISSUERS`: comma-separated Nostr public keys trusted **for all rooms in this instance**. Use separate instances for separate trust policies.
+- `AW_REPLAY_DIR`: persistent private directory for consumed tokens, never reset it on restart. This prototype targets a single server with local storage, not a cluster.
+
+Run `node tools/invitations/room-server.mjs` instead of the public relay entry point. Every configured origin requires a proof. Use the same name for app and room (lowercase letters/digits, hyphen or underscore, alphanumeric first, at most 32 characters). No implicit public room. Keep TLS enabled outside loopback.
+
+Client flow: POST JSON `{app, room}` from that origin to `/private/challenge`, use the CLI's **prove** step locally, and supply `auth: {token, proof}` when opening Socket.IO. Keep credentials out of URLs. A successful handshake consumes the invite **even if the user then disconnects**. Reconnection requires another invite. Expiry gates admission, not eviction of an established participant. The deployed browser extension does not handle Nostr keys or join private instances yet.

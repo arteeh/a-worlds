@@ -1,0 +1,7 @@
+*.key
+*.nsec
+invite-wrap.json
+token.json
+proof.json
+challenge.json
+private-replay/

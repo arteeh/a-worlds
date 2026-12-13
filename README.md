@@ -12,6 +12,18 @@ A-Worlds is a project to make that experience possible with [A-Frame](https://af
 
 > **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. These libraries are prototypes, not a stable SDK. Personal portals and the optional personal client are available; shared portals are experimental.
 
+## Getting around
+
+| | Desktop | Headset | Phone |
+| --- | --- | --- | --- |
+| Move | WASD | Left stick | Joystick |
+| Look or turn | Drag | Look around, right stick to snap turn | Drag |
+| Jump | Space | Right A | — |
+| Menu | M | Left Y | Menu button |
+| Push-to-talk | Hold V | Hold left X | — |
+
+**People → Hear others** starts on. Click or tap the scene if the browser blocks audio. Your microphone starts off. Choose **On** for an open mic, **Push-to-talk** to speak only while holding the control, or **Off** to stop capture.
+
 ## Try it in VR
 
 Our primary target is **Chrome on Windows with SteamVR as the active OpenXR runtime**. We’ve entered [Hub](https://arteeh.com/) on a PICO 4 over Steam Link. That gives us a PCVR setup where we can develop both the sites and the Chrome extension.

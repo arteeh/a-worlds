@@ -162,11 +162,14 @@
     return cleaned;
   }
 
-  function validateAudience(rawAudience, allowAnyoneHere) {
+  function validateAudience(rawAudience, allowAnyoneHere, allowFriends) {
     if (rawAudience === undefined || rawAudience === null || rawAudience === '') {
       return { ok: true, audience: 'only-me', label: 'Only me' };
     }
     var normalized = String(rawAudience).trim().toLowerCase();
+    if (normalized === 'friends' && allowFriends === true) {
+      return { ok: true, audience: 'friends', label: 'Friends' };
+    }
     if (normalized === 'only-me' || normalized === 'only_me' || normalized === 'only me' || normalized === 'private') {
       return { ok: true, audience: 'only-me', label: 'Only me' };
     }
@@ -830,15 +833,17 @@
       }
       this._audienceAdapter = {
         allowAnyoneHere: Boolean(adapter.allowAnyoneHere),
+        allowFriends: adapter.allowFriends === true,
         resolveDefaultAudience: typeof adapter.resolveDefaultAudience === 'function' ? adapter.resolveDefaultAudience : null
       };
     },
 
     _resolveAudience: function (rawAudience, useDefaultAdapter) {
+      var allowFriends = this._audienceAdapter && this._audienceAdapter.allowFriends;
       var allowAnyoneHere = Boolean(this._audienceAdapter && this._audienceAdapter.allowAnyoneHere);
       var hasExplicit = rawAudience !== undefined && rawAudience !== null && rawAudience !== '';
       if (hasExplicit) {
-        return validateAudience(rawAudience, allowAnyoneHere);
+        return validateAudience(rawAudience, allowAnyoneHere, allowFriends);
       }
       if (useDefaultAdapter && this._audienceAdapter && this._audienceAdapter.resolveDefaultAudience) {
         var resolved = 'only-me';
@@ -847,9 +852,9 @@
         } catch (err) {
           resolved = 'only-me';
         }
-        return validateAudience(resolved, allowAnyoneHere);
+        return validateAudience(resolved, allowAnyoneHere, allowFriends);
       }
-      return validateAudience('only-me', allowAnyoneHere);
+      return validateAudience('only-me', allowAnyoneHere, allowFriends);
     },
 
     _countLocalPortals: function () {
@@ -983,6 +988,7 @@
       if (existing && existing.isRemote) {
         var changedDest = existing.url !== urlCheck.url;
         var movedFar = distXZ(existing.position, pointCheck.point) > 0.25;
+        if (changedDest && this._confirmPortalId === existing.id) this.closeConfirm();
         existing.url = urlCheck.url;
         existing.origin = urlCheck.origin;
         existing.hostname = urlCheck.hostname;
@@ -1015,8 +1021,8 @@
         hostname: urlCheck.hostname,
         displayPath: urlCheck.displayPath,
         title: title,
-        audience: 'anyone-here',
-        audienceLabel: 'Anyone here',
+        audience: opts.audience === 'friends' ? 'friends' : 'anyone-here',
+        audienceLabel: opts.audience === 'friends' ? 'Friends' : 'Anyone here',
         ttl: ttlSec,
         position: pointCheck.point,
         rotationY: rotY,
@@ -1676,9 +1682,9 @@
         ? 'Trigger: Place \u00b7 A/X/Grip: Rotate \u00b7 B: Cancel'
         : 'Click: Place \u00b7 Scroll / [ ]: Rotate \u00b7 Esc: Cancel';
 
-      var isShared = p.audience === 'anyone-here';
+      var isShared = p.audience !== 'only-me';
       var previewAccent = !valid ? COLOR_INVALID : (isShared ? COLOR_SHARED : COLOR_VALID);
-      var audienceHint = isShared ? 'Shared with room (resets after placing) \u00b7 ' : '';
+      var audienceHint = p.audience === 'friends' ? 'Verified friends only · ' : isShared ? 'Shared with room (resets after placing) \u00b7 ' : '';
       drawPortalCard(this._preview.cardTex.ctx, 768, 256, {
         title: p.title,
         origin: p.origin,
@@ -1724,7 +1730,7 @@
       base.setAttribute('material', 'color: #101b29; roughness: 0.85; side: double');
       root.appendChild(base);
 
-      var portalAccent = cfg.audience === 'anyone-here' ? COLOR_SHARED : COLOR_VALID;
+      var portalAccent = cfg.audience !== 'only-me' ? COLOR_SHARED : COLOR_VALID;
       var baseRim = document.createElement('a-ring');
       baseRim.setAttribute('radius-inner', '0.66');
       baseRim.setAttribute('radius-outer', '0.74');
@@ -1924,7 +1930,7 @@
     _refreshPortalCard: function (portal, now) {
       if (!portal.cardTex) return;
       var rem = portal.expiresAt - now;
-      var isShared = portal.audience === 'anyone-here';
+      var isShared = portal.audience !== 'only-me';
       var subtitle = portal.isRemote && portal.ownerLabel
         ? 'From ' + portal.ownerLabel
         : null;
@@ -2465,7 +2471,7 @@
 
       var textures = [];
       var cardTex = createCanvasTexture(768, 240, function (ctx, w, h) {
-        var isShared = portal.audience === 'anyone-here';
+        var isShared = portal.audience !== 'only-me';
         drawPortalCard(ctx, w, h, {
           title: 'Enter ' + portal.title + '?',
           origin: portal.origin,
@@ -2589,7 +2595,7 @@
       dest.appendChild(originSpan);
 
       var badge = document.createElement('span');
-      badge.className = 'aw-portals-badge' + (p.audience === 'anyone-here' ? ' is-shared' : '');
+      badge.className = 'aw-portals-badge' + (p.audience !== 'only-me' ? ' is-shared' : '');
       badge.setAttribute('data-aw-portals-audience', p.audience);
       badge.textContent = p.audienceLabel;
       dest.appendChild(badge);
@@ -2687,7 +2693,7 @@
       originRow.appendChild(originEl);
 
       var badge = document.createElement('span');
-      badge.className = 'aw-portals-badge' + (portal.audience === 'anyone-here' ? ' is-shared' : '');
+      badge.className = 'aw-portals-badge' + (portal.audience !== 'only-me' ? ' is-shared' : '');
       badge.textContent = portal.audienceLabel;
       originRow.appendChild(badge);
       urlBox.appendChild(originRow);

@@ -1,6 +1,6 @@
 # Shared Portals · [design task](https://github.com/arteeh/a-worlds/issues/18)
 
-Optional Phase 3 A-Frame library that replicates explicitly opted-in (`Anyone here`) portals to other visitors in the same room over `window.AWorldsRoom`.
+Optional Phase 3 A-Frame library that replicates explicitly opted-in (`Anyone here` or `Friends`) portals to other visitors in the same room over `window.AWorldsRoom`.
 
 Sites that do not load this script keep Phase 1 `Only me` personal portals unchanged.
 
@@ -25,9 +25,9 @@ Sites that do not load this script keep Phase 1 `Only me` personal portals uncha
 
 ## Privacy & safety defaults
 
-- **Private by default (`Only me`):** No portal or saved site is ever broadcast unless the visitor explicitly arms `Next portal: Anyone here` in the `Portals` menu panel (or passes `audience: 'anyone-here'`).
+- **Private by default (`Only me`):** No portal or saved site is ever broadcast unless the visitor explicitly arms `Next portal: Anyone here` in the `Portals` menu panel (or chooses the friends-only option).
 - **One-shot opt-in:** `Anyone here` is shown prominently on the 3D placement plaque and desktop HUD during placement, and automatically resets back to `Only me` when the portal is placed or cancelled (including `Esc`, `B`, menu open, or replacement).
-- **`Friends` unavailable:** Shown disabled in the `Portals` menu panel and rejected programmatically (`unsupported-audience`) until verified audience delivery in Phase 4.
+- **Friends:** Requires [identity](../identity/) and an active origin grant. Only mutually verified peers are sent details, including on late join and retry. Removing a friend cannot retract a URL already seen. A trusted site can still see the portal you place; this is not server access control.
 - **No forced navigation:** Remote portals use the same deliberate traversal flow as personal portals — never auto-navigating on spawn or walk-through, always showing the full destination origin, owner attribution, and a direct confirmation link.
 - **Local quota & terrain protection:** Remote portals validate HTTPS URL, site bounds (`aw-portals.validate`), terrain height (`aw-portals.groundHeight`), `[aw-spawn]`/`[aw-person]` clearances, per-peer rate limits and active caps, and never consume the local visitor's `maxPortals` quota.
 - **Local hide & cleanup:** Visitors can hide all remote portals locally in the `Portals` menu panel or hide individual remote portals (`Hide ×`) without affecting anyone else. Disconnected or blocked peers' portals are removed automatically.
@@ -55,7 +55,7 @@ Sites that do not load this script keep Phase 1 `Only me` personal portals uncha
 
 ## Public API (`scene.components['aw-shared-portals']`)
 
-- `getNextAudience(): 'only-me' | 'anyone-here'`
+- `getNextAudience(): 'only-me' | 'anyone-here' | 'friends'`
 - `setNextAudience(audience): { ok, audience } | { ok: false, code, message }`
 - `getHideRemotePortals(): boolean` / `setHideRemotePortals(hidden): boolean`
 - `getLocalSharedPortals(): PortalSnapshot[]`

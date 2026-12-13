@@ -1029,4 +1029,46 @@ describe('aw-shared-portals (Issue #18 — Room-replicated portals)', () => {
     assert.equal(bob.portals.getRemotePortals().length, 1);
     assert.equal(bob.portals.getRemotePortals()[0].url, 'https://greenhouse.arteeh.com/late');
   });
+  it('filters Friends before any send, including late sync, removal and retries after revocation', () => {
+    const bus = createRoomBus();
+    const [a,b,c] = ['a','b','c'].map(id => track(createClient(id)));
+    let accepted = true;
+    const change = p => p.scene.dispatchEvent(new p.MockEvent('aw-friends-change', {detail:{}}));
+    for (const p of [a,b,c]) {
+      p.win.AWorldsIdentity = {getLocal: () => ({ active:true }), isFriend: id => {
+        if (id === 'c') throw Error('unverified');
+        return accepted && p !== c;
+      }};
+      change(p);
+    }
+    bus.attach(a);
+    bus.attach(b);
+    const place = (x,label) => {
+      assert.equal(a.shared.setNextAudience('friends').ok,true);
+      a.menu.placePortal({url:'https://private.example/'+label,title:label});
+      a.portals.setPreviewPoint({x,y:0,z:-4});
+      const portal = a.portals.confirmPlacement();
+      assert.equal(portal.audience,'friends');
+      return portal;
+    };
+    place(2,'first');
+    bus.attach(c);
+    assert.equal(b.portals.getRemotePortals()[0].audience,'friends');
+    assert.equal(c.portals.getRemotePortals().length,0);
+    bus.setFailNextSends('a',1);
+    place(-2,'second');
+    accepted = false;
+    change(a);
+    change(b);
+    a.shared.flushRetries();
+    assert.equal(b.portals.getRemotePortals().length,0);
+    a.win.AWorldsIdentity.getLocal = () => ({active:false});
+    change(a);
+    assert.equal(a.shared.getLocalSharedPortals().length,0);
+    assert.equal(a.shared.setNextAudience('friends').ok,false);
+    a.shared.dismissMySharedPortals();
+    const outbound = bus.wireLog.filter(m => m.from === 'a');
+    assert.equal(JSON.stringify(outbound).includes('second'),false);
+    assert.equal(outbound.some(m=>m.to==='c' && m.data.t!=='hello'),false);
+  });
 });

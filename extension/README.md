@@ -7,6 +7,8 @@ Opt-in Chrome Manifest V3 extension that keeps your public avatar wardrobe, move
 - **No injected UI or DOM mutation:** `content.js` runs in the MV3 `ISOLATED` world, reuses the site's own `libraries/client/client.js` and `aw-menu`, guards against duplicate injection, and stays completely inert on non-A-Frame pages.
 - **No secrets and no automatic broadcasts:** saved sites stay local until you click **Send** for a single destination. Browsing history is opt-in (off by default) and is never exposed to any webpage.
 
+**Identity privacy:** Enable only on sites you trust. Your fingerprint can link visits across approved sites. The site learns which verified visitors present are friends and their contact labels. It handles portal links, so it must also be trusted not to redistribute them. Compare fingerprints outside the site before accepting. Your key stays in this browser profile; deleting the extension can lose it.
+
 ## Files
 
 | File | Purpose |

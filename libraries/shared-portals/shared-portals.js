@@ -56,7 +56,20 @@
     return bytes;
   }
 
+  function hasIdentity() {
+    try {
+      return !!window.AWorldsIdentity && typeof window.AWorldsIdentity.isFriend === 'function' &&
+        window.AWorldsIdentity.getLocal().active === true;
+    } catch (_) { return false; }
+  }
+
+  function verifiedFriend(id) {
+    try { return !!hasIdentity() && window.AWorldsIdentity.isFriend(id) === true; }
+    catch (_) { return false; }
+  }
+
   function normalizeNextAudience(raw) {
+    if (raw === 'friends' && hasIdentity()) return {ok:true, audience:'friends'};
     if (raw === undefined || raw === null || raw === '') {
       return { ok: true, audience: 'only-me' };
     }
@@ -70,7 +83,7 @@
     return {
       ok: false,
       code: 'unsupported-audience',
-      message: 'Only "Only me" and "Anyone here" are available; Friends requires verified delivery in phase 4.'
+      message: 'Only "Only me" and "Anyone here" are available; enable Identity to share with verified friends.'
     };
   }
 
@@ -125,6 +138,7 @@
       this._portalsAttached = false;
       this._menuRegistered = false;
 
+      this._onFriendsChange = function () { self._updateFriends(); };
       this._onRoomReady = function () { self._handleRoomReady(); };
       this._onPeerJoin = function (evt) { self._handlePeerJoin(evt && evt.detail); };
       this._onPeerChannelOpen = function (evt) { self._handlePeerChannelOpen(evt && evt.detail); };
@@ -145,6 +159,8 @@
       };
 
       this.el.addEventListener('aw-room-ready', this._onRoomReady);
+      this.el.addEventListener('aw-friends-change', this._onFriendsChange);
+      this.el.addEventListener('aw-identity-change', this._onFriendsChange);
       this.el.addEventListener('aw-peer-join', this._onPeerJoin);
       this.el.addEventListener('aw-peer-channel-open', this._onPeerChannelOpen);
       this.el.addEventListener('aw-peer-leave', this._onPeerLeave);
@@ -171,6 +187,8 @@
       this._retryQueue.clear();
 
       this.el.removeEventListener('aw-room-ready', this._onRoomReady);
+      this.el.removeEventListener('aw-friends-change', this._onFriendsChange);
+      this.el.removeEventListener('aw-identity-change', this._onFriendsChange);
       this.el.removeEventListener('aw-peer-join', this._onPeerJoin);
       this.el.removeEventListener('aw-peer-channel-open', this._onPeerChannelOpen);
       this.el.removeEventListener('aw-peer-leave', this._onPeerLeave);
@@ -286,8 +304,8 @@
             count++;
           }
         } else {
-          this._localShared.delete(ids[i]);
           this._broadcastRemove(ids[i], 'user');
+          this._localShared.delete(ids[i]);
           count++;
         }
       }
@@ -309,9 +327,11 @@
         var cached = cachedEntries[i][1];
         if (!cached || !portals || typeof portals.upsertRemotePortal !== 'function') continue;
         if (room && this._isPeerBlocked(room, cached.ownerId)) continue;
+        if (cached.audience === 'friends' && !verifiedFriend(cached.ownerId)) continue;
         var remSec = (cached.expiresAt - now) / 1000;
         if (remSec <= 1) continue;
         var res = portals.upsertRemotePortal({
+          audience: cached.audience,
           ownerId: cached.ownerId,
           ownerLabel: cached.ownerLabel,
           remoteId: cached.remoteId,
@@ -427,6 +447,7 @@
       var self = this;
       portals.setAudienceAdapter({
         allowAnyoneHere: true,
+        allowFriends: !!hasIdentity(),
         resolveDefaultAudience: function () {
           return self._nextAudience;
         }
@@ -454,7 +475,7 @@
         order: 20,
         getItems: function () {
           var st = self.getState();
-          var audienceText = st.nextAudience === 'anyone-here'
+          var audienceText = st.nextAudience === 'friends' ? 'Next: Friends only' : st.nextAudience === 'anyone-here'
             ? 'Next: Anyone here (resets after placing)'
             : 'Next: Only me (private default)';
           var roomText = st.roomReady
@@ -471,10 +492,15 @@
                 self.setNextAudience(val ? 'anyone-here' : 'only-me');
               }
             },
-            {
+            hasIdentity() ? {
+              type: 'toggle', id: 'friends-next',
+              label: 'Next portal: Verified friends only',
+              value: st.nextAudience === 'friends',
+              onChange: function (v) { self.setNextAudience(v ? 'friends' : 'only-me'); }
+            } : {
               type: 'button',
               id: 'friends-unavailable',
-              label: 'Friends (unavailable until phase 4)',
+              label: 'Friends (enable Identity first)',
               disabled: true,
               onClick: function () {}
             },
@@ -546,7 +572,7 @@
 
       if (!detail || detail.isRemote) return;
       // Strict opt-in: NEVER broadcast Only me portals
-      if (detail.audience !== 'anyone-here') return;
+      if (detail.audience !== 'anyone-here' && detail.audience !== 'friends') return;
       if (typeof detail.id !== 'string' || !detail.id) return;
 
       this._localShared.set(detail.id, {
@@ -554,7 +580,7 @@
         url: detail.url,
         origin: detail.origin,
         title: detail.title,
-        audience: 'anyone-here',
+        audience: detail.audience,
         position: {
           x: detail.position.x,
           y: detail.position.y,
@@ -586,8 +612,8 @@
 
       // Only broadcast removals for portals that were actually shared
       if (detail.id && this._localShared.has(detail.id)) {
-        this._localShared.delete(detail.id);
         this._broadcastRemove(detail.id, detail.reason || 'user');
+        this._localShared.delete(detail.id);
         this._refreshMenu();
       }
     },
@@ -668,6 +694,7 @@
     },
 
     _purgePeerState: function (peerId, clearDismissals) {
+      this._localShared.forEach(snap => snap.recipients?.delete(peerId));
       this._peerRates.delete(peerId);
       this._peerMsgRates.delete(peerId);
       this._peerHelloAt.delete(peerId);
@@ -708,11 +735,49 @@
       return 'Visitor';
     },
 
-    _serializePortalForWire: function (snap, now, room) {
+    _updateFriends: function () {
+      var portals = this._getPortals();
+      this._attachPortals();
+      if (!hasIdentity()) {
+        if (this._nextAudience === 'friends') this._resetNextAudience();
+        if (portals?.getPlacementState?.()?.audience === 'friends') portals.cancelPlacement('identity-ended');
+        this._localShared.forEach(snap => {
+          if (snap.audience === 'friends') portals?.dismissPortal(snap.id, 'identity-ended');
+        });
+      }
+      this._remoteByKey.forEach(function (entry, key) {
+        if (entry.cached.audience === 'friends' && !verifiedFriend(entry.peerId)) {
+          portals?.removeRemotePortal(key, 'revoked');
+        }
+      });
+      this._dismissedRemoteKeys.forEach((entry, key) => {
+        if (entry && entry.audience === 'friends' && !verifiedFriend(entry.ownerId)) this._dismissedRemoteKeys.delete(key);
+      });
+      var room = this._getRoom();
+      this._getEligiblePeers(room).forEach(id => {
+        if (verifiedFriend(id)) this._sendSyncToPeer(id);
+        else this._localShared.forEach(snap => {
+          if (snap.audience === 'friends' && snap.recipients && snap.recipients.delete(id)) {
+            this._sendToPeer(id, {v: PROTOCOL_VERSION, t:'remove', id:snap.id},
+              {queueKey:id+':portal:'+snap.id, type:'remove', portalId:snap.id});
+          }
+        });
+      });
+      this._refreshMenu();
+    },
+
+    _serializePortalForWire: function (snap, now, room, peerId) {
+      // Filter BEFORE serialization, including sync and every queued retry.
+      if (snap.audience === 'friends') {
+        if (!verifiedFriend(peerId)) return null;
+        if (!snap.recipients) snap.recipients = new Set();
+        snap.recipients.add(peerId);
+      } else if (snap.audience !== 'anyone-here') return null;
       var ttlMs = Math.floor(snap.expiresAt - now);
       if (!Number.isFinite(ttlMs) || ttlMs <= 1000) return null;
       return {
         id: snap.id,
+        audience: snap.audience,
         url: snap.url,
         title: snap.title,
         owner: this._resolveOwnerLabel(room),
@@ -727,12 +792,11 @@
       if (!room) return;
       var snap = this._localShared.get(localId);
       if (!snap) return;
-      var wire = this._serializePortalForWire(snap, Date.now(), room);
-      if (!wire) return;
-
-      var payload = { v: PROTOCOL_VERSION, t: 'upsert', portal: wire };
       var peers = this._getEligiblePeers(room);
       for (var i = 0; i < peers.length; i++) {
+        var wire = this._serializePortalForWire(snap, Date.now(), room, peers[i]);
+        if (!wire) continue;
+        var payload = { v: PROTOCOL_VERSION, t: 'upsert', portal: wire };
         this._sendToPeer(peers[i], payload, {
           queueKey: peers[i] + ':portal:' + localId,
           type: 'upsert',
@@ -752,6 +816,8 @@
       };
       var peers = this._getEligiblePeers(room);
       for (var i = 0; i < peers.length; i++) {
+        var snap = this._localShared.get(localId);
+        if (!snap || (snap.audience === 'friends' && !snap.recipients?.has(peers[i]))) continue;
         this._sendToPeer(peers[i], payload, {
           queueKey: peers[i] + ':portal:' + localId,
           type: 'remove',
@@ -779,7 +845,7 @@
       var chunks = [];
       var current = [];
       for (var i = 0; i < active.length; i++) {
-        var wire = this._serializePortalForWire(active[i], now, room);
+        var wire = this._serializePortalForWire(active[i], now, room, peerId);
         if (!wire) continue;
         var candidate = current.concat([wire]);
         var candidateJson = JSON.stringify({ v: PROTOCOL_VERSION, t: 'sync', portals: candidate });
@@ -891,7 +957,7 @@
             this._retryQueue.delete(qKey);
             continue;
           }
-          var wire = this._serializePortalForWire(snap, now, room);
+          var wire = this._serializePortalForWire(snap, now, room, entry.peerId);
           if (!wire) {
             this._retryQueue.delete(qKey);
             continue;
@@ -905,7 +971,7 @@
           }
           var list = [];
           for (var j = 0; j < active.length; j++) {
-            var w = this._serializePortalForWire(active[j], now, room);
+            var w = this._serializePortalForWire(active[j], now, room, entry.peerId);
             if (w) list.push(w);
           }
           if (list.length === 0) {
@@ -1055,6 +1121,8 @@
       if (!portals || typeof portals.upsertRemotePortal !== 'function') return false;
       if (!rawPortal || typeof rawPortal !== 'object') return false;
 
+      var audience = rawPortal.audience === undefined ? 'anyone-here' : rawPortal.audience;
+      if (audience !== 'anyone-here' && !(audience === 'friends' && verifiedFriend(peerId))) return false;
       var remoteId = sanitizeShortString(rawPortal.id, MAX_PORTAL_ID_LENGTH);
       if (!remoteId) return false;
       var remoteKey = peerId + ':' + remoteId;
@@ -1090,6 +1158,7 @@
       var ownerLabel = sanitizeShortString(rawPortal.owner, MAX_OWNER_LABEL_LENGTH) || peerId.slice(0, 12);
 
       var res = portals.upsertRemotePortal({
+        audience: audience,
         ownerId: peerId,
         ownerLabel: ownerLabel,
         remoteId: remoteId,
@@ -1113,6 +1182,7 @@
         remoteId: remoteId,
         portalId: res.portal.id,
         cached: {
+          audience: audience,
           ownerId: peerId,
           ownerLabel: ownerLabel,
           remoteId: remoteId,

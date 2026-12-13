@@ -22,7 +22,7 @@ Meta Quest Browser is a candidate for a second target, subject to testing and an
 
 ## Bring your settings
 
-- **With Chrome:** [install the unpacked extension](extension/), choose a public avatar URL and approve each site separately. Use the toolbar to adjust comfort or send one bookmark. The site does not get the rest of the list.
+- **With Chrome:** [download the preview](https://github.com/arteeh/a-worlds/releases), unzip it, [install the unpacked extension](extension/), choose a public avatar URL and approve each site separately. Use the toolbar to adjust comfort or send one bookmark. The site does not get the rest of the list.
 - **Without an extension:** open **M** or **left Y → Personal** on Hub or Greenhouse. Choose the [picker](https://arteeh.com/picker/) or import its selection file. Verify the receiving origin before approving. [Host your own picker](examples/picker/) if you prefer.
 - **Just visiting?** Neither is required. Only use avatars you trust. Model sharing is off by default. See [room features](libraries/README.md#optional-multiplayer) for voice, safety and avatar sharing.
 
@@ -53,7 +53,9 @@ This is how we'd like to travel back from Greenhouse: bring your own doorway rat
 | [libraries/](libraries/) | One folder per library. Start with [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
 | [examples/solo/](examples/solo/) · [tools/preview/](tools/preview/) | Try the mirror or run the two example sites locally without joining a room. See the [test plan](docs/phase-1.md). |
 | [examples/directory/](examples/directory/) · [live reader](https://arteeh.com/directory/) | Browse sites from one or more independent lists. [Publish a manifest](docs/manifest.md). |
-| [extension/](extension/) | Optional Chrome client for a wardrobe, movement settings and individual bookmark handoffs. |
+| [extension/](extension/) | Optional Chrome client for a wardrobe, movement settings and individual bookmark handoffs, identity and friends. |
+| [server/](server/) · [Hosting guide](docs/guides/multiplayer.md) | Operate signalling and TURN. [Private invitations](docs/invitations.md) are a separate prototype. |
+| [tools/vrm/](tools/vrm/) | [Port an authorized avatar](docs/guides/avatar-vrm.md) and check it before sharing. |
 | [docs/](docs/) | [Guides](docs/guides/), [browser research](docs/browsers.md) and device test plans. |
 | [hub](https://github.com/arteeh/hub) · [greenhouse](https://github.com/arteeh/greenhouse) | Independent example sites, linked here as Git submodules. |
 

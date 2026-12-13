@@ -134,7 +134,7 @@ Access via `const portals = scene.components['aw-portals']`:
 
 - **Real origin always shown:** Portal plaques and confirmation dialogs display `new URL(url).origin` directly (never spoofable by `title`).
 - **Unsafe URLs rejected:** Rejects `javascript:`, `data:`, `blob:`, `file:`, `vbscript:`, `mailto:`, non-loopback `http:`, embedded credentials (`user:pass@host`), relative URLs, and control characters.
-- **Only me in Phase 1:** Unsupported audiences (`anyone`, `friends`) are rejected rather than silently widened. Future room/identity adapters belong to [#3](https://github.com/arteeh/a-worlds/issues/3) and [#4](https://github.com/arteeh/a-worlds/issues/4).
+- **Only me by default:** [Shared portals](../shared-portals/) can add Anyone here or verified Friends. Unsupported audiences are rejected, never widened.
 - **Deliberate entry only:** A portal appearing near someone can never trigger navigation. Walk-through requires being outside first, waiting past `armDelay`, crossing the doorway plane while facing forward, and confirming entry.
 - **Ordinary links & Back:** Confirmation and blocked-navigation dialogs always include a normal `<a href="..." rel="noopener noreferrer">` link. Standard browser Back (`pageshow`, including BFCache) resets traversal state, purges expired portals, and offers a dismissible `Enter VR` prompt when returning from an immersive visit without installing any permanent return portal.
 

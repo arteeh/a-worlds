@@ -42,4 +42,5 @@ For sites with a room server, load [presence](presence/) with the site-specific 
 
 - [Spatial voice and safety](voice/) — **People**. Listening and microphone capture start off. Hold V or the left controller X to talk after enabling the mic.
 - [Avatar sharing](sharing/) — **Avatars**. Other people see a robot unless the sender offers a model and the receiver accepts it. Only use assets you trust and may share.
-- [Shared portals](shared-portals/) — **Portals**. Choose **Anyone here** for the next placement only. The saved-site list never travels with the portal.
+- [Shared portals](shared-portals/) — **Portals**. Choose **Anyone here** or **Friends** for the next placement only. The saved-site list never travels with the portal.
+- [Identity](identity/) — anonymous by default. Verify fingerprints, request a friendship and accept keys in the extension. Friends-only delivery requires both approvals.

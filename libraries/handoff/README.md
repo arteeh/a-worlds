@@ -105,3 +105,17 @@ Max file size 16 KiB, checked before reading:
 ```bash
 node --test libraries/handoff/handoff.test.mjs
 ```
+
+## Add the optional Personal tab
+
+On a site with an A-Frame scene, `aw-menu` and the standard player rig, include these classic scripts in the head after the scene libraries:
+
+```html
+<script src="client.js"></script>
+<script src="handoff.js"></script>
+<script src="personal.js" data-picker="https://your-trusted-picker.example/"></script>
+```
+
+Copy [client.js](../client/client.js) and this folder's scripts. The menu offers an explicit picker button and manual JSON import. It never opens a window on load. A user can also open their own picker separately, export a selection, then import that file. Reset restores the guest and site defaults locally; it doesn't forget saved sites or revoke extension permissions.
+
+Only open pickers and models you trust. A picker on the same origin as another app shares storage with it; host your private picker on an independent origin. Approval sends public asset URLs, not secret access tokens. The model host sees requests when a model is loaded. A pop-up can suspend or end immersive mode, so choose before entering VR if necessary.

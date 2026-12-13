@@ -9,6 +9,8 @@ Phase 1 prototypes for A-Frame 1.8.0. Load A-Frame first and include just the cl
 | [menu/menu.js](menu/) | Scene · `aw-menu` | Show available features and manage this origin’s saved destinations. |
 | [portals/portals.js](portals/) | Scene · `aw-portals` | Preview a personal portal and travel deliberately. |
 | [directory/directory.js](directory/) | Plain web page | Read optional [site manifests](../docs/manifest.md) and directories. |
+| [client/client.js](client/) | Document | Receive one approved avatar, preference set or bookmark. |
+| [handoff/handoff.js](handoff/) | Document | Optional user-initiated [picker](../examples/picker/) or JSON transfer. |
 
 ## Connecting components
 

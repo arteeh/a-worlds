@@ -960,6 +960,10 @@
   });
 
   if (root.document) {
+    if (root.top !== root) {
+      root.document.body.textContent = 'Open this picker in its own tab.';
+      return;
+    }
     if (root.document.readyState === 'loading') {
       root.document.addEventListener('DOMContentLoaded', mountUI);
     } else {

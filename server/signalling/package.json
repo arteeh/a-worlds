@@ -1,0 +1,15 @@
+{
+  "name": "a-worlds-signalling",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node relay.mjs"
+  },
+  "dependencies": {
+    "open-easyrtc": "2.1.8",
+    "socket.io": "4.8.4"
+  }
+}

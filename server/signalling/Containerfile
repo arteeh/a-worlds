@@ -1,0 +1,16 @@
+FROM docker.io/library/node:22-alpine
+
+WORKDIR /app
+
+COPY package.json ./
+RUN npm install --omit=dev --no-audit --no-fund --ignore-scripts \
+  && npm cache clean --force \
+  && chmod -R a-w /app/node_modules
+
+COPY --chmod=0444 config.mjs ice.mjs counters.mjs relay.mjs ./
+
+USER node
+
+EXPOSE 8080
+
+CMD ["node", "relay.mjs"]

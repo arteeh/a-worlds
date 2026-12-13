@@ -1,0 +1,7 @@
+FROM docker.io/coturn/coturn:4.19.2-r0
+
+COPY --chmod=0555 start-turn.sh /usr/local/bin/start-turn.sh
+
+USER nobody
+
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/start-turn.sh"]

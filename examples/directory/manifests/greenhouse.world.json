@@ -1,0 +1,29 @@
+{
+  "manifestVersion": "1.0",
+  "name": "Greenhouse",
+  "description": "A quiet floating greenhouse island in space with a walkable navmesh and room presence.",
+  "url": "https://greenhouse.arteeh.com/",
+  "author": "arteeh",
+  "icon": "/favicons/island-192.png",
+  "capabilities": [
+    "vr",
+    "desktop",
+    "mobile",
+    "controls",
+    "avatar",
+    "menu",
+    "portals",
+    "presence"
+  ],
+  "compatibility": {
+    "menu": "1.0",
+    "avatar": "1.0",
+    "portals": "1.0",
+    "controls": "1.0"
+  },
+  "tags": [
+    "greenhouse",
+    "garden",
+    "social"
+  ]
+}

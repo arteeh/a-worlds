@@ -29,3 +29,11 @@ python3 -m http.server 8000 --bind 127.0.0.1
 Open [localhost:8000](http://localhost:8000/) on the same computer. Look for a mint ring above the ground. Drag to look around and use WASD to move. The ring is geometry, not a working portal. Change its color and refresh.
 
 Next: [publish the site over HTTPS](hosting.md) to try it in a headset.
+
+## Start with a finished scene
+
+[Walk through Night garden](https://arteeh.com/garden/) or copy [its single HTML file](../../examples/garden/index.html) instead of the minimal version above. It loads only A-Frame from the network. Find the amber sculpture, change its shape, or change the tree count and spacing.
+
+**Optional: add a saved-sites menu.** Copy [menu.js](../../libraries/menu/menu.js) next to the HTML, add `<script src="./menu.js"></script>` after A-Frame, and add the bare `aw-menu` attribute to `<a-scene>`. Reload, press **M** and save a destination. To enable placement, also copy and load [portals.js](../../libraries/portals/portals.js) and add `aw-portals` to the scene. The menu works without placement. Neither script connects you to a room.
+
+For tracked hands, constrained movement and a local avatar, see the [fitting room rig](../../examples/solo/index.html). Replace the starter camera with the rig rather than adding a second camera.

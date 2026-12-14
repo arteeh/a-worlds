@@ -32,6 +32,24 @@ import {
   validateGlbHeader
 } from './avatar-store.js';
 import { createMemoryKeyStore } from './keystore.js';
+import { createMemoryNostrStore } from './nostr-store.js';
+import {
+  createSignedProfileEvent,
+  DEFAULT_RELAYS,
+  encodeNpub,
+  fetchProfile,
+  generateNostrKeypair,
+  getPublicKey,
+  MAX_RELAYS,
+  parseNostrPublicKey,
+  parseNostrSecretKey,
+  publishProfile,
+  sanitizeRelays,
+  signAccountBinding,
+  validateProfileDraft,
+  validateRelayUrl,
+  verifyBoundProfileEvent
+} from './nostr-profile.js';
 import {
   fetchAndVerifyTrustedList,
   isListExpired,
@@ -75,6 +93,7 @@ export function createController(env) {
   const mutateRateMap = new Map();
   const keyStore = env.keyStore || createMemoryKeyStore();
   const avatarStore = env.avatarStore || createMemoryAvatarStore();
+  const nostrStore = env.nostrStore || createMemoryNostrStore();
 
   const MAX_PENDING_REQUESTS = 64;
   const MAX_SIGNED_CHALLENGES = 512;
@@ -120,6 +139,152 @@ export function createController(env) {
     } catch {
       return null;
     }
+  }
+
+  async function loadNostrRecord(keyRecord) {
+    if (!keyRecord || !isValidKeyId(keyRecord.keyId)) return null;
+    try {
+      const rec = await nostrStore.get();
+      if (!rec || rec.keyId !== keyRecord.keyId || !parseNostrPublicKey(rec.pubkey)) return null;
+      return rec;
+    } catch {
+      return null;
+    }
+  }
+
+  async function resolveVerifiedLocalProfile(nostrRecord, keyRecord) {
+    if (!nostrRecord || !keyRecord || !nostrRecord.signedEvent) {
+      return { profile: null, nostrEvent: null };
+    }
+    const check = await verifyBoundProfileEvent(nostrRecord.signedEvent, {
+      expectedKeyId: keyRecord.keyId,
+      expectedPublicJwk: keyRecord.publicJwk,
+      expectedPubkey: nostrRecord.pubkey,
+      cryptoObj: env.crypto
+    });
+    if (!check.ok) {
+      return { profile: null, nostrEvent: null };
+    }
+    return { profile: check.profile, nostrEvent: check.event };
+  }
+
+  async function nostrProfileSummary(nostrRecord, keyRecord) {
+    if (!nostrRecord || !keyRecord || nostrRecord.keyId !== keyRecord.keyId) {
+      return null;
+    }
+    const resolved = await resolveVerifiedLocalProfile(nostrRecord, keyRecord);
+    const relays = sanitizeRelays(nostrRecord.relays, {
+      fallbackToDefault: true,
+      allowLocalWs: Boolean(env.allowLocalWs)
+    });
+    return {
+      linked: true,
+      verified: Boolean(resolved.profile),
+      mode: nostrRecord.mode || 'generated',
+      pubkey: nostrRecord.pubkey,
+      npub: encodeNpub(nostrRecord.pubkey),
+      relays,
+      publishedRelays: Array.isArray(nostrRecord.publishedRelays) ? nostrRecord.publishedRelays.slice() : [],
+      linkedAt: nostrRecord.linkedAt || null,
+      publishedAt: nostrRecord.publishedAt || null,
+      profile: resolved.profile,
+      draft: nostrRecord.draft || null,
+      binding: nostrRecord.binding || null
+    };
+  }
+
+  function parseRelayInput(rawRelays) {
+    const allowLocalWs = Boolean(env.allowLocalWs);
+    const lines = Array.isArray(rawRelays)
+      ? rawRelays
+      : typeof rawRelays === 'string'
+        ? rawRelays.split(/\r?\n/)
+        : [];
+    const cleaned = [];
+    const seen = new Set();
+    for (const line of lines) {
+      if (typeof line !== 'string' || !line.trim()) continue;
+      if (cleaned.length >= MAX_RELAYS) {
+        return { ok: false, error: `At most ${MAX_RELAYS} relays are allowed.` };
+      }
+      const checked = validateRelayUrl(line, { allowLocalWs });
+      if (!checked.ok) {
+        return { ok: false, error: `Relay "${line.trim()}": ${checked.error}` };
+      }
+      if (!seen.has(checked.url)) {
+        seen.add(checked.url);
+        cleaned.push(checked.url);
+      }
+    }
+    return { ok: true, relays: cleaned.length > 0 ? cleaned : DEFAULT_RELAYS.slice() };
+  }
+
+  function resolveNostrKeyInput({ existingKey, existingKeyMode, storedRecord }) {
+    const trimmed = typeof existingKey === 'string' ? existingKey.trim() : '';
+    if (!trimmed) {
+      if (storedRecord && storedRecord.secretKeyHex) {
+        const cleanSecret = parseNostrSecretKey(storedRecord.secretKeyHex);
+        if (cleanSecret) {
+          return {
+            ok: true,
+            mode: storedRecord.mode === 'imported' ? 'imported' : 'generated',
+            secretKeyHex: cleanSecret,
+            pubkey: getPublicKey(cleanSecret),
+            isNewKey: false
+          };
+        }
+      }
+      if (storedRecord && storedRecord.mode === 'readonly' && parseNostrPublicKey(storedRecord.pubkey)) {
+        return {
+          ok: true,
+          mode: 'readonly',
+          secretKeyHex: null,
+          pubkey: storedRecord.pubkey,
+          isNewKey: false
+        };
+      }
+      return {
+        ok: true,
+        mode: 'generated',
+        secretKeyHex: null,
+        pubkey: null,
+        isNewKey: true
+      };
+    }
+
+    const lower = trimmed.toLowerCase();
+    if (lower.startsWith('npub1')) {
+      const pubkey = parseNostrPublicKey(trimmed);
+      if (!pubkey) return { ok: false, error: 'Invalid npub public key.' };
+      return { ok: true, mode: 'readonly', secretKeyHex: null, pubkey, isNewKey: false };
+    }
+    if (lower.startsWith('nsec1')) {
+      const secretKeyHex = parseNostrSecretKey(trimmed);
+      if (!secretKeyHex) return { ok: false, error: 'Invalid nsec secret key.' };
+      return {
+        ok: true,
+        mode: 'imported',
+        secretKeyHex,
+        pubkey: getPublicKey(secretKeyHex),
+        isNewKey: false
+      };
+    }
+    if (existingKeyMode === 'imported') {
+      const secretKeyHex = parseNostrSecretKey(trimmed);
+      if (!secretKeyHex) return { ok: false, error: 'Invalid 64-character hex Nostr secret key.' };
+      return {
+        ok: true,
+        mode: 'imported',
+        secretKeyHex,
+        pubkey: getPublicKey(secretKeyHex),
+        isNewKey: false
+      };
+    }
+    const pubkey = parseNostrPublicKey(trimmed);
+    if (!pubkey) {
+      return { ok: false, error: 'Enter a valid npub1..., nsec1..., or 64-character hex key.' };
+    }
+    return { ok: true, mode: 'readonly', secretKeyHex: null, pubkey, isNewKey: false };
   }
 
   function identitySummary(keyRecord) {
@@ -216,6 +381,8 @@ export function createController(env) {
       peerId: r.peerId,
       direction: r.direction,
       unverifiedLabel: r.unverifiedLabel,
+      verifiedProfileName: r.verifiedProfileName || null,
+      nostrPubkey: r.nostrPubkey || null,
       requestedAt: r.requestedAt
     }));
   }
@@ -232,7 +399,9 @@ export function createController(env) {
         keyId: info.keyId,
         fingerprint: info.fingerprint,
         isContact: Boolean(contact),
-        localNickname: contact ? contact.nickname : null
+        localNickname: contact ? contact.nickname : null,
+        verifiedProfileName: info.profile ? info.profile.name : null,
+        nostrPubkey: info.profile ? info.profile.pubkey : null
       });
     }
     return out;
@@ -401,6 +570,10 @@ export function createController(env) {
     if (!active) {
       clearTabPeersForOrigin(exactOrigin);
     }
+    const nostrRecord = active ? await loadNostrRecord(keyRecord) : null;
+    const resolvedProfile = nostrRecord
+      ? await resolveVerifiedLocalProfile(nostrRecord, keyRecord)
+      : { profile: null, nostrEvent: null };
     const tabs = await queryExactOriginTabs(exactOrigin);
     let delivered = 0;
     for (const tab of tabs) {
@@ -410,6 +583,8 @@ export function createController(env) {
         active,
         keyId: active ? keyRecord.keyId : null,
         fingerprint: active ? keyRecord.fingerprint : null,
+        profile: active ? resolvedProfile.profile : null,
+        nostrEvent: active ? resolvedProfile.nostrEvent : null,
         reason: active ? null : reason || (state.guestMode ? 'guest' : !keyRecord ? 'no-key' : 'disabled')
       });
       if (res && res.delivered) delivered++;
@@ -577,10 +752,20 @@ export function createController(env) {
         const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
         const keyRecord = await loadKeyRecord();
         const idActive = canUseIdentityWhenApproved(state, keyRecord, isApproved);
+        const nostrRecord = idActive ? await loadNostrRecord(keyRecord) : null;
+        const resolvedProfile = nostrRecord
+          ? await resolveVerifiedLocalProfile(nostrRecord, keyRecord)
+          : { profile: null, nostrEvent: null };
         return {
           active: isApproved,
           identity: idActive
-            ? { active: true, keyId: keyRecord.keyId, fingerprint: keyRecord.fingerprint }
+            ? {
+                active: true,
+                keyId: keyRecord.keyId,
+                fingerprint: keyRecord.fingerprint,
+                profile: resolvedProfile.profile,
+                nostrEvent: resolvedProfile.nostrEvent
+              }
             : { active: false }
         };
       }
@@ -593,6 +778,10 @@ export function createController(env) {
 
         const keyRecord = await loadKeyRecord();
         if (canUseIdentityWhenApproved(state, keyRecord, isApproved)) {
+          const nostrRecord = await loadNostrRecord(keyRecord);
+          const resolvedProfile = nostrRecord
+            ? await resolveVerifiedLocalProfile(nostrRecord, keyRecord)
+            : { profile: null, nostrEvent: null };
           return {
             reply: {
               requestId: msg.requestId,
@@ -600,6 +789,8 @@ export function createController(env) {
               active: true,
               keyId: keyRecord.keyId,
               fingerprint: keyRecord.fingerprint,
+              profile: resolvedProfile.profile,
+              nostrEvent: resolvedProfile.nostrEvent,
               origin: exactOrigin
             }
           };
@@ -673,11 +864,16 @@ export function createController(env) {
         }
 
         recordSignedChallenge(replayKey, signed.proof.expiresAt);
+        const nostrRecord = await loadNostrRecord(keyRecord);
+        const resolvedProfile = nostrRecord
+          ? await resolveVerifiedLocalProfile(nostrRecord, keyRecord)
+          : { profile: null, nostrEvent: null };
         return {
           reply: {
             requestId: msg.requestId,
             status: 'ok',
-            proof: signed.proof
+            proof: signed.proof,
+            nostrEvent: resolvedProfile.nostrEvent
           }
         };
       }
@@ -726,12 +922,24 @@ export function createController(env) {
         }
         const localPeerId = isValidPeerId(msg.localPeerId) ? msg.localPeerId : null;
         const sessionNonce = isValidNonce(msg.sessionNonce) ? msg.sessionNonce : null;
+        let verifiedProfile = null;
+        if (msg.nostrEvent) {
+          const profCheck = await verifyBoundProfileEvent(msg.nostrEvent, {
+            expectedKeyId: verified.keyId,
+            expectedPublicJwk: verified.publicKey,
+            cryptoObj: env.crypto
+          });
+          if (profCheck.ok) {
+            verifiedProfile = profCheck.profile;
+          }
+        }
         peersForTab.set(msg.peerId, {
           origin: exactOrigin,
           peerId: msg.peerId,
           keyId: verified.keyId,
           fingerprint: verified.fingerprint,
           publicKey: verified.publicKey,
+          profile: verifiedProfile,
           localPeerId,
           sessionNonce,
           verifiedAt: nowIso()
@@ -762,6 +970,7 @@ export function createController(env) {
             fingerprint: verified.fingerprint,
             isContact: Boolean(contact),
             localNickname: contact ? contact.nickname : null,
+            verifiedProfile,
             friendAttest
           }
         };
@@ -813,6 +1022,8 @@ export function createController(env) {
           peerId: msg.peerId,
           direction,
           unverifiedLabel: sanitizeLabel(msg.label),
+          verifiedProfileName: peerInfo.profile ? peerInfo.profile.name : null,
+          nostrPubkey: peerInfo.profile ? peerInfo.profile.pubkey : null,
           requestedAt: nowIso()
         });
         return {
@@ -1137,6 +1348,8 @@ export function createController(env) {
           : null;
         const currentOriginHasPermission = exactOrigin ? await hasHostPermission(exactOrigin) : false;
         const keyRecord = await loadKeyRecord();
+        const nostrRecord = await loadNostrRecord(keyRecord);
+        const nostrProfile = await nostrProfileSummary(nostrRecord, keyRecord);
         return {
           ok: true,
           state,
@@ -1144,6 +1357,7 @@ export function createController(env) {
           currentOriginTrust,
           currentOriginHasPermission,
           identity: identitySummary(keyRecord),
+          nostrProfile,
           pendingRequests: listPendingRequests(),
           activeTabPeers: listActiveTabPeers(msg.tabId, state)
         };
@@ -1466,6 +1680,7 @@ export function createController(env) {
           await saveStateUnlocked(empty);
           await keyStore.delete();
           await avatarStore.delete();
+          await nostrStore.delete();
           return { origins: list, hostnames: hosts, fresh: empty };
         });
 
@@ -1482,7 +1697,7 @@ export function createController(env) {
         pendingRequests.clear();
         signedChallenges.clear();
         signRateMap.clear();
-        return { ok: true, state: fresh, identity: identitySummary(null), pendingRequests: [] };
+        return { ok: true, state: fresh, identity: identitySummary(null), nostrProfile: null, pendingRequests: [] };
       }
 
       case 'aw-ext:generate-identity': {
@@ -1511,13 +1726,14 @@ export function createController(env) {
         const state = await withStateLock(async () => {
           const current = await loadStateUnlocked();
           await keyStore.delete();
+          await nostrStore.delete();
           return current;
         });
         tabPeers.clear();
         pendingRequests.clear();
         signedChallenges.clear();
         await pushIdentityStatusToAllOrigins(state, null, 'deleted');
-        return { ok: true, state, identity: identitySummary(null), pendingRequests: [] };
+        return { ok: true, state, identity: identitySummary(null), nostrProfile: null, pendingRequests: [] };
       }
 
       case 'aw-ext:accept-contact': {
@@ -1525,10 +1741,14 @@ export function createController(env) {
         let candidatePub = null;
         let candidateKeyId = isValidKeyId(msg.keyId) ? msg.keyId : null;
 
+        let preferredNickname = msg.nickname;
         if (typeof msg.requestId === 'string' && pendingRequests.has(msg.requestId)) {
           const req = pendingRequests.get(msg.requestId);
           candidatePub = req.publicKey;
           candidateKeyId = req.keyId;
+          if (!preferredNickname && req.verifiedProfileName) {
+            preferredNickname = req.verifiedProfileName;
+          }
         }
         if (!candidatePub && candidateKeyId) {
           for (const peers of tabPeers.values()) {
@@ -1560,7 +1780,7 @@ export function createController(env) {
           const state = await loadStateUnlocked();
           const next = addOrUpdateContact(
             state,
-            { keyId: verifiedKeyId, publicKey: candidatePub, nickname: msg.nickname },
+            { keyId: verifiedKeyId, publicKey: candidatePub, nickname: preferredNickname },
             env.clock
           );
           if (!next.ok) return next;
@@ -1601,6 +1821,267 @@ export function createController(env) {
         const keyRecord = await loadKeyRecord();
         await pushContactUpdateForKey(res.state, keyRecord, msg.keyId);
         return { ok: true, state: res.state };
+      }
+
+      case 'aw-ext:nostr-preview': {
+        const keyRecord = await loadKeyRecord();
+        if (!keyRecord) {
+          return { ok: false, error: 'Create an A-Worlds account before linking a public profile.' };
+        }
+        const relayRes = parseRelayInput(msg.relays);
+        if (!relayRes.ok) return relayRes;
+        const storedRecord = await loadNostrRecord(keyRecord);
+        const keyInput = resolveNostrKeyInput({
+          existingKey: msg.existingKey,
+          existingKeyMode: msg.existingKeyMode,
+          storedRecord
+        });
+        if (!keyInput.ok) return keyInput;
+
+        if (keyInput.mode === 'readonly') {
+          const bindingRes = await signAccountBinding({
+            keyRecord,
+            nostrPubkey: keyInput.pubkey,
+            cryptoObj: env.crypto
+          });
+          if (!bindingRes.ok) return bindingRes;
+          return {
+            ok: true,
+            preview: {
+              mode: 'readonly',
+              pubkey: keyInput.pubkey,
+              npub: encodeNpub(keyInput.pubkey),
+              isNewKey: false,
+              keyId: keyRecord.keyId,
+              fingerprint: keyRecord.fingerprint,
+              relays: relayRes.relays,
+              binding: bindingRes.binding,
+              profile: null
+            }
+          };
+        }
+
+        const draftRes = validateProfileDraft(msg.profile);
+        if (!draftRes.ok) return draftRes;
+        return {
+          ok: true,
+          preview: {
+            mode: keyInput.mode,
+            pubkey: keyInput.pubkey,
+            npub: keyInput.pubkey ? encodeNpub(keyInput.pubkey) : null,
+            isNewKey: keyInput.isNewKey,
+            keyId: keyRecord.keyId,
+            fingerprint: keyRecord.fingerprint,
+            relays: relayRes.relays,
+            profile: draftRes.profile
+          }
+        };
+      }
+
+      case 'aw-ext:nostr-publish': {
+        const keyRecord = await loadKeyRecord();
+        if (!keyRecord) {
+          return { ok: false, error: 'Create an A-Worlds account before linking a public profile.' };
+        }
+        const relayRes = parseRelayInput(msg.relays);
+        if (!relayRes.ok) return relayRes;
+        const storedRecord = await loadNostrRecord(keyRecord);
+        const keyInput = resolveNostrKeyInput({
+          existingKey: msg.existingKey,
+          existingKeyMode: msg.existingKeyMode,
+          storedRecord
+        });
+        if (!keyInput.ok) return keyInput;
+
+        if (keyInput.mode === 'readonly') {
+          const bindingRes = await signAccountBinding({
+            keyRecord,
+            nostrPubkey: keyInput.pubkey,
+            cryptoObj: env.crypto
+          });
+          if (!bindingRes.ok) return bindingRes;
+
+          const fetched = await fetchProfile(keyInput.pubkey, relayRes.relays, {
+            expectedKeyId: keyRecord.keyId,
+            expectedPublicJwk: keyRecord.publicJwk,
+            WebSocket: env.WebSocket,
+            timeoutMs: env.relayTimeoutMs,
+            allowLocalWs: Boolean(env.allowLocalWs),
+            cryptoObj: env.crypto
+          });
+
+          const record = {
+            mode: 'readonly',
+            pubkey: keyInput.pubkey,
+            secretKeyHex: null,
+            keyId: keyRecord.keyId,
+            relays: relayRes.relays,
+            draft: fetched.profile
+              ? {
+                  name: fetched.profile.name,
+                  about: fetched.profile.about,
+                  picture: fetched.profile.picture,
+                  links: fetched.profile.links
+                }
+              : null,
+            binding: bindingRes.binding,
+            signedEvent: fetched.bound ? fetched.event : null,
+            publishedRelays: fetched.bound && fetched.relay ? [fetched.relay] : [],
+            linkedAt: nowIso(),
+            publishedAt: fetched.bound ? nowIso() : null
+          };
+
+          const state = await withStateLock(async () => {
+            await nostrStore.set(record);
+            return loadStateUnlocked();
+          });
+          await pushIdentityStatusToAllOrigins(state, keyRecord);
+          return {
+            ok: true,
+            nostrProfile: await nostrProfileSummary(record, keyRecord),
+            fetchResult: {
+              ok: fetched.ok,
+              bound: Boolean(fetched.bound),
+              relay: fetched.relay || null,
+              errors: fetched.errors || []
+            }
+          };
+        }
+
+        const draftRes = validateProfileDraft(msg.profile);
+        if (!draftRes.ok) return draftRes;
+
+        let secretKeyHex = keyInput.secretKeyHex;
+        if (!secretKeyHex) {
+          secretKeyHex = generateNostrKeypair(env.crypto).secretKeyHex;
+        }
+        const created = await createSignedProfileEvent({
+          keyRecord,
+          nostrSecretKeyHex: secretKeyHex,
+          profile: draftRes.profile,
+          createdAt: Math.floor(nowMs() / 1000),
+          cryptoObj: env.crypto
+        });
+        if (!created.ok) return created;
+
+        const selfCheck = await verifyBoundProfileEvent(created.event, {
+          expectedKeyId: keyRecord.keyId,
+          expectedPublicJwk: keyRecord.publicJwk,
+          cryptoObj: env.crypto
+        });
+        if (!selfCheck.ok) {
+          return { ok: false, error: `Profile self-verification failed: ${selfCheck.reason}` };
+        }
+
+        const record = {
+          mode: keyInput.mode,
+          pubkey: created.profile.pubkey,
+          secretKeyHex,
+          keyId: keyRecord.keyId,
+          relays: relayRes.relays,
+          draft: draftRes.profile,
+          binding: null,
+          signedEvent: created.event,
+          publishedRelays: [],
+          linkedAt: storedRecord && storedRecord.pubkey === created.profile.pubkey && storedRecord.linkedAt
+            ? storedRecord.linkedAt
+            : nowIso(),
+          publishedAt: null
+        };
+
+        const state = await withStateLock(async () => {
+          await nostrStore.set(record);
+          return loadStateUnlocked();
+        });
+
+        const publishResult = await publishProfile(created.event, relayRes.relays, {
+          WebSocket: env.WebSocket,
+          timeoutMs: env.relayTimeoutMs,
+          allowLocalWs: Boolean(env.allowLocalWs),
+          cryptoObj: env.crypto
+        });
+
+        record.publishedRelays = publishResult.publishedRelays || [];
+        if (record.publishedRelays.length > 0) {
+          record.publishedAt = nowIso();
+        }
+        await withStateLock(async () => {
+          const currentRec = await nostrStore.get();
+          if (currentRec && currentRec.pubkey === record.pubkey && currentRec.keyId === keyRecord.keyId) {
+            await nostrStore.set(record);
+          }
+        });
+
+        await pushIdentityStatusToAllOrigins(state, keyRecord);
+        return {
+          ok: true,
+          nostrProfile: await nostrProfileSummary(record, keyRecord),
+          publishResult
+        };
+      }
+
+      case 'aw-ext:nostr-refresh': {
+        const keyRecord = await loadKeyRecord();
+        if (!keyRecord) return { ok: false, error: 'No A-Worlds account available.' };
+        const storedRecord = await loadNostrRecord(keyRecord);
+        if (!storedRecord) return { ok: false, error: 'No linked Nostr profile found.' };
+        const relays = sanitizeRelays(storedRecord.relays, {
+          fallbackToDefault: true,
+          allowLocalWs: Boolean(env.allowLocalWs)
+        });
+        const fetched = await fetchProfile(storedRecord.pubkey, relays, {
+          expectedKeyId: keyRecord.keyId,
+          expectedPublicJwk: keyRecord.publicJwk,
+          WebSocket: env.WebSocket,
+          timeoutMs: env.relayTimeoutMs,
+          allowLocalWs: Boolean(env.allowLocalWs),
+          cryptoObj: env.crypto
+        });
+        let updated = false;
+        const nextRecord = { ...storedRecord };
+        if (fetched.ok && fetched.bound && fetched.event) {
+          const currentCreatedAt = storedRecord.signedEvent ? storedRecord.signedEvent.created_at : -1;
+          if (fetched.event.created_at >= currentCreatedAt) {
+            nextRecord.signedEvent = fetched.event;
+            nextRecord.draft = {
+              name: fetched.profile.name,
+              about: fetched.profile.about,
+              picture: fetched.profile.picture,
+              links: fetched.profile.links
+            };
+            nextRecord.publishedRelays = fetched.relay ? [fetched.relay] : nextRecord.publishedRelays;
+            nextRecord.publishedAt = nowIso();
+            updated = true;
+          }
+        }
+        if (updated) {
+          const state = await withStateLock(async () => {
+            await nostrStore.set(nextRecord);
+            return loadStateUnlocked();
+          });
+          await pushIdentityStatusToAllOrigins(state, keyRecord);
+        }
+        return {
+          ok: true,
+          updated,
+          nostrProfile: await nostrProfileSummary(updated ? nextRecord : storedRecord, keyRecord),
+          fetchResult: {
+            ok: fetched.ok,
+            bound: Boolean(fetched.bound),
+            relay: fetched.relay || null,
+            errors: fetched.errors || []
+          }
+        };
+      }
+
+      case 'aw-ext:nostr-unlink': {
+        const keyRecord = await loadKeyRecord();
+        const state = await withStateLock(async () => {
+          await nostrStore.delete();
+          return loadStateUnlocked();
+        });
+        await pushIdentityStatusToAllOrigins(state, keyRecord);
+        return { ok: true, nostrProfile: null };
       }
 
       default:

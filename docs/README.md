@@ -5,6 +5,7 @@
 - [Site manifests and directories](manifest.md) — publish optional discovery data.
 - [Optional trusted-site lists](trusted-lists.md) — signed HTTPS site lists, local denial precedence and browser permissions.
 - [Private invitation prototype](invitations.md) — opt-in NIP-17 and server admission, not enabled on public sites.
+- [Optional Nostr public profiles](nostr-profiles.md) — opt-in mutually bound decentralized display names and links with offline verification and image tracking protection.
 - [Guides](guides/) — start a site, publish it, and track the multiplayer and avatar guides.
 - [Browser research](browsers.md) — standalone headsets, PCVR and the extension-free path.
 - [Headset-free testing](../tools/iwer/) — drive the Chrome emulator from a local CLI.

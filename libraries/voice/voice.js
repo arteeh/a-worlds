@@ -362,6 +362,7 @@
       this._onPageHide = this._onPageHide.bind(this);
       this._onXrPttDown = this._onXrPttDown.bind(this);
       this._onXrPttUp = this._onXrPttUp.bind(this);
+      this._onIdentityChange = this._onIdentityChange.bind(this);
 
       this.el.addEventListener('aw-peer-join', this._onPeerJoin);
       this.el.addEventListener('aw-peer-leave', this._onPeerLeave);
@@ -374,6 +375,9 @@
       this.el.addEventListener('loaded', this._onSceneLoaded);
       this.el.addEventListener('enter-vr', this._onEnterVr);
       this.el.addEventListener('exit-vr', this._onExitVr);
+      this.el.addEventListener('aw-peer-identity-change', this._onIdentityChange);
+      this.el.addEventListener('aw-friends-change', this._onIdentityChange);
+      this.el.addEventListener('aw-identity-change', this._onIdentityChange);
 
       if (root.addEventListener) {
         root.addEventListener('keydown', this._onKeyDown);
@@ -447,6 +451,9 @@
       this.el.removeEventListener('loaded', this._onSceneLoaded);
       this.el.removeEventListener('enter-vr', this._onEnterVr);
       this.el.removeEventListener('exit-vr', this._onExitVr);
+      this.el.removeEventListener('aw-peer-identity-change', this._onIdentityChange);
+      this.el.removeEventListener('aw-friends-change', this._onIdentityChange);
+      this.el.removeEventListener('aw-identity-change', this._onIdentityChange);
 
       if (root.removeEventListener) {
         root.removeEventListener('keydown', this._onKeyDown);
@@ -1981,6 +1988,53 @@
       this._menuRegistered = false;
     },
 
+    _onIdentityChange: function () {
+      this._refreshMenu();
+    },
+
+    _getIdentity: function () {
+      if (this.el && this.el.components && this.el.components['aw-identity']) {
+        return this.el.components['aw-identity'];
+      }
+      return root.AWorldsIdentity || null;
+    },
+
+    _resolvePeerPresentation: function (pid, peer, index) {
+      const identity = this._getIdentity();
+      const info = identity && typeof identity.getPeer === 'function' ? identity.getPeer(pid) : null;
+      const resolvedName = identity && typeof identity.getPeerDisplayName === 'function'
+        ? identity.getPeerDisplayName(pid)
+        : (info && info.displayName) || null;
+      const profile = info && info.profile && info.profile.verified ? info.profile : null;
+      const monogramFn = root.AWorldsIdentity && root.AWorldsIdentity.protocol && root.AWorldsIdentity.protocol.profileMonogram;
+      const monogram = profile && profile.name
+        ? '[' + (typeof monogramFn === 'function' ? monogramFn(profile.name, info.keyId) : profile.name.slice(0, 2).toUpperCase()) + '] '
+        : '';
+
+      if (resolvedName) {
+        return {
+          label: monogram + resolvedName,
+          info,
+          profile
+        };
+      }
+      if (info) {
+        const num = typeof index === 'number' && index >= 0 ? index + 1 : 1;
+        if (info.isFriend) return { label: 'Friend ' + num, info, profile };
+        if (info.verified) return { label: 'Visitor ' + num, info, profile };
+        const customAttr = peer && peer.rig && peer.rig.getAttribute ? peer.rig.getAttribute('data-aw-name') : '';
+        if (typeof customAttr === 'string' && customAttr.trim()) {
+          return { label: customAttr.trim().slice(0, 18), info, profile };
+        }
+        return { label: 'Guest ' + num, info, profile };
+      }
+      return {
+        label: formatPeerLabel(pid, peer && peer.rig),
+        info: null,
+        profile: null
+      };
+    },
+
     _refreshMenu: function (resetPage) {
       const menu = this._getMenu();
       if (!menu || !this._menuRegistered) return;
@@ -1990,18 +2044,26 @@
 
     _buildPeoplePanelItems: function () {
       const self = this;
+      const listedIds = new Set();
+      this._peers.forEach((_p, id) => listedIds.add(id));
+      this._blocked.forEach((id) => listedIds.add(id));
+      const sortedIds = Array.from(listedIds).sort();
+
       if (this._selectedPeerId) {
         const pid = this._selectedPeerId;
         const peer = this._peers.get(pid);
-        const label = formatPeerLabel(pid, peer && peer.rig);
+        const peerIdx = sortedIds.indexOf(pid);
+        const pres = this._resolvePeerPresentation(pid, peer, peerIdx);
         const statusParts = [];
+        if (pres.info && pres.info.isFriend) statusParts.push('Friend');
+        else if (pres.profile) statusParts.push('Verified profile');
         if (this.isBlocked(pid)) statusParts.push('Blocked');
         if (this.isMuted(pid)) statusParts.push('Muted');
         if (this.isAvatarHidden(pid)) statusParts.push('Avatar hidden');
         if (peer && peer.inPersonalSpace) statusParts.push('Too close');
         if (statusParts.length === 0) statusParts.push(peer ? 'In room' : 'Not in room');
 
-        return [
+        const detailItems = [
           {
             type: 'button',
             id: 'people-back',
@@ -2011,7 +2073,17 @@
               self._refreshMenu(true);
             }
           },
-          { type: 'heading', text: label + ' (' + statusParts.join(', ') + ')' },
+          { type: 'heading', text: pres.label + ' (' + statusParts.join(', ') + ')' }
+        ];
+        if (pres.profile) {
+          if (pres.profile.about) {
+            detailItems.push({ type: 'text', text: pres.profile.about });
+          }
+          if (Array.isArray(pres.profile.links) && pres.profile.links.length > 0) {
+            detailItems.push({ type: 'text', text: 'Links: ' + pres.profile.links.join(', ') });
+          }
+        }
+        detailItems.push(
           {
             type: 'toggle',
             id: 'peer-mute',
@@ -2033,7 +2105,8 @@
             value: this.isBlocked(pid),
             onChange: function (v) { self.setBlocked(pid, v); }
           }
-        ];
+        );
+        return detailItems;
       }
 
       const pttControl = this._getPttControlLabel();
@@ -2151,11 +2224,6 @@
 
       if (this._lastError) items.push({ type: 'text', text: this._lastError });
 
-      const listedIds = new Set();
-      this._peers.forEach((_p, id) => listedIds.add(id));
-      this._blocked.forEach((id) => listedIds.add(id));
-      const sortedIds = Array.from(listedIds).sort();
-
       items.push({ type: 'heading', text: 'People (' + this._peers.size + ')' });
       if (sortedIds.length === 0) {
         items.push({ type: 'text', text: 'No other visitors in this room.' });
@@ -2163,7 +2231,10 @@
         for (let i = 0; i < sortedIds.length; i++) {
           const pid = sortedIds[i];
           const peer = this._peers.get(pid);
+          const pres = this._resolvePeerPresentation(pid, peer, i);
           const tags = [];
+          if (pres.info && pres.info.isFriend) tags.push('Friend');
+          else if (pres.profile) tags.push('Verified');
           if (this.isBlocked(pid)) tags.push('Blocked');
           if (this.isMuted(pid)) tags.push('Muted');
           if (this.isAvatarHidden(pid)) tags.push('Hidden');
@@ -2171,7 +2242,7 @@
           items.push({
             type: 'button',
             id: 'person-' + pid,
-            label: formatPeerLabel(pid, peer && peer.rig) + suffix,
+            label: pres.label + suffix,
             onClick: function () {
               self._micMenuOpen = false;
               self._selectedPeerId = pid;

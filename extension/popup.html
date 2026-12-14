@@ -128,6 +128,118 @@
         <p id="identity-fingerprint" class="small mono"></p>
       </details>
 
+      <div id="nostr-profile-section" class="subblock hidden">
+        <div class="panel-head">
+          <span class="label">Public profile (Nostr)</span>
+          <span id="nostr-status-badge" class="badge badge-muted">Off</span>
+        </div>
+        <p id="nostr-status-text" class="small muted"></p>
+
+        <div id="nostr-unlinked-panel" class="row-actions">
+          <button id="btn-nostr-start" class="btn btn-ghost full-width" type="button">Create public profile</button>
+        </div>
+
+        <div id="nostr-active-card" class="profile-card hidden">
+          <div class="profile-head">
+            <span id="nostr-active-monogram" class="monogram-badge" aria-hidden="true"></span>
+            <div class="profile-meta">
+              <strong id="nostr-active-name" class="item-title"></strong>
+              <span id="nostr-active-about" class="item-sub"></span>
+            </div>
+          </div>
+          <p id="nostr-active-picture" class="small muted mono hidden"></p>
+          <ul id="nostr-active-links" class="profile-links hidden"></ul>
+          <p id="nostr-active-relay-status" class="small muted"></p>
+          <details id="nostr-key-details" class="nested-details">
+            <summary>Nostr key &amp; relays</summary>
+            <p id="nostr-active-mode" class="small muted"></p>
+            <p id="nostr-active-npub" class="small mono"></p>
+            <p id="nostr-active-relays" class="small mono muted"></p>
+          </details>
+          <div class="row-actions">
+            <button id="btn-nostr-edit" class="btn btn-xs btn-ghost" type="button">Edit</button>
+            <button id="btn-nostr-refresh" class="btn btn-xs btn-ghost" type="button">Refresh</button>
+            <button id="btn-nostr-unlink" class="btn btn-xs btn-danger" type="button">Unlink profile</button>
+          </div>
+        </div>
+
+        <div id="nostr-readonly-card" class="profile-card hidden">
+          <p class="small">Add this <span class="mono">a_worlds</span> object to your Nostr kind-0 profile metadata, then click Verify:</p>
+          <pre id="nostr-binding-json" class="code-block mono"></pre>
+          <div class="row-actions">
+            <button id="btn-nostr-copy-binding" class="btn btn-xs btn-ghost" type="button">Copy JSON</button>
+            <button id="btn-nostr-verify-readonly" class="btn btn-xs btn-primary" type="button">Verify</button>
+            <button id="btn-nostr-unlink-readonly" class="btn btn-xs btn-danger" type="button">Unlink</button>
+          </div>
+        </div>
+
+        <div id="nostr-form-panel" class="profile-form hidden">
+          <label class="field">
+            <span class="field-label">Display name</span>
+            <input id="nostr-input-name" class="input" type="text" maxlength="48" placeholder="e.g. Alice" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field-label">About (optional)</span>
+            <input id="nostr-input-about" class="input" type="text" maxlength="240" placeholder="Short bio" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field-label">Picture URL (optional, https://)</span>
+            <input id="nostr-input-picture" class="input" type="url" maxlength="1024" placeholder="https://example.com/avatar.png" autocomplete="off">
+            <span class="small muted">Metadata only. Visitors never auto-load remote images.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Website / links (optional, one https:// per line, max 5)</span>
+            <textarea id="nostr-input-links" class="input textarea" rows="2" placeholder="https://example.com"></textarea>
+          </label>
+
+          <details id="nostr-advanced-details" class="nested-details">
+            <summary>Advanced: existing Nostr key &amp; relays</summary>
+            <label class="field">
+              <span class="field-label">Existing Nostr key (optional: npub1..., nsec1..., or 64-hex)</span>
+              <input id="nostr-input-existing-key" class="input mono" type="text" autocomplete="off" placeholder="Leave blank to generate a key automatically">
+            </label>
+            <label class="field">
+              <span class="field-label">64-hex key mode</span>
+              <select id="nostr-input-key-mode" class="input">
+                <option value="readonly">Read-only public key</option>
+                <option value="imported">Import secret key locally</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Relays (one wss:// URL per line)</span>
+              <textarea id="nostr-input-relays" class="input textarea mono" rows="3"></textarea>
+            </label>
+          </details>
+
+          <div class="row-actions">
+            <button id="btn-nostr-preview" class="btn btn-primary" type="button">Preview before publishing</button>
+            <button id="btn-nostr-cancel" class="btn btn-ghost" type="button">Cancel</button>
+          </div>
+        </div>
+
+        <div id="nostr-preview-panel" class="profile-card hidden">
+          <span class="label">Preview public fields</span>
+          <div id="nostr-preview-head" class="profile-head">
+            <span id="nostr-preview-monogram" class="monogram-badge" aria-hidden="true"></span>
+            <div class="profile-meta">
+              <strong id="nostr-preview-name" class="item-title"></strong>
+              <span id="nostr-preview-about" class="item-sub"></span>
+            </div>
+          </div>
+          <p id="nostr-preview-picture" class="small muted mono hidden"></p>
+          <ul id="nostr-preview-links" class="profile-links hidden"></ul>
+          <p id="nostr-preview-key" class="small mono muted"></p>
+          <p id="nostr-preview-relays" class="small mono muted"></p>
+          <div class="banner banner-warn">
+            Public profiles are public and permanent on Nostr relays. Visits, rooms, friends, movement and voice are never published.
+          </div>
+          <div class="row-actions">
+            <button id="btn-nostr-publish" class="btn btn-primary" type="button">Publish profile</button>
+            <button id="btn-nostr-back" class="btn btn-ghost" type="button">Back</button>
+          </div>
+        </div>
+      </div>
+
       <div class="subblock">
         <span class="label">Friends</span>
         <p class="small muted">Mutual approval required. Full lists stay private in this helper.</p>

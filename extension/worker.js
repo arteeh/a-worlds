@@ -1,6 +1,7 @@
 import { createController } from './lib/controller.js';
 import { createIndexedDbAvatarStore } from './lib/avatar-store.js';
 import { createIndexedDbKeyStore } from './lib/keystore.js';
+import { createIndexedDbNostrStore } from './lib/nostr-store.js';
 
 if (chrome.storage && chrome.storage.local && typeof chrome.storage.local.setAccessLevel === 'function') {
   chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
@@ -14,7 +15,8 @@ const controller = createController({
   tabs: chrome.tabs,
   keyStore: createIndexedDbKeyStore(),
   fetch: typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined,
-  avatarStore: createIndexedDbAvatarStore()
+  avatarStore: createIndexedDbAvatarStore(),
+  nostrStore: createIndexedDbNostrStore()
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

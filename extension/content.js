@@ -194,7 +194,8 @@
         peerId: data.peerId,
         proof: data.proof,
         localPeerId: data.localPeerId,
-        sessionNonce: data.sessionNonce
+        sessionNonce: data.sessionNonce,
+        nostrEvent: data.nostrEvent || null
       });
       return;
     }
@@ -277,6 +278,8 @@
         active: Boolean(message.active),
         keyId: message.active ? message.keyId || null : null,
         fingerprint: message.active ? message.fingerprint || null : null,
+        profile: message.active ? message.profile || null : null,
+        nostrEvent: message.active ? message.nostrEvent || null : null,
         reason: message.reason || null
       });
       sendResponse({ ok: true, delivered: true });
@@ -312,6 +315,8 @@
         active: true,
         keyId: reply.identity.keyId,
         fingerprint: reply.identity.fingerprint,
+        profile: reply.identity.profile || null,
+        nostrEvent: reply.identity.nostrEvent || null,
         reason: null
       });
     }

@@ -366,14 +366,85 @@ dialog p {
   gap: 6px;
 }
 
+.profile-card {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.monogram-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.profile-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.profile-links li {
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.profile-form {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.field-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .input {
   min-width: 0;
   flex: 1;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
   border: 1px solid var(--border);
-  border-radius: 7px;
   background: var(--bg);
   color: var(--text);
-  padding: 6px 8px;
   font: inherit;
   font-size: 12px;
 }
@@ -436,4 +507,22 @@ dialog p {
   font-size: 11px;
   color: var(--warn);
   margin-top: 2px;
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 44px;
+}
+
+.code-block {
+  margin: 0;
+  padding: 6px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 10px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 110px;
+  overflow-y: auto;
 }

@@ -15,6 +15,24 @@
 
   const PROOF_DOMAIN = 'aw-identity-proof-v1';
   const FRIEND_ATTEST_DOMAIN = 'aw-friend-attest-v1';
+  const NOSTR_BINDING_DOMAIN = 'a-worlds-nostr-bind-v1';
+  const MAX_PROFILE_ABOUT_LENGTH = 240;
+  const MAX_PROFILE_URL_LENGTH = 1024;
+  const MAX_PROFILE_LINKS = 5;
+  const MAX_NOSTR_EVENT_JSON_BYTES = 8192;
+
+  const SECP256K1_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+  const SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+  const SECP256K1_GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n;
+  const SECP256K1_GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n;
+  const SECP256K1_SQRT_EXP = (SECP256K1_P + 1n) >> 2n;
+  const POINT_INFINITY = Object.freeze({ x: 0n, y: 1n, z: 0n });
+  const POINT_G = Object.freeze({ x: SECP256K1_GX, y: SECP256K1_GY, z: 1n });
+  const HEX_64_RE = /^[0-9a-f]{64}$/;
+  const HEX_128_RE = /^[0-9a-f]{128}$/;
+  const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+  const BECH32_GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  const nostrTagHashCache = new Map();
 
   const MSG_CLIENT_READY = 'aw-client:ready';
   const MSG_ID_STATUS_REQ = 'aw-identity:status-request';
@@ -388,6 +406,436 @@
     target.dispatchEvent(evt);
   }
 
+  function modBig(a, m) {
+    const res = a % m;
+    return res >= 0n ? res : res + m;
+  }
+
+  function modInvBig(a, m) {
+    let t = 0n;
+    let newT = 1n;
+    let r = m;
+    let newR = modBig(a, m);
+    while (newR !== 0n) {
+      const q = r / newR;
+      const nextT = t - q * newT;
+      t = newT;
+      newT = nextT;
+      const nextR = r - q * newR;
+      r = newR;
+      newR = nextR;
+    }
+    if (r !== 1n) return 0n;
+    return t < 0n ? t + m : t;
+  }
+
+  function modPowBig(base, exp, m) {
+    let result = 1n;
+    let b = modBig(base, m);
+    let e = exp;
+    while (e > 0n) {
+      if ((e & 1n) === 1n) result = (result * b) % m;
+      e >>= 1n;
+      b = (b * b) % m;
+    }
+    return result;
+  }
+
+  function secpDouble(p) {
+    if (p.z === 0n || p.y === 0n) return POINT_INFINITY;
+    const a = modBig(p.x * p.x, SECP256K1_P);
+    const b = modBig(p.y * p.y, SECP256K1_P);
+    const c = modBig(b * b, SECP256K1_P);
+    const xb = modBig(p.x + b, SECP256K1_P);
+    const d = modBig(2n * (modBig(xb * xb, SECP256K1_P) - a - c), SECP256K1_P);
+    const e = modBig(3n * a, SECP256K1_P);
+    const f = modBig(e * e, SECP256K1_P);
+    const x3 = modBig(f - 2n * d, SECP256K1_P);
+    const y3 = modBig(e * (d - x3) - 8n * c, SECP256K1_P);
+    const z3 = modBig(2n * p.y * p.z, SECP256K1_P);
+    return { x: x3, y: y3, z: z3 };
+  }
+
+  function secpAdd(p1, p2) {
+    if (p1.z === 0n) return p2;
+    if (p2.z === 0n) return p1;
+    const z1z1 = modBig(p1.z * p1.z, SECP256K1_P);
+    const z2z2 = modBig(p2.z * p2.z, SECP256K1_P);
+    const u1 = modBig(p1.x * z2z2, SECP256K1_P);
+    const u2 = modBig(p2.x * z1z1, SECP256K1_P);
+    const s1 = modBig(p1.y * p2.z * z2z2, SECP256K1_P);
+    const s2 = modBig(p2.y * p1.z * z1z1, SECP256K1_P);
+    if (u1 === u2) {
+      if (s1 === s2) return secpDouble(p1);
+      return POINT_INFINITY;
+    }
+    const h = modBig(u2 - u1, SECP256K1_P);
+    const r = modBig(s2 - s1, SECP256K1_P);
+    const hh = modBig(h * h, SECP256K1_P);
+    const hhh = modBig(h * hh, SECP256K1_P);
+    const u1hh = modBig(u1 * hh, SECP256K1_P);
+    const x3 = modBig(r * r - hhh - 2n * u1hh, SECP256K1_P);
+    const y3 = modBig(r * (u1hh - x3) - s1 * hhh, SECP256K1_P);
+    const z3 = modBig(h * p1.z * p2.z, SECP256K1_P);
+    return { x: x3, y: y3, z: z3 };
+  }
+
+  function secpMul(point, scalar) {
+    let k = modBig(scalar, SECP256K1_N);
+    if (k === 0n || point.z === 0n) return POINT_INFINITY;
+    let res = POINT_INFINITY;
+    let addend = point;
+    while (k > 0n) {
+      if ((k & 1n) === 1n) res = secpAdd(res, addend);
+      addend = secpDouble(addend);
+      k >>= 1n;
+    }
+    return res;
+  }
+
+  function secpToAffine(p) {
+    if (p.z === 0n) return null;
+    const zInv = modInvBig(p.z, SECP256K1_P);
+    if (zInv === 0n) return null;
+    const zInv2 = modBig(zInv * zInv, SECP256K1_P);
+    const zInv3 = modBig(zInv2 * zInv, SECP256K1_P);
+    return {
+      x: modBig(p.x * zInv2, SECP256K1_P),
+      y: modBig(p.y * zInv3, SECP256K1_P)
+    };
+  }
+
+  function secpLiftX(x) {
+    if (x < 0n || x >= SECP256K1_P) return null;
+    const c = modBig(modPowBig(x, 3n, SECP256K1_P) + 7n, SECP256K1_P);
+    const y = modPowBig(c, SECP256K1_SQRT_EXP, SECP256K1_P);
+    if (modBig(y * y, SECP256K1_P) !== c) return null;
+    return { x, y: (y & 1n) === 0n ? y : SECP256K1_P - y, z: 1n };
+  }
+
+  function hexToBytes(hex) {
+    if (typeof hex !== 'string' || hex.length === 0 || hex.length % 2 !== 0) return null;
+    if (!/^[0-9a-f]+$/i.test(hex)) return null;
+    const out = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+
+  function bytesToBigInt(bytes) {
+    let out = 0n;
+    for (let i = 0; i < bytes.length; i++) {
+      out = (out << 8n) | BigInt(bytes[i]);
+    }
+    return out;
+  }
+
+  function concatUint8(parts) {
+    let total = 0;
+    for (let i = 0; i < parts.length; i++) total += parts[i].length;
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (let i = 0; i < parts.length; i++) {
+      out.set(parts[i], offset);
+      offset += parts[i].length;
+    }
+    return out;
+  }
+
+  function bech32Polymod(values) {
+    let chk = 1;
+    for (let i = 0; i < values.length; i++) {
+      const top = chk >> 25;
+      chk = ((chk & 0x1ffffff) << 5) ^ values[i];
+      for (let j = 0; j < 5; j++) {
+        if ((top >> j) & 1) chk ^= BECH32_GEN[j];
+      }
+    }
+    return chk;
+  }
+
+  function encodeNpub(pubkeyHex) {
+    if (typeof pubkeyHex !== 'string' || !HEX_64_RE.test(pubkeyHex)) return '';
+    const bytes = hexToBytes(pubkeyHex);
+    if (!bytes) return '';
+    let acc = 0;
+    let bits = 0;
+    const words = [];
+    for (let i = 0; i < bytes.length; i++) {
+      acc = (acc << 8) | bytes[i];
+      bits += 8;
+      while (bits >= 5) {
+        bits -= 5;
+        words.push((acc >> bits) & 31);
+      }
+    }
+    if (bits > 0) words.push((acc << (5 - bits)) & 31);
+    const hrp = 'npub';
+    const exp = [];
+    for (let i = 0; i < hrp.length; i++) exp.push(hrp.charCodeAt(i) >> 5);
+    exp.push(0);
+    for (let i = 0; i < hrp.length; i++) exp.push(hrp.charCodeAt(i) & 31);
+    const modVal = bech32Polymod(exp.concat(words, [0, 0, 0, 0, 0, 0])) ^ 1;
+    const checksum = [];
+    for (let i = 0; i < 6; i++) checksum.push((modVal >> (5 * (5 - i))) & 31);
+    const combined = words.concat(checksum);
+    let out = 'npub1';
+    for (let i = 0; i < combined.length; i++) out += BECH32_CHARSET[combined[i]];
+    return out;
+  }
+
+  function sha256Bytes(bytes, c) {
+    return c.subtle.digest('SHA-256', bytes).then(function (buf) {
+      return new Uint8Array(buf);
+    });
+  }
+
+  function taggedHashBytes(tag, parts, c) {
+    const cached = nostrTagHashCache.get(tag);
+    const tagPromise = cached
+      ? Promise.resolve(cached)
+      : sha256Bytes(encodeUtf8(tag), c).then(function (hash) {
+          nostrTagHashCache.set(tag, hash);
+          return hash;
+        });
+    return tagPromise.then(function (tagHash) {
+      return sha256Bytes(concatUint8([tagHash, tagHash].concat(parts)), c);
+    });
+  }
+
+  function schnorrVerify(msgBytes32, pubkeyHex, sigHex, c) {
+    if (!(msgBytes32 instanceof Uint8Array) || msgBytes32.length !== 32) return Promise.resolve(false);
+    if (typeof pubkeyHex !== 'string' || !HEX_64_RE.test(pubkeyHex)) return Promise.resolve(false);
+    if (typeof sigHex !== 'string' || !HEX_128_RE.test(sigHex)) return Promise.resolve(false);
+    const pubBytes = hexToBytes(pubkeyHex);
+    const sigBytes = hexToBytes(sigHex);
+    if (!pubBytes || !sigBytes) return Promise.resolve(false);
+    const p = secpLiftX(bytesToBigInt(pubBytes));
+    if (!p) return Promise.resolve(false);
+    const rBytes = sigBytes.subarray(0, 32);
+    const sBytes = sigBytes.subarray(32, 64);
+    const r = bytesToBigInt(rBytes);
+    const s = bytesToBigInt(sBytes);
+    if (r >= SECP256K1_P || s >= SECP256K1_N) return Promise.resolve(false);
+    return taggedHashBytes('BIP0340/challenge', [rBytes, pubBytes, msgBytes32], c).then(function (eHash) {
+      const e = modBig(bytesToBigInt(eHash), SECP256K1_N);
+      const sG = secpMul(POINT_G, s);
+      const negEP = secpMul(p, modBig(SECP256K1_N - e, SECP256K1_N));
+      const rPoint = secpToAffine(secpAdd(sG, negEP));
+      if (!rPoint) return false;
+      if ((rPoint.y & 1n) !== 0n) return false;
+      return rPoint.x === r;
+    });
+  }
+
+  function sanitizeProfileAbout(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim().replace(/s+/g, ' ');
+    if (!trimmed || CONTROL_CHARS_RE.test(trimmed)) return '';
+    return trimmed.slice(0, MAX_PROFILE_ABOUT_LENGTH);
+  }
+
+  function sanitizeProfileHttpsUrl(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > MAX_PROFILE_URL_LENGTH || CONTROL_CHARS_RE.test(trimmed)) return '';
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:') return '';
+      if (parsed.username !== '' || parsed.password !== '') return '';
+      if (!parsed.hostname || parsed.origin === 'null') return '';
+      return parsed.href;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function sanitizeProfileLinks(rawLinks, rawWebsite) {
+    const candidates = [];
+    if (typeof rawWebsite === 'string' && rawWebsite.trim()) candidates.push(rawWebsite.trim());
+    if (Array.isArray(rawLinks)) {
+      for (let i = 0; i < rawLinks.length; i++) {
+        if (typeof rawLinks[i] === 'string' && rawLinks[i].trim()) candidates.push(rawLinks[i].trim());
+      }
+    }
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < candidates.length && out.length < MAX_PROFILE_LINKS; i++) {
+      const clean = sanitizeProfileHttpsUrl(candidates[i]);
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    }
+    return out;
+  }
+
+  function sanitizeVerifiedProfileObject(raw) {
+    if (!isPlainObject(raw) || raw.verified !== true) return null;
+    if (typeof raw.pubkey !== 'string' || !HEX_64_RE.test(raw.pubkey)) return null;
+    if (!isValidKeyId(raw.keyId)) return null;
+    const name = sanitizeLabel(raw.name || '');
+    if (!name) return null;
+    return {
+      pubkey: raw.pubkey,
+      npub: encodeNpub(raw.pubkey),
+      name,
+      about: sanitizeProfileAbout(raw.about || ''),
+      picture: sanitizeProfileHttpsUrl(raw.picture || ''),
+      links: sanitizeProfileLinks(raw.links, null),
+      createdAt: Number.isSafeInteger(raw.createdAt) ? raw.createdAt : 0,
+      keyId: raw.keyId,
+      verified: true
+    };
+  }
+
+  function profileMonogram(name, keyId) {
+    const clean = sanitizeLabel(name || '');
+    if (clean) {
+      const words = clean.split(' ').filter(Boolean);
+      if (words.length >= 2) {
+        const a = words[0].replace(/[^A-Za-z0-9]/g, '').slice(0, 1);
+        const b = words[1].replace(/[^A-Za-z0-9]/g, '').slice(0, 1);
+        if (a && b) return (a + b).toUpperCase();
+      }
+      const alnum = clean.replace(/[^A-Za-z0-9]/g, '');
+      if (alnum.length >= 2) return alnum.slice(0, 2).toUpperCase();
+      if (alnum.length === 1) return alnum.toUpperCase();
+    }
+    if (typeof keyId === 'string' && keyId.length >= 2) return keyId.slice(0, 2).toUpperCase();
+    return 'AW';
+  }
+
+  function disambiguateDisplayNames(entries) {
+    const counts = new Map();
+    for (let i = 0; i < entries.length; i++) {
+      const key = typeof entries[i].baseName === 'string' ? entries[i].baseName.trim().toLowerCase() : '';
+      if (!key) continue;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const shortCounts = new Map();
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const key = typeof entry.baseName === 'string' ? entry.baseName.trim().toLowerCase() : '';
+      if (!key || (counts.get(key) || 0) <= 1) continue;
+      const tag4 = String(entry.fingerprint || entry.keyId || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase();
+      const composite = key + '|' + tag4;
+      shortCounts.set(composite, (shortCounts.get(composite) || 0) + 1);
+    }
+    const result = new Map();
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const base = typeof entry.baseName === 'string' ? entry.baseName.trim() : '';
+      const key = base.toLowerCase();
+      if (!base || (counts.get(key) || 0) <= 1) {
+        result.set(entry.id, base);
+        continue;
+      }
+      const rawId = String(entry.fingerprint || entry.keyId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      const tag4 = rawId.slice(0, 4);
+      const composite = key + '|' + tag4;
+      const suffix = (shortCounts.get(composite) || 0) > 1 && rawId.length >= 8
+        ? rawId.slice(0, 4) + '-' + rawId.slice(4, 8)
+        : (tag4 || 'ID');
+      result.set(entry.id, base + ' · ' + suffix);
+    }
+    return result;
+  }
+
+  function isValidNostrTags(tags) {
+    if (!Array.isArray(tags) || tags.length > 32) return false;
+    for (let i = 0; i < tags.length; i++) {
+      const tag = tags[i];
+      if (!Array.isArray(tag) || tag.length > 16) return false;
+      for (let j = 0; j < tag.length; j++) {
+        if (typeof tag[j] !== 'string' || tag[j].length > 512) return false;
+      }
+    }
+    return true;
+  }
+
+  function verifyNostrBoundProfile(rawEvent, opts) {
+    opts = opts || {};
+    const c = opts.cryptoObj || global.crypto;
+    if (!c || !c.subtle) return Promise.resolve({ ok: false, reason: 'no-webcrypto' });
+    if (!isPlainObject(rawEvent)) return Promise.resolve({ ok: false, reason: 'malformed-event' });
+    let encodedLen;
+    try {
+      encodedLen = encodeUtf8(JSON.stringify(rawEvent)).length;
+    } catch (_) {
+      return Promise.resolve({ ok: false, reason: 'unserializable-event' });
+    }
+    if (encodedLen > MAX_NOSTR_EVENT_JSON_BYTES) return Promise.resolve({ ok: false, reason: 'event-too-large' });
+    if (rawEvent.kind !== 0) return Promise.resolve({ ok: false, reason: 'unexpected-kind' });
+    if (typeof rawEvent.id !== 'string' || !HEX_64_RE.test(rawEvent.id)) return Promise.resolve({ ok: false, reason: 'invalid-id' });
+    if (typeof rawEvent.pubkey !== 'string' || !HEX_64_RE.test(rawEvent.pubkey)) return Promise.resolve({ ok: false, reason: 'invalid-pubkey' });
+    if (typeof rawEvent.sig !== 'string' || !HEX_128_RE.test(rawEvent.sig)) return Promise.resolve({ ok: false, reason: 'invalid-sig' });
+    if (!Number.isSafeInteger(rawEvent.created_at) || rawEvent.created_at < 0) return Promise.resolve({ ok: false, reason: 'invalid-created-at' });
+    if (typeof rawEvent.content !== 'string' || !isValidNostrTags(rawEvent.tags)) return Promise.resolve({ ok: false, reason: 'invalid-content-or-tags' });
+
+    const expectedKeyId = opts.expectedKeyId;
+    const expectedPub = sanitizePublicJwk(opts.expectedPublicJwk);
+    if (!isValidKeyId(expectedKeyId) || !expectedPub) return Promise.resolve({ ok: false, reason: 'invalid-expected-account' });
+
+    let parsed;
+    try {
+      parsed = JSON.parse(rawEvent.content);
+    } catch (_) {
+      return Promise.resolve({ ok: false, reason: 'invalid-content-json' });
+    }
+    if (!isPlainObject(parsed) || !isPlainObject(parsed.a_worlds)) return Promise.resolve({ ok: false, reason: 'missing-binding' });
+    if (parsed.a_worlds.keyId !== expectedKeyId) return Promise.resolve({ ok: false, reason: 'binding-key-mismatch' });
+    const bindingSigBytes = base64UrlToBytes(parsed.a_worlds.bindingSig);
+    if (!bindingSigBytes || bindingSigBytes.length !== 64) return Promise.resolve({ ok: false, reason: 'invalid-binding-signature' });
+
+    const name = sanitizeLabel(parsed.name || parsed.display_name || '');
+    if (!name) return Promise.resolve({ ok: false, reason: 'missing-or-invalid-name' });
+
+    const serialized = JSON.stringify([0, rawEvent.pubkey, rawEvent.created_at, rawEvent.kind, rawEvent.tags, rawEvent.content]);
+    return sha256Bytes(encodeUtf8(serialized), c).then(function (digest) {
+      if (bytesToHex(digest) !== rawEvent.id) return { ok: false, reason: 'event-id-mismatch' };
+      return schnorrVerify(digest, rawEvent.pubkey, rawEvent.sig, c).then(function (schnorrOk) {
+        if (!schnorrOk) return { ok: false, reason: 'bad-schnorr-signature' };
+        const bindingPayload = NOSTR_BINDING_DOMAIN + '|' + expectedKeyId + '|' + rawEvent.pubkey;
+        return c.subtle
+          .importKey('jwk', expectedPub, ECDSA_KEY_PARAMS, false, ['verify'])
+          .then(function (cryptoKey) {
+            return c.subtle.verify(ECDSA_SIGN_PARAMS, cryptoKey, bindingSigBytes, encodeUtf8(bindingPayload));
+          })
+          .then(function (ecdsaOk) {
+            if (!ecdsaOk) return { ok: false, reason: 'bad-binding-signature' };
+            return {
+              ok: true,
+              event: {
+                id: rawEvent.id,
+                pubkey: rawEvent.pubkey,
+                created_at: rawEvent.created_at,
+                kind: 0,
+                tags: rawEvent.tags.map(function (t) { return t.slice(); }),
+                content: rawEvent.content,
+                sig: rawEvent.sig
+              },
+              profile: {
+                pubkey: rawEvent.pubkey,
+                npub: encodeNpub(rawEvent.pubkey),
+                name,
+                about: sanitizeProfileAbout(parsed.about || ''),
+                picture: sanitizeProfileHttpsUrl(parsed.picture || ''),
+                links: sanitizeProfileLinks(parsed.links, parsed.website),
+                createdAt: rawEvent.created_at,
+                keyId: expectedKeyId,
+                verified: true
+              }
+            };
+          })
+          .catch(function () {
+            return { ok: false, reason: 'binding-verify-error' };
+          });
+      });
+    });
+  }
+
   function createIdentityController(options) {
     options = options || {};
     const win = options.window || global;
@@ -412,6 +860,8 @@
       active: false,
       keyId: null,
       fingerprint: null,
+      profile: null,
+      nostrEvent: null,
       origin: exactOrigin
     };
 
@@ -458,6 +908,8 @@
           remoteFriend: false,
           localNickname: null,
           unverifiedLabel: null,
+          profile: null,
+          nostrEvent: null,
           sentChallenge: null,
           sentSessionNonce: null,
           incomingChallenge: null,
@@ -487,9 +939,47 @@
       return out;
     }
 
-    function peerSnapshot(rec) {
+    function hasCustomLocalNickname(rec) {
+      if (!rec || !rec.localNickname) return false;
+      if (rec.fingerprint && rec.localNickname === rec.fingerprint.slice(0, 9)) return false;
+      return true;
+    }
+
+    function computePeerDisplayMap() {
+      const entries = [];
+      peers.forEach(function (rec) {
+        if (isPeerBlocked(rec.id)) return;
+        const friend = computeIsFriend(rec.id);
+        let baseName = '';
+        if (friend) {
+          if (hasCustomLocalNickname(rec)) baseName = rec.localNickname;
+          else if (rec.profile && rec.profile.name) baseName = rec.profile.name;
+          else if (rec.localNickname) baseName = rec.localNickname;
+        } else if (rec.verified && rec.profile && rec.profile.name) {
+          baseName = rec.profile.name;
+        }
+        if (baseName) {
+          entries.push({
+            id: rec.id,
+            baseName,
+            fingerprint: rec.fingerprint,
+            keyId: rec.keyId
+          });
+        }
+      });
+      return disambiguateDisplayNames(entries);
+    }
+
+    function getPeerDisplayName(peerId) {
+      if (!isValidPeerId(peerId)) return null;
+      const map = computePeerDisplayMap();
+      return map.get(peerId) || null;
+    }
+
+    function peerSnapshot(rec, displayMap) {
       if (!rec) return null;
       const friend = computeIsFriend(rec.id);
+      const map = displayMap || computePeerDisplayMap();
       return {
         id: rec.id,
         verified: Boolean(rec.verified),
@@ -499,6 +989,8 @@
         localFriend: Boolean(rec.verified && rec.localFriend && local.active),
         remoteFriend: Boolean(rec.verified && rec.remoteFriend && local.active),
         localNickname: rec.verified && rec.localFriend && local.active ? rec.localNickname : null,
+        profile: rec.verified && rec.profile ? rec.profile : null,
+        displayName: map.get(rec.id) || null,
         unverifiedLabel: rec.unverifiedLabel || null,
         verifiedAt: rec.verified ? rec.verifiedAt : null
       };
@@ -528,6 +1020,7 @@
         anonymous: !local.active,
         keyId: local.active ? local.keyId : null,
         fingerprint: local.active ? local.fingerprint : null,
+        profile: local.active ? local.profile : null,
         origin: exactOrigin,
         reason: reason || null
       });
@@ -690,6 +1183,8 @@
           v: PROTOCOL_VERSION,
           proof: reply.proof
         };
+        const nostrEvent = reply.nostrEvent || local.nostrEvent || null;
+        if (nostrEvent) out.nostrEvent = nostrEvent;
         if (localDisplayName) out.label = localDisplayName;
         sendToPeer(peerId, out);
       });
@@ -705,7 +1200,8 @@
         peerId: rec.id,
         proof: rec.lastProof,
         localPeerId: myId,
-        sessionNonce
+        sessionNonce,
+        nostrEvent: rec.nostrEvent || null
       }).then(function (reply) {
         if (destroyed || !peers.has(rec.id) || isPeerBlocked(rec.id)) return;
         if (!reply || reply.status !== 'ok') {
@@ -822,20 +1318,41 @@
             rec.localFriend = false;
             rec.remoteFriend = false;
             rec.localNickname = null;
+            rec.profile = null;
+            rec.nostrEvent = null;
             rec.sentFackForNonce = null;
           }
 
-          emitPeerChange(rec);
-          emitFriendsChangeIfChanged();
+          const profileCheck = data.nostrEvent
+            ? verifyNostrBoundProfile(data.nostrEvent, {
+                expectedKeyId: res.keyId,
+                expectedPublicJwk: res.publicKey,
+                cryptoObj
+              })
+            : Promise.resolve({ ok: false });
 
-          if (local.active) {
-            syncVerifiedPeerWithExtension(rec);
-          }
-          if (rec.pendingFack) {
-            const stashed = rec.pendingFack;
-            rec.pendingFack = null;
-            processIncomingFack(rec, stashed);
-          }
+          return profileCheck.then(function (profRes) {
+            if (destroyed || !peers.has(peerId) || isPeerBlocked(peerId) || rec.keyId !== res.keyId) return;
+            if (profRes && profRes.ok) {
+              rec.profile = profRes.profile;
+              rec.nostrEvent = profRes.event;
+            } else if (!data.nostrEvent) {
+              rec.profile = null;
+              rec.nostrEvent = null;
+            }
+
+            emitPeerChange(rec);
+            emitFriendsChangeIfChanged();
+
+            if (local.active) {
+              syncVerifiedPeerWithExtension(rec);
+            }
+            if (rec.pendingFack) {
+              const stashed = rec.pendingFack;
+              rec.pendingFack = null;
+              processIncomingFack(rec, stashed);
+            }
+          });
         });
         return;
       }
@@ -868,6 +1385,33 @@
         return;
       }
 
+      if (data.t === 'profile') {
+        if (!rec.verified || !rec.keyId || !rec.publicKey) return;
+        if (data.nostrEvent === null) {
+          if (rec.profile || rec.nostrEvent) {
+            rec.profile = null;
+            rec.nostrEvent = null;
+            emitPeerChange(rec);
+            if (local.active && rec.lastProof) syncVerifiedPeerWithExtension(rec);
+          }
+          return;
+        }
+        if (!isPlainObject(data.nostrEvent)) return;
+        const expectedKeyId = rec.keyId;
+        verifyNostrBoundProfile(data.nostrEvent, {
+          expectedKeyId,
+          expectedPublicJwk: rec.publicKey,
+          cryptoObj
+        }).then(function (profRes) {
+          if (destroyed || !profRes.ok || !peers.has(peerId) || isPeerBlocked(peerId) || rec.keyId !== expectedKeyId) return;
+          rec.profile = profRes.profile;
+          rec.nostrEvent = profRes.event;
+          emitPeerChange(rec);
+          if (local.active && rec.lastProof) syncVerifiedPeerWithExtension(rec);
+        });
+        return;
+      }
+
       if (data.t === 'bye') {
         const wasVerified = rec.verified;
         rec.verified = false;
@@ -878,6 +1422,8 @@
         rec.localFriend = false;
         rec.remoteFriend = false;
         rec.localNickname = null;
+        rec.profile = null;
+        rec.nostrEvent = null;
         rec.lastProof = null;
         rec.pendingFack = null;
         rec.sentFackForNonce = null;
@@ -901,15 +1447,19 @@
       }
     }
 
-    function applyLocalStatus(active, keyId, fingerprint, reason) {
+    function applyLocalStatus(active, keyId, fingerprint, reason, rawProfile, rawNostrEvent) {
       const nextActive = Boolean(active && isValidKeyId(keyId) && typeof fingerprint === 'string' && fingerprint);
       const wasActive = local.active;
       const keyChanged = local.keyId !== (nextActive ? keyId : null);
+      const prevEventId = local.nostrEvent ? local.nostrEvent.id : null;
+      const prevProfileName = local.profile ? local.profile.name : null;
 
       if (!nextActive) {
         local.active = false;
         local.keyId = null;
         local.fingerprint = null;
+        local.profile = null;
+        local.nostrEvent = null;
 
         peers.forEach(function (rec, peerId) {
           rec.localFriend = false;
@@ -928,9 +1478,19 @@
         return;
       }
 
+      const nextProfile = sanitizeVerifiedProfileObject(rawProfile);
+      const nextNostrEvent = nextProfile && isPlainObject(rawNostrEvent) && typeof rawNostrEvent.id === 'string'
+        ? rawNostrEvent
+        : null;
+      const nextEventId = nextNostrEvent ? nextNostrEvent.id : null;
+      const nextProfileName = nextProfile ? nextProfile.name : null;
+      const profileChanged = prevEventId !== nextEventId || prevProfileName !== nextProfileName;
+
       local.active = true;
       local.keyId = keyId;
       local.fingerprint = fingerprint;
+      local.profile = nextProfile;
+      local.nostrEvent = nextNostrEvent;
 
       if (!wasActive || keyChanged) {
         emitLocalChange(null);
@@ -951,6 +1511,16 @@
           }
         });
         emitFriendsChangeIfChanged();
+      } else if (profileChanged) {
+        emitLocalChange('profile-updated');
+        peers.forEach(function (_rec, peerId) {
+          if (isPeerBlocked(peerId)) return;
+          sendToPeer(peerId, {
+            t: 'profile',
+            v: PROTOCOL_VERSION,
+            nostrEvent: local.nostrEvent || null
+          });
+        });
       }
     }
 
@@ -973,7 +1543,7 @@
       }
 
       if (data.type === MSG_ID_STATUS && data.version === PROTOCOL_VERSION) {
-        applyLocalStatus(data.active, data.keyId, data.fingerprint, data.reason);
+        applyLocalStatus(data.active, data.keyId, data.fingerprint, data.reason, data.profile, data.nostrEvent);
         return;
       }
 
@@ -1017,9 +1587,9 @@
       return requestExtension(MSG_ID_STATUS_REQ, {}).then(function (reply) {
         if (destroyed || !reply) return;
         if (reply.status === 'ok' && reply.active) {
-          applyLocalStatus(true, reply.keyId, reply.fingerprint, null);
+          applyLocalStatus(true, reply.keyId, reply.fingerprint, null, reply.profile, reply.nostrEvent);
         } else if (reply.status === 'denied') {
-          applyLocalStatus(false, null, null, reply.reason || 'denied');
+          applyLocalStatus(false, null, null, reply.reason || 'denied', null, null);
         }
       });
     }
@@ -1082,6 +1652,8 @@
           localFriend: false,
           remoteFriend: false,
           localNickname: null,
+          profile: null,
+          displayName: null,
           unverifiedLabel: null,
           verifiedAt: null
         });
@@ -1111,6 +1683,8 @@
           rec.localFriend = false;
           rec.remoteFriend = false;
           rec.localNickname = null;
+          rec.profile = null;
+          rec.nostrEvent = null;
           rec.lastProof = null;
           rec.pendingFack = null;
           rec.sentFackForNonce = null;
@@ -1130,9 +1704,18 @@
     let showDetails = false;
 
     function buildMenuItems() {
+      let localStatusText = 'Guest · Create an account or sign in from the A-Worlds extension.';
+      if (local.active) {
+        if (local.profile && local.profile.name) {
+          const mono = profileMonogram(local.profile.name, local.keyId);
+          localStatusText = '[' + mono + '] ' + local.profile.name + ' · Signed in (Public profile)';
+        } else {
+          localStatusText = 'Signed in on this site';
+        }
+      }
       const items = [{
         type: 'text',
-        text: local.active ? 'Signed in on this site' : 'Guest · Create an account or sign in from the A-Worlds extension.'
+        text: localStatusText
       }, {
         type: 'button',
         id: 'account-details',
@@ -1144,6 +1727,9 @@
       }];
       if (showDetails && local.active) {
         items.push({ type: 'text', text: 'Your fingerprint: ' + shortFingerprint(local.fingerprint) });
+        if (local.profile && local.profile.npub) {
+          items.push({ type: 'text', text: 'Nostr npub: ' + local.profile.npub.slice(0, 20) + '…' });
+        }
       }
       items.push({ type: 'heading', text: 'People here' });
 
@@ -1157,31 +1743,38 @@
         return items;
       }
 
+      const displayMap = computePeerDisplayMap();
       for (let i = 0; i < list.length; i++) {
         const rec = list[i];
         const friend = computeIsFriend(rec.id);
+        const resolvedName = displayMap.get(rec.id) || '';
+        const monogram = rec.profile && rec.profile.name
+          ? '[' + profileMonogram(rec.profile.name, rec.keyId) + '] '
+          : '';
         if (friend) {
-          const nick = rec.localNickname || 'Friend ' + (i + 1);
+          const nick = resolvedName || rec.localNickname || 'Friend ' + (i + 1);
           items.push({
             type: 'text',
-            text: 'Friend · ' + nick + (showDetails ? ' · ' + shortFingerprint(rec.fingerprint) : '')
+            text: 'Friend · ' + monogram + nick + (showDetails ? ' · ' + shortFingerprint(rec.fingerprint) : '')
           });
         } else if (rec.verified) {
-          let desc = 'Visitor ' + (i + 1) + ' · Signed in';
+          let desc = resolvedName
+            ? monogram + resolvedName + ' · Verified profile'
+            : 'Visitor ' + (i + 1) + ' · Signed in';
           if (showDetails) desc += ' · ' + shortFingerprint(rec.fingerprint);
-          if (rec.unverifiedLabel) desc += ' (unverified: ' + rec.unverifiedLabel + ')';
+          if (!resolvedName && rec.unverifiedLabel) desc += ' (unverified: ' + rec.unverifiedLabel + ')';
           items.push({ type: 'text', text: desc });
           if (local.active && !rec.localFriend) {
-            (function (targetId) {
+            (function (targetId, buttonTarget) {
               items.push({
                 type: 'button',
                 id: 'id-req-' + targetId,
-                label: 'Add visitor ' + (i + 1) + ' as a friend',
+                label: 'Add ' + buttonTarget + ' as a friend',
                 onClick: function () {
                   api.requestFriend(targetId);
                 }
               });
-            })(rec.id);
+            })(rec.id, resolvedName || 'visitor ' + (i + 1));
           }
         } else {
           let anonDesc = 'Guest ' + (i + 1);
@@ -1295,6 +1888,8 @@
       local.active = false;
       local.keyId = null;
       local.fingerprint = null;
+      local.profile = null;
+      local.nostrEvent = null;
     }
 
     const api = {
@@ -1305,18 +1900,21 @@
         return peerSnapshot(peers.get(peerId) || null);
       },
       getPeers: function () {
+        const displayMap = computePeerDisplayMap();
         const out = [];
         peers.forEach(function (rec) {
-          out.push(peerSnapshot(rec));
+          out.push(peerSnapshot(rec, displayMap));
         });
         return out;
       },
+      getPeerDisplayName,
       getLocal: function () {
         return {
           active: Boolean(local.active),
           anonymous: !local.active,
           keyId: local.active ? local.keyId : null,
           fingerprint: local.active ? local.fingerprint : null,
+          profile: local.active ? local.profile : null,
           origin: exactOrigin
         };
       },
@@ -1344,8 +1942,12 @@
     shortFingerprint,
     buildProofSigningPayload,
     buildFriendAttestSigningPayload,
+    NOSTR_BINDING_DOMAIN,
     verifyChallengeProof,
-    verifyFriendAttest
+    verifyFriendAttest,
+    verifyNostrBoundProfile,
+    profileMonogram,
+    disambiguateDisplayNames
   });
 
   let activeInstance = null;
@@ -1365,10 +1967,13 @@
     getPeers: function () {
       return activeInstance ? activeInstance.getPeers() : [];
     },
+    getPeerDisplayName: function (peerId) {
+      return activeInstance ? activeInstance.getPeerDisplayName(peerId) : null;
+    },
     getLocal: function () {
       return activeInstance
         ? activeInstance.getLocal()
-        : { active: false, anonymous: true, keyId: null, fingerprint: null, origin: null };
+        : { active: false, anonymous: true, keyId: null, fingerprint: null, profile: null, origin: null };
     },
     requestFriend: function (peerId) {
       return activeInstance
@@ -1452,6 +2057,10 @@
 
       getPeers: function () {
         return this._controller ? this._controller.getPeers() : [];
+      },
+
+      getPeerDisplayName: function (peerId) {
+        return this._controller ? this._controller.getPeerDisplayName(peerId) : null;
       },
 
       getLocal: function () {

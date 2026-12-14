@@ -3,7 +3,7 @@
   "name": "A-Worlds Helper",
   "short_name": "A-Worlds",
   "description": "Local site trust, account protection and cross-site sync for A-Worlds WebXR sites.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "homepage_url": "https://github.com/arteeh/a-worlds",
   "permissions": [
     "storage",

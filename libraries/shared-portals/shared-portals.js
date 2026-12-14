@@ -13,10 +13,11 @@
   }
 
   const PROTOCOL_VERSION = 1;
-  const MENU_PANEL_ID = 'shared-portals';
   const MAX_PORTAL_ID_LENGTH = 64;
   const MAX_OWNER_LABEL_LENGTH = 32;
-  const MAX_SYNC_ITEMS = 16;
+  const MAX_SYNC_ITEMS = 24;
+  const SHOW_PORTALS_STORAGE_KEY = 'aw.portal.showPortals';
+  const LAST_AUDIENCE_STORAGE_KEY = 'aw.portal.lastAudience';
 
   function round4(n) {
     return Math.round(n * 10000) / 10000;
@@ -61,7 +62,7 @@
   }
 
   function normalizeNextAudience(raw) {
-    if (raw === 'friends' && hasIdentity()) return {ok:true, audience:'friends'};
+    if (raw === 'friends' && hasIdentity()) return { ok: true, audience: 'friends' };
     if (raw === undefined || raw === null || raw === '') {
       return { ok: true, audience: 'only-me' };
     }
@@ -100,6 +101,36 @@
     return null;
   }
 
+  function readClientPreferences() {
+    try {
+      if (window.AWorldsClient && typeof window.AWorldsClient.getState === 'function') {
+        const st = window.AWorldsClient.getState();
+        if (st && st.trusted && st.selection && st.selection.preferences) {
+          return st.selection.preferences;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function persistClientPreference(patch) {
+    try {
+      if (
+        window.AWorldsClient &&
+        typeof window.AWorldsClient.isTrusted === 'function' &&
+        window.AWorldsClient.isTrusted() &&
+        typeof window.AWorldsClient.updatePreferences === 'function'
+      ) {
+        const res = window.AWorldsClient.updatePreferences(patch);
+        if (res && typeof res.catch === 'function') {
+          res.catch(function () {});
+        }
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   AFRAME.registerComponent('aw-shared-portals', {
     schema: {
       maxRemotePerPeer: { type: 'int', default: 2 },
@@ -118,20 +149,27 @@
       const self = this;
 
       this._nextAudience = 'only-me';
-      this._hideRemotePortals = false;
+      this._lastAudience = 'only-me';
+      this._rememberOnConfirm = false;
+      this._destination = null;
+      this._showPortals = this._readInitialShowPortals();
+      this._hideRemotePortals = !this._showPortals;
       this._localShared = new Map();
       this._remoteByKey = new Map();
       this._dismissedRemoteKeys = new Map();
+      this._removedKeys = new Map();
       this._peerRates = new Map();
       this._peerMsgRates = new Map();
       this._peerHelloAt = new Map();
       this._retryQueue = new Map();
       this._retryTimer = null;
       this._portalsAttached = false;
-      this._menuRegistered = false;
 
       this._onFriendsChange = function () { self._updateFriends(); };
+      this._onClientChange = function (evt) { self._handleClientChange(evt && evt.detail); };
       this._onRoomReady = function () { self._handleRoomReady(); };
+      this._onRelaySnapshot = function (evt) { self._handleRelaySnapshot(evt && evt.detail); };
+      this._onRelayRemove = function (evt) { self._handleRelayRemove(evt && evt.detail); };
       this._onPeerJoin = function (evt) { self._handlePeerJoin(evt && evt.detail); };
       this._onPeerChannelOpen = function (evt) { self._handlePeerChannelOpen(evt && evt.detail); };
       this._onPeerLeave = function (evt) { self._handlePeerLeave(evt && evt.detail); };
@@ -142,19 +180,19 @@
       this._onMenuClosed = function (evt) {
         if (!evt.detail?.open) self._destination = null;
       };
-      this.el.addEventListener('aw-menu-change', this._onMenuClosed);
       this._onPortalDismissed = function (evt) { self._handlePortalDismissed(evt && evt.detail); };
       this._onComponentInitialized = function (evt) {
         const name = evt && evt.detail && evt.detail.name;
         if (name === 'aw-portals') self._attachPortals();
-        if (name === 'aw-menu') self._registerMenuPanel();
       };
       this._onLoaded = function () {
         self._attachPortals();
-        self._registerMenuPanel();
       };
 
       this.el.addEventListener('aw-room-ready', this._onRoomReady);
+      this.el.addEventListener('aw-room-portals-snapshot', this._onRelaySnapshot);
+      this.el.addEventListener('aw-room-portal-remove', this._onRelayRemove);
+      this.el.addEventListener('aw-client-change', this._onClientChange);
       this.el.addEventListener('aw-friends-change', this._onFriendsChange);
       this.el.addEventListener('aw-identity-change', this._onFriendsChange);
       this.el.addEventListener('aw-peer-join', this._onPeerJoin);
@@ -162,6 +200,7 @@
       this.el.addEventListener('aw-peer-leave', this._onPeerLeave);
       this.el.addEventListener('aw-peer-block', this._onPeerBlock);
       this.el.addEventListener('aw-peer-message', this._onPeerMessage);
+      this.el.addEventListener('aw-menu-change', this._onMenuClosed);
       this.el.addEventListener('aw-portal-placed', this._onPortalPlaced);
       this.el.addEventListener('aw-portal-placement-cancel', this._onPortalCancel);
       this.el.addEventListener('aw-portal-dismissed', this._onPortalDismissed);
@@ -169,7 +208,6 @@
       this.el.addEventListener('loaded', this._onLoaded);
 
       this._attachPortals();
-      this._registerMenuPanel();
       if (this._getRoom()) {
         this._handleRoomReady();
       }
@@ -183,6 +221,9 @@
       this._retryQueue.clear();
 
       this.el.removeEventListener('aw-room-ready', this._onRoomReady);
+      this.el.removeEventListener('aw-room-portals-snapshot', this._onRelaySnapshot);
+      this.el.removeEventListener('aw-room-portal-remove', this._onRelayRemove);
+      this.el.removeEventListener('aw-client-change', this._onClientChange);
       this.el.removeEventListener('aw-friends-change', this._onFriendsChange);
       this.el.removeEventListener('aw-identity-change', this._onFriendsChange);
       this.el.removeEventListener('aw-peer-join', this._onPeerJoin);
@@ -197,10 +238,6 @@
       this.el.removeEventListener('componentinitialized', this._onComponentInitialized);
       this.el.removeEventListener('loaded', this._onLoaded);
 
-      const self = this;
-      this._localShared.forEach(function (_snap, localId) {
-        self._broadcastRemove(localId, 'removed');
-      });
       this._localShared.clear();
 
       const portals = this._getPortals();
@@ -218,16 +255,56 @@
       }
       this._remoteByKey.clear();
       this._dismissedRemoteKeys.clear();
+      this._removedKeys.clear();
       this._peerRates.clear();
       this._peerMsgRates.clear();
       this._peerHelloAt.clear();
-
-      const menu = this._getMenu();
-      if (menu && typeof menu.unregisterPanel === 'function') {
-        menu.unregisterPanel(MENU_PANEL_ID);
-      }
-      this._menuRegistered = false;
       this._portalsAttached = false;
+    },
+
+    _readInitialShowPortals: function () {
+      const prefs = readClientPreferences();
+      if (prefs && typeof prefs.showPortals === 'boolean') {
+        return prefs.showPortals;
+      }
+      try {
+        const stored = window.localStorage.getItem(SHOW_PORTALS_STORAGE_KEY);
+        if (stored === 'false') return false;
+        if (stored === 'true') return true;
+      } catch (_) {}
+      return true;
+    },
+
+    _handleClientChange: function (detail) {
+      const prefs = detail && detail.trusted && detail.selection && detail.selection.preferences
+        ? detail.selection.preferences
+        : readClientPreferences();
+      if (!prefs) return;
+      if (typeof prefs.showPortals === 'boolean' && prefs.showPortals !== this._showPortals) {
+        this._applyShowPortals(prefs.showPortals, false);
+      }
+      if (typeof prefs.portalAudience === 'string') {
+        this._lastAudience = prefs.portalAudience;
+      }
+    },
+
+    _applyShowPortals: function (show, persist) {
+      const nextShow = Boolean(show);
+      this._showPortals = nextShow;
+      this._hideRemotePortals = !nextShow;
+      const portals = this._getPortals();
+      if (portals && typeof portals.setRemotePortalsHidden === 'function') {
+        portals.setRemotePortalsHidden(!nextShow);
+      }
+      if (persist) {
+        persistClientPreference({ showPortals: nextShow });
+        try {
+          window.localStorage.setItem(SHOW_PORTALS_STORAGE_KEY, nextShow ? 'true' : 'false');
+        } catch (_) {}
+      }
+      this._refreshMenu();
+      this._emitChange();
+      return this._showPortals;
     },
 
     getNextAudience: function () {
@@ -247,20 +324,21 @@
       return { ok: true, audience: this._nextAudience };
     },
 
+    getShowPortals: function () {
+      return Boolean(this._showPortals);
+    },
+
+    setShowPortals: function (show) {
+      return this._applyShowPortals(show, true);
+    },
+
     getHideRemotePortals: function () {
-      return Boolean(this._hideRemotePortals);
+      return !this.getShowPortals();
     },
 
     setHideRemotePortals: function (hidden) {
-      const nextHidden = Boolean(hidden);
-      this._hideRemotePortals = nextHidden;
-      const portals = this._getPortals();
-      if (portals && typeof portals.setRemotePortalsHidden === 'function') {
-        portals.setRemotePortalsHidden(nextHidden);
-      }
-      this._refreshMenu();
-      this._emitChange();
-      return this._hideRemotePortals;
+      this.setShowPortals(!hidden);
+      return !this.getShowPortals();
     },
 
     getLocalSharedPortals: function () {
@@ -277,6 +355,20 @@
       for (let i = 0; i < expired.length; i++) {
         this._localShared.delete(expired[i]);
       }
+      return list;
+    },
+
+    getActiveRoomPortals: function () {
+      const now = Date.now();
+      this._pruneExpiredState(now);
+      const list = [];
+      const self = this;
+      this._remoteByKey.forEach(function (entry, key) {
+        if (!entry || !entry.cached || entry.cached.audience !== 'anyone-here') return;
+        if (entry.cached.expiresAt <= now) return;
+        if (self._removedKeys.has(key)) return;
+        list.push(entry);
+      });
       return list;
     },
 
@@ -298,7 +390,12 @@
             count++;
           }
         } else {
+          const snap = this._localShared.get(ids[i]);
           this._broadcastRemove(ids[i], 'user');
+          if (snap) {
+            this._recordTombstone(this._localPortalKey(snap), snap.expiresAt);
+            if (snap.audience === 'anyone-here') this._removeFromRelay(snap);
+          }
           this._localShared.delete(ids[i]);
           count++;
         }
@@ -316,12 +413,14 @@
       const room = this._getRoom();
       const portals = this._getPortals();
       const now = Date.now();
+      this._pruneExpiredState(now);
       for (let i = 0; i < cachedEntries.length; i++) {
         const key = cachedEntries[i][0];
         const cached = cachedEntries[i][1];
         if (!cached || !portals || typeof portals.upsertRemotePortal !== 'function') continue;
+        if (this._removedKeys.has(key)) continue;
         if (room && this._isPeerBlocked(room, cached.ownerId)) continue;
-        if (cached.audience === 'friends' && !verifiedFriend(cached.ownerId)) continue;
+        if (cached.audience === 'friends' && !hasIdentity()) continue;
         const remSec = (cached.expiresAt - now) / 1000;
         if (remSec <= 1) continue;
         const res = portals.upsertRemotePortal({
@@ -339,6 +438,8 @@
         if (res && res.ok) {
           this._remoteByKey.set(key, {
             peerId: cached.ownerId,
+            originPeerId: cached.ownerId,
+            portalKey: key,
             remoteId: cached.remoteId,
             portalId: res.portal.id,
             cached
@@ -361,7 +462,8 @@
       const peers = room ? this._getEligiblePeers(room) : [];
       return {
         nextAudience: this._nextAudience,
-        hideRemotePortals: this._hideRemotePortals,
+        showPortals: this._showPortals,
+        hideRemotePortals: !this._showPortals,
         roomReady: Boolean(room),
         peerCount: peers.length,
         localSharedCount: this.getLocalSharedPortals().length,
@@ -399,8 +501,25 @@
       return room;
     },
 
+    _getLocalId: function (room) {
+      const activeRoom = room || this._getRoom();
+      if (!activeRoom || typeof activeRoom.localId !== 'function') return '';
+      try {
+        return sanitizeShortString(String(activeRoom.localId() || ''), MAX_PORTAL_ID_LENGTH);
+      } catch {
+        return '';
+      }
+    },
+
+    _localPortalKey: function (snap, room) {
+      if (snap && snap.portalKey) return snap.portalKey;
+      const ownerId = (snap && snap.ownerId) || this._getLocalId(room);
+      const id = snap ? snap.id : '';
+      return ownerId && id ? ownerId + ':' + id : id;
+    },
+
     _isPeerBlocked: function (room, peerId) {
-      if (!room || typeof room.isBlocked !== 'function') return false;
+      if (!room || !peerId || typeof room.isBlocked !== 'function') return false;
       try {
         return Boolean(room.isBlocked(peerId));
       } catch {
@@ -417,12 +536,7 @@
         raw = [];
       }
       if (!Array.isArray(raw)) return [];
-      let localId;
-      try {
-        localId = String(room.localId() || '');
-      } catch {
-        localId = '';
-      }
+      const localId = this._getLocalId(room);
       const list = [];
       for (let i = 0; i < raw.length; i++) {
         const pid = raw[i];
@@ -446,23 +560,130 @@
         }
       });
       if (typeof portals.setRemotePortalsHidden === 'function') {
-        portals.setRemotePortalsHidden(this._hideRemotePortals);
+        portals.setRemotePortalsHidden(!this._showPortals);
       }
       const wasAttached = this._portalsAttached;
       this._portalsAttached = true;
-      if (!wasAttached && this._remoteByKey.size === 0 && this._getRoom()) {
-        const peers = this._getEligiblePeers(this._getRoom());
-        for (let i = 0; i < peers.length; i++) {
-          this._sendHello(peers[i]);
+      const room = this._getRoom();
+      if (!wasAttached && room) {
+        this._ingestRoomSnapshot(room);
+        if (this._remoteByKey.size === 0) {
+          const peers = this._getEligiblePeers(room);
+          for (let i = 0; i < peers.length; i++) {
+            this._sendHello(peers[i]);
+          }
         }
       }
     },
 
+    _resolveRememberedAudience: function () {
+      let last = this._lastAudience;
+      const prefs = readClientPreferences();
+      if (prefs && typeof prefs.portalAudience === 'string') {
+        last = prefs.portalAudience;
+      } else {
+        try { last = window.localStorage.getItem(LAST_AUDIENCE_STORAGE_KEY) || last; } catch (_) {}
+      }
+      if (!this._available(last)) last = 'only-me';
+      return last;
+    },
+
+    _rememberAudience: function (audience) {
+      if (audience !== 'only-me' && audience !== 'friends' && audience !== 'anyone-here') return;
+      this._lastAudience = audience;
+      persistClientPreference({ portalAudience: audience });
+      try { window.localStorage.setItem(LAST_AUDIENCE_STORAGE_KEY, audience); } catch (_) {}
+    },
+
     chooseAudience: function (destination) {
+      if (!destination || !destination.url) return false;
       const menu = this._getMenu();
-      if (!menu || !menu.isOpen || !this._menuRegistered) return false;
+      const portals = this._getPortals();
+      if (!portals || typeof portals.startPlacement !== 'function') return false;
+
+      let selectedAudience = this._resolveRememberedAudience();
+
+      if (!menu || !menu.isOpen || typeof menu.openModal !== 'function') {
+        if (menu && menu.isOpen && typeof menu.close === 'function') {
+          menu.close();
+        }
+        const preview = portals.startPlacement({
+          url: destination.url,
+          title: destination.title,
+          audience: selectedAudience
+        });
+        this._rememberOnConfirm = Boolean(preview && preview.ok);
+        return true;
+      }
+
+      const self = this;
       this._destination = destination;
-      menu.selectPanel(MENU_PANEL_ID);
+      let subtitle;
+      try {
+        subtitle = new URL(destination.url).host;
+      } catch {
+        subtitle = destination.title || '';
+      }
+
+      menu.openModal({
+        id: 'portal-audience',
+        title: 'Place portal',
+        subtitle,
+        getItems: function () {
+          return [{
+            type: 'radio',
+            id: 'portal-audience-radio',
+            label: 'Who can see this portal?',
+            value: selectedAudience,
+            options: [
+              { value: 'only-me', label: 'Only me' },
+              { value: 'friends', label: 'Friends', disabled: !self._available('friends') },
+              { value: 'anyone-here', label: 'Anyone here', disabled: !self._available('anyone-here') }
+            ],
+            onChange: function (val) {
+              if (self._available(val)) {
+                selectedAudience = val;
+                menu.refresh();
+              }
+            }
+          }];
+        },
+        getActions: function () {
+          return [
+            {
+              id: 'cancel',
+              label: 'Cancel',
+              variant: 'secondary',
+              onClick: function () {
+                self._destination = null;
+                menu.closeModal();
+              }
+            },
+            {
+              id: 'place',
+              label: 'Place',
+              variant: 'primary',
+              onClick: function () {
+                if (self._destination !== destination) return;
+                const audience = self._available(selectedAudience) ? selectedAudience : 'only-me';
+                self._destination = null;
+                self._rememberAudience(audience);
+                menu.closeModal();
+                menu.close();
+                const preview = portals.startPlacement({
+                  url: destination.url,
+                  title: destination.title,
+                  audience
+                });
+                self._rememberOnConfirm = Boolean(preview && preview.ok);
+              }
+            }
+          ];
+        },
+        onClose: function () {
+          self._destination = null;
+        }
+      });
       return true;
     },
 
@@ -470,93 +691,6 @@
       if (audience === 'only-me') return true;
       return Boolean(this._getRoom()?.localId()) &&
         (audience === 'anyone-here' || (audience === 'friends' && hasIdentity()));
-    },
-
-    _choices: function () {
-      const self = this;
-      const dest = this._destination;
-      let last = this._lastAudience;
-      const clientState = window.AWorldsClient && typeof window.AWorldsClient.getState === 'function'
-        ? window.AWorldsClient.getState()
-        : null;
-      if (clientState && clientState.trusted && clientState.selection && clientState.selection.preferences &&
-          clientState.selection.preferences.portalAudience) {
-        last = clientState.selection.preferences.portalAudience;
-      } else {
-        try { last = window.localStorage.getItem('aw.portal.lastAudience') || last; } catch (_) {}
-      }
-      if (!this._available(last)) last = 'only-me';
-      function choice(value, label) {
-        return {
-          type: 'button', id: 'audience-' + value,
-          label: (value === last ? '●  ' : '○  ') + label,
-          disabled: !self._available(value),
-          onClick: function () {
-            if (self._destination !== dest) return;
-            const audience = self._available(value) ? value : 'only-me';
-            const menu = self._getMenu();
-            menu.selectPanel('saved-sites');
-            menu.close();
-            const preview = self._getPortals().startPlacement({
-              url: dest.url, title: dest.title, audience
-            });
-            self._rememberOnConfirm = Boolean(preview?.ok);
-          }
-        };
-      }
-      return [
-        { type: 'text', text: 'Who can see this portal?   ·   ' + new URL(dest.url).host },
-        choice('only-me', 'Only me'), choice('friends', 'Friends'), choice('anyone-here', 'Anyone here'),
-        { type: 'button', id: 'cancel-audience', label: 'Cancel', onClick: function () {
-          self._destination = null;
-          self._getMenu().selectPanel('saved-sites');
-        } }
-      ];
-    },
-
-    _registerMenuPanel: function () {
-      const menu = this._getMenu();
-      if (!menu || typeof menu.registerPanel !== 'function') return;
-      const self = this;
-      menu.registerPanel({
-        id: MENU_PANEL_ID,
-        title: 'Portals',
-        order: 20,
-        getItems: function () {
-          const st = self.getState();
-          if (self._destination) return self._choices();
-          return [
-            {
-              type: 'toggle',
-              id: 'hide-remote-portals',
-              label: 'Hide other visitors’ portals',
-              value: st.hideRemotePortals,
-              onChange: function (val) {
-                self.setHideRemotePortals(val);
-              }
-            },
-            {
-              type: 'button',
-              id: 'dismiss-my-shared',
-              label: 'Remove my shared portals (' + st.localSharedCount + ')',
-              disabled: st.localSharedCount === 0,
-              onClick: function () {
-                self.dismissMySharedPortals();
-              }
-            },
-            {
-              type: 'button',
-              id: 'restore-hidden-remote',
-              label: 'Restore hidden remote portals (' + st.dismissedRemoteCount + ')',
-              disabled: st.dismissedRemoteCount === 0,
-              onClick: function () {
-                self.clearLocalRemoteDismissals();
-              }
-            }
-          ];
-        }
-      });
-      this._menuRegistered = true;
     },
 
     _refreshMenu: function () {
@@ -582,26 +716,59 @@
       }
     },
 
+    _pruneExpiredState: function (now) {
+      const expiredTombstones = [];
+      this._removedKeys.forEach(function (expiresAt, key) {
+        if (expiresAt <= now) expiredTombstones.push(key);
+      });
+      for (let i = 0; i < expiredTombstones.length; i++) {
+        this._removedKeys.delete(expiredTombstones[i]);
+      }
+
+      const expiredRemote = [];
+      this._remoteByKey.forEach(function (entry, key) {
+        if (!entry || !entry.cached || entry.cached.expiresAt <= now) {
+          expiredRemote.push(key);
+        }
+      });
+      for (let j = 0; j < expiredRemote.length; j++) {
+        this._remoteByKey.delete(expiredRemote[j]);
+      }
+    },
+
+    _recordTombstone: function (portalKey, expiresAt) {
+      if (typeof portalKey !== 'string' || !portalKey) return;
+      const now = Date.now();
+      const maxExpiry = now + Math.max(1000, this.data.maxRemoteTtl * 1000);
+      const target = Number.isFinite(expiresAt) && expiresAt > now
+        ? Math.min(maxExpiry, expiresAt)
+        : maxExpiry;
+      this._removedKeys.set(portalKey, target);
+    },
+
     _handlePortalPlaced: function (detail) {
       if (this._rememberOnConfirm && detail && !detail.isRemote) {
-        this._lastAudience = detail.audience;
         this._rememberOnConfirm = false;
-        if (window.AWorldsClient && typeof window.AWorldsClient.isTrusted === 'function' && window.AWorldsClient.isTrusted()) {
-          window.AWorldsClient.updatePreferences({ portalAudience: detail.audience });
-        } else {
-          try { window.localStorage.setItem('aw.portal.lastAudience', detail.audience); } catch (_) {}
-        }
+        this._rememberAudience(detail.audience);
       }
 
       this._resetNextAudience();
 
       if (!detail || detail.isRemote) return;
-
       if (detail.audience !== 'anyone-here' && detail.audience !== 'friends') return;
       if (typeof detail.id !== 'string' || !detail.id) return;
 
+      const room = this._getRoom();
+      const ownerId = this._getLocalId(room);
+      const ownerLabel = this._resolveOwnerLabel(room);
+      const portalKey = ownerId ? ownerId + ':' + detail.id : detail.id;
+
+      this._removedKeys.delete(portalKey);
       this._localShared.set(detail.id, {
         id: detail.id,
+        portalKey,
+        ownerId,
+        ownerLabel,
         url: detail.url,
         origin: detail.origin,
         title: detail.title,
@@ -612,12 +779,16 @@
           z: detail.position.z
         },
         rotationY: detail.rotationY,
-        createdAt: detail.createdAt,
+        createdAt: detail.createdAt || Date.now(),
         expiresAt: detail.expiresAt
       });
 
       this._broadcastUpsert(detail.id);
+      if (detail.audience === 'anyone-here') {
+        this._publishLocalToRelay(detail.id);
+      }
       this._refreshMenu();
+      this._emitChange();
     },
 
     _handlePortalDismissed: function (detail) {
@@ -632,19 +803,118 @@
           }
         }
         this._refreshMenu();
+        this._emitChange();
         return;
       }
 
       if (detail.id && this._localShared.has(detail.id)) {
-        this._broadcastRemove(detail.id, detail.reason || 'user');
+        const snap = this._localShared.get(detail.id);
+        const reason = detail.reason || 'user';
+        if (reason === 'user' || reason === 'identity-ended') {
+          const key = this._localPortalKey(snap);
+          this._recordTombstone(key, snap ? snap.expiresAt : undefined);
+          this._broadcastRemove(detail.id, reason);
+          if (snap && snap.audience === 'anyone-here') {
+            this._removeFromRelay(snap);
+          }
+        }
         this._localShared.delete(detail.id);
         this._refreshMenu();
+        this._emitChange();
+      }
+    },
+
+    _ingestRoomSnapshot: function (room) {
+      if (!room || typeof room.getRoomPortals !== 'function') return;
+      let list;
+      try {
+        list = room.getRoomPortals();
+      } catch {
+        list = [];
+      }
+      if (!Array.isArray(list) || list.length === 0) return;
+      this._handleRelaySnapshot({ portals: list });
+    },
+
+    _handleRelaySnapshot: function (detail) {
+      if (!detail || !Array.isArray(detail.portals)) return;
+      const now = Date.now();
+      const limit = Math.min(detail.portals.length, MAX_SYNC_ITEMS);
+      for (let i = 0; i < limit; i++) {
+        const raw = detail.portals[i];
+        if (!raw || typeof raw !== 'object') continue;
+        const ownerId = sanitizeShortString(raw.ownerId, MAX_PORTAL_ID_LENGTH);
+        if (!ownerId) continue;
+        this._applyRemotePortalPayload(ownerId, raw, now, 'relay');
+      }
+    },
+
+    _handleRelayRemove: function (detail) {
+      if (!detail || typeof detail !== 'object') return;
+      const ownerId = sanitizeShortString(detail.ownerId, MAX_PORTAL_ID_LENGTH);
+      const remoteId = sanitizeShortString(detail.id, MAX_PORTAL_ID_LENGTH);
+      const key = sanitizeShortString(detail.portalKey, MAX_PORTAL_ID_LENGTH * 2 + 1) ||
+        (ownerId && remoteId ? ownerId + ':' + remoteId : '');
+      if (!key) return;
+      this._recordTombstone(key, Date.now() + this.data.maxRemoteTtl * 1000);
+      this._dismissedRemoteKeys.delete(key);
+      if (this._remoteByKey.has(key)) {
+        this._remoteByKey.delete(key);
+        const portals = this._getPortals();
+        if (portals && typeof portals.removeRemotePortal === 'function') {
+          portals.removeRemotePortal(key, 'peer-removed');
+        }
+        this._refreshMenu();
+        this._emitChange();
+      }
+    },
+
+    _publishLocalToRelay: function (localId) {
+      const room = this._getRoom();
+      if (!room || typeof room.publishPortal !== 'function') return false;
+      const snap = this._localShared.get(localId);
+      if (!snap || snap.audience !== 'anyone-here') return false;
+      const now = Date.now();
+      const ownerId = this._getLocalId(room);
+      if (ownerId && !snap.ownerId) {
+        snap.ownerId = ownerId;
+        snap.portalKey = ownerId + ':' + snap.id;
+      }
+      const wire = this._serializeLocalForWire(snap, now, room, '');
+      if (!wire) return false;
+      try {
+        return Boolean(room.publishPortal(wire));
+      } catch {
+        return false;
+      }
+    },
+
+    _removeFromRelay: function (snap) {
+      const room = this._getRoom();
+      if (!room || typeof room.removePortal !== 'function' || !snap) return false;
+      try {
+        return Boolean(room.removePortal(this._localPortalKey(snap, room)));
+      } catch {
+        return false;
       }
     },
 
     _handleRoomReady: function () {
       const room = this._getRoom();
       if (!room) return;
+      const localId = this._getLocalId(room);
+      const localActive = this.getLocalSharedPortals();
+      for (let k = 0; k < localActive.length; k++) {
+        const snap = localActive[k];
+        if (localId && !snap.ownerId) {
+          snap.ownerId = localId;
+          snap.portalKey = localId + ':' + snap.id;
+        }
+        if (snap.audience === 'anyone-here') {
+          this._publishLocalToRelay(snap.id);
+        }
+      }
+      this._ingestRoomSnapshot(room);
       const peers = this._getEligiblePeers(room);
       for (let i = 0; i < peers.length; i++) {
         this._sendHello(peers[i]);
@@ -676,8 +946,7 @@
     _handlePeerLeave: function (detail) {
       const peerId = detail && typeof detail.id === 'string' ? detail.id : '';
       if (!peerId) return;
-      this._removePortalsFromPeer(peerId, 'peer-left');
-      this._purgePeerState(peerId, true);
+      this._purgePeerState(peerId, false);
       this._refreshMenu();
     },
 
@@ -702,7 +971,7 @@
       const portals = this._getPortals();
       const toRemove = [];
       this._remoteByKey.forEach(function (entry, key) {
-        if (entry.peerId === peerId) {
+        if (entry.originPeerId === peerId || entry.peerId === peerId) {
           toRemove.push(key);
         }
       });
@@ -716,7 +985,9 @@
     },
 
     _purgePeerState: function (peerId, clearDismissals) {
-      this._localShared.forEach(snap => snap.recipients?.delete(peerId));
+      this._localShared.forEach(function (snap) {
+        if (snap.recipients) snap.recipients.delete(peerId);
+      });
       this._peerRates.delete(peerId);
       this._peerMsgRates.delete(peerId);
       this._peerHelloAt.delete(peerId);
@@ -744,67 +1015,141 @@
     _resolveOwnerLabel: function (room) {
       const configured = sanitizeShortString(this.data.ownerLabel, MAX_OWNER_LABEL_LENGTH);
       if (configured) return configured;
-      if (room && typeof room.localId === 'function') {
-        try {
-          const lid = sanitizeShortString(String(room.localId() || ''), 12);
-          if (lid) return lid;
-        } catch {
-
-        }
-      }
+      const lid = this._getLocalId(room);
+      if (lid) return lid.slice(0, 12);
       return 'Visitor';
     },
 
     _updateFriends: function () {
       const portals = this._getPortals();
       this._attachPortals();
-      if (!hasIdentity()) {
+      const identityActive = hasIdentity();
+      if (!identityActive) {
         if (this._nextAudience === 'friends') this._resetNextAudience();
         if (portals?.getPlacementState?.()?.audience === 'friends') portals.cancelPlacement('identity-ended');
-        this._localShared.forEach(snap => {
+        this._localShared.forEach(function (snap) {
           if (snap.audience === 'friends') portals?.dismissPortal(snap.id, 'identity-ended');
         });
       }
+
+      const room = this._getRoom();
+      const presentPeers = new Set(room ? this._getEligiblePeers(room) : []);
+      const self = this;
+
       this._remoteByKey.forEach(function (entry, key) {
-        if (entry.cached.audience === 'friends' && !verifiedFriend(entry.peerId)) {
+        if (entry.cached.audience !== 'friends') return;
+        const ownerId = entry.originPeerId || entry.peerId;
+        if (!identityActive || (presentPeers.has(ownerId) && !verifiedFriend(ownerId))) {
           portals?.removeRemotePortal(key, 'revoked');
         }
       });
-      this._dismissedRemoteKeys.forEach((entry, key) => {
-        if (entry && entry.audience === 'friends' && !verifiedFriend(entry.ownerId)) this._dismissedRemoteKeys.delete(key);
+
+      this._dismissedRemoteKeys.forEach(function (entry, key) {
+        if (!entry || entry.audience !== 'friends') return;
+        if (!identityActive || (presentPeers.has(entry.ownerId) && !verifiedFriend(entry.ownerId))) {
+          self._dismissedRemoteKeys.delete(key);
+        }
       });
-      const room = this._getRoom();
-      this._getEligiblePeers(room).forEach(id => {
-        if (verifiedFriend(id)) this._sendSyncToPeer(id);
-        else {this._localShared.forEach(snap => {
-          if (snap.audience === 'friends' && snap.recipients && snap.recipients.delete(id)) {
-            this._sendToPeer(id, {v: PROTOCOL_VERSION, t:'remove', id:snap.id},
-              {queueKey:id+':portal:'+snap.id, type:'remove', portalId:snap.id});
-          }
-        });}
+
+      this._getEligiblePeers(room).forEach(function (id) {
+        if (verifiedFriend(id)) {
+          self._sendSyncToPeer(id);
+        } else {
+          self._localShared.forEach(function (snap) {
+            if (snap.audience === 'friends' && snap.recipients && snap.recipients.delete(id)) {
+              self._sendToPeer(id, {
+                v: PROTOCOL_VERSION,
+                t: 'remove',
+                id: snap.id,
+                ownerId: snap.ownerId || self._getLocalId(room),
+                portalKey: self._localPortalKey(snap, room)
+              }, {
+                queueKey: id + ':portal:' + snap.id,
+                type: 'remove',
+                portalId: snap.id
+              });
+            }
+          });
+        }
       });
       this._refreshMenu();
     },
 
-    _serializePortalForWire: function (snap, now, room, peerId) {
-
+    _serializeLocalForWire: function (snap, now, room, peerId) {
       if (snap.audience === 'friends') {
-        if (!verifiedFriend(peerId)) return null;
+        if (!peerId || !verifiedFriend(peerId)) return null;
         if (!snap.recipients) snap.recipients = new Set();
         snap.recipients.add(peerId);
-      } else if (snap.audience !== 'anyone-here') return null;
+      } else if (snap.audience !== 'anyone-here') {
+        return null;
+      }
       const ttlMs = Math.floor(snap.expiresAt - now);
       if (!Number.isFinite(ttlMs) || ttlMs <= 1000) return null;
+      const ownerId = snap.ownerId || this._getLocalId(room);
+      const portalKey = ownerId ? ownerId + ':' + snap.id : snap.id;
       return {
         id: snap.id,
+        ownerId,
+        portalKey,
         audience: snap.audience,
         url: snap.url,
         title: snap.title,
-        owner: this._resolveOwnerLabel(room),
+        owner: snap.ownerLabel || this._resolveOwnerLabel(room),
         position: [round4(snap.position.x), round4(snap.position.y), round4(snap.position.z)],
         rotationY: round4(snap.rotationY),
-        ttlMs
+        ttlMs,
+        createdAt: snap.createdAt || now
       };
+    },
+
+    _serializeRemoteForWire: function (entry, now) {
+      if (!entry || !entry.cached || entry.cached.audience !== 'anyone-here') return null;
+      const c = entry.cached;
+      const ttlMs = Math.floor(c.expiresAt - now);
+      if (!Number.isFinite(ttlMs) || ttlMs <= 1000) return null;
+      const ownerId = entry.originPeerId || c.ownerId;
+      const portalKey = entry.portalKey || (ownerId + ':' + c.remoteId);
+      return {
+        id: c.remoteId,
+        ownerId,
+        portalKey,
+        audience: 'anyone-here',
+        url: c.url,
+        title: c.title,
+        owner: c.ownerLabel,
+        position: [round4(c.position.x), round4(c.position.y), round4(c.position.z)],
+        rotationY: round4(c.rotationY),
+        ttlMs,
+        createdAt: c.createdAt || now
+      };
+    },
+
+    _getSyncablePortalsForPeer: function (peerId, now) {
+      const room = this._getRoom();
+      if (!room) return [];
+      this._pruneExpiredState(now);
+      const wires = [];
+      const seenKeys = new Set();
+
+      const localActive = this.getLocalSharedPortals();
+      for (let i = 0; i < localActive.length; i++) {
+        const wire = this._serializeLocalForWire(localActive[i], now, room, peerId);
+        if (!wire || seenKeys.has(wire.portalKey)) continue;
+        seenKeys.add(wire.portalKey);
+        wires.push(wire);
+      }
+
+      const remoteActive = this.getActiveRoomPortals();
+      for (let j = 0; j < remoteActive.length; j++) {
+        const entry = remoteActive[j];
+        if (!entry || entry.originPeerId === peerId) continue;
+        const wire = this._serializeRemoteForWire(entry, now);
+        if (!wire || seenKeys.has(wire.portalKey)) continue;
+        seenKeys.add(wire.portalKey);
+        wires.push(wire);
+      }
+
+      return wires;
     },
 
     _broadcastUpsert: function (localId) {
@@ -813,8 +1158,9 @@
       const snap = this._localShared.get(localId);
       if (!snap) return;
       const peers = this._getEligiblePeers(room);
+      const now = Date.now();
       for (let i = 0; i < peers.length; i++) {
-        const wire = this._serializePortalForWire(snap, Date.now(), room, peers[i]);
+        const wire = this._serializeLocalForWire(snap, now, room, peers[i]);
         if (!wire) continue;
         const payload = { v: PROTOCOL_VERSION, t: 'upsert', portal: wire };
         this._sendToPeer(peers[i], payload, {
@@ -828,16 +1174,20 @@
     _broadcastRemove: function (localId, reason) {
       const room = this._getRoom();
       if (!room) return;
+      const snap = this._localShared.get(localId);
+      if (!snap) return;
+      const ownerId = snap.ownerId || this._getLocalId(room);
       const payload = {
         v: PROTOCOL_VERSION,
         t: 'remove',
         id: localId,
+        ownerId,
+        portalKey: this._localPortalKey(snap, room),
         reason: sanitizeShortString(reason || 'user', 24) || 'user'
       };
       const peers = this._getEligiblePeers(room);
       for (let i = 0; i < peers.length; i++) {
-        const snap = this._localShared.get(localId);
-        if (!snap || (snap.audience === 'friends' && !snap.recipients?.has(peers[i]))) continue;
+        if (snap.audience === 'friends' && !snap.recipients?.has(peers[i])) continue;
         this._sendToPeer(peers[i], payload, {
           queueKey: peers[i] + ':portal:' + localId,
           type: 'remove',
@@ -857,16 +1207,15 @@
 
     _sendSyncToPeer: function (peerId) {
       const room = this._getRoom();
-      if (!room) return;
-      const active = this.getLocalSharedPortals();
-      if (active.length === 0) return;
-
+      if (!room) return false;
       const now = Date.now();
+      const wires = this._getSyncablePortalsForPeer(peerId, now);
+      if (wires.length === 0) return false;
+
       const chunks = [];
       let current = [];
-      for (let i = 0; i < active.length; i++) {
-        const wire = this._serializePortalForWire(active[i], now, room, peerId);
-        if (!wire) continue;
+      for (let i = 0; i < wires.length; i++) {
+        const wire = wires[i];
         const candidate = current.concat([wire]);
         const candidateJson = JSON.stringify({ v: PROTOCOL_VERSION, t: 'sync', portals: candidate });
         if (utf8ByteLength(candidateJson) > this.data.maxMessageBytes && current.length > 0) {
@@ -975,40 +1324,19 @@
             this._retryQueue.delete(qKey);
             continue;
           }
-          const wire = this._serializePortalForWire(snap, now, room, entry.peerId);
+          const wire = this._serializeLocalForWire(snap, now, room, entry.peerId);
           if (!wire) {
             this._retryQueue.delete(qKey);
             continue;
           }
           payload = { v: PROTOCOL_VERSION, t: 'upsert', portal: wire };
         } else if (entry.type === 'sync') {
-          const active = this.getLocalSharedPortals();
-          if (active.length === 0) {
-            this._retryQueue.delete(qKey);
-            continue;
-          }
-          const list = [];
-          for (let j = 0; j < active.length; j++) {
-            const w = this._serializePortalForWire(active[j], now, room, entry.peerId);
-            if (w) list.push(w);
-          }
+          const list = this._getSyncablePortalsForPeer(entry.peerId, now);
           if (list.length === 0) {
             this._retryQueue.delete(qKey);
             continue;
           }
           payload = { v: PROTOCOL_VERSION, t: 'sync', portals: list };
-        }
-
-        let serialized;
-        try {
-          serialized = JSON.stringify(payload);
-        } catch {
-          this._retryQueue.delete(qKey);
-          continue;
-        }
-        if (utf8ByteLength(serialized) > this.data.maxMessageBytes) {
-          this._retryQueue.delete(qKey);
-          continue;
         }
 
         let sent;
@@ -1023,8 +1351,8 @@
         } else if (entry.attempts >= this.data.maxRetries) {
           this._retryQueue.delete(qKey);
         } else {
-          entry.payload = payload;
           entry.attempts += 1;
+          entry.payload = payload;
           entry.dueAt = now + this.data.retryDelayMs * entry.attempts;
         }
       }
@@ -1036,32 +1364,30 @@
 
     _checkInboundMessageRate: function (peerId, now) {
       const windowMs = Math.max(1000, this.data.rateLimitWindowMs);
-      const maxMsgs = Math.max(6, this.data.rateLimitCount * 6);
+      const maxMsgs = Math.max(12, this.data.rateLimitCount * 6);
       const list = this._peerMsgRates.get(peerId) || [];
-      const cutoff = now - windowMs;
-      const pruned = [];
+      const fresh = [];
       for (let i = 0; i < list.length; i++) {
-        if (list[i] > cutoff) pruned.push(list[i]);
+        if (now - list[i] < windowMs) fresh.push(list[i]);
       }
-      if (pruned.length >= maxMsgs) {
-        this._peerMsgRates.set(peerId, pruned);
+      if (fresh.length >= maxMsgs) {
+        this._peerMsgRates.set(peerId, fresh);
         return false;
       }
-      pruned.push(now);
-      this._peerMsgRates.set(peerId, pruned);
+      fresh.push(now);
+      this._peerMsgRates.set(peerId, fresh);
       return true;
     },
 
     _canAcceptNewPlacementFromPeer: function (peerId, now) {
       const windowMs = Math.max(1000, this.data.rateLimitWindowMs);
       const list = this._peerRates.get(peerId) || [];
-      const cutoff = now - windowMs;
-      const pruned = [];
+      const fresh = [];
       for (let i = 0; i < list.length; i++) {
-        if (list[i] > cutoff) pruned.push(list[i]);
+        if (now - list[i] < windowMs) fresh.push(list[i]);
       }
-      this._peerRates.set(peerId, pruned);
-      return pruned.length < this.data.rateLimitCount;
+      this._peerRates.set(peerId, fresh);
+      return fresh.length < this.data.rateLimitCount;
     },
 
     _recordNewPlacementFromPeer: function (peerId, now) {
@@ -1070,10 +1396,10 @@
       this._peerRates.set(peerId, list);
     },
 
-    _countRemotePortalsForPeer: function (peerId) {
+    _countRemotePortalsForPeer: function (originPeerId) {
       let count = 0;
       this._remoteByKey.forEach(function (entry) {
-        if (entry.peerId === peerId) count++;
+        if ((entry.originPeerId || entry.peerId) === originPeerId) count++;
       });
       return count;
     },
@@ -1086,11 +1412,8 @@
       const room = this._getRoom();
       if (room) {
         if (this._isPeerBlocked(room, peerId)) return;
-        try {
-          if (room.localId() === peerId) return;
-        } catch {
-
-        }
+        const localId = this._getLocalId(room);
+        if (localId && localId === peerId) return;
       }
 
       const data = detail.data;
@@ -1102,17 +1425,18 @@
       if (!this._checkInboundMessageRate(peerId, now)) return;
 
       if (data.t === 'upsert') {
-        this._applyRemotePortalPayload(peerId, data.portal, now);
+        this._applyRemotePortalPayload(peerId, data.portal, now, 'p2p');
       } else if (data.t === 'sync') {
         if (!Array.isArray(data.portals)) return;
         const limit = Math.min(data.portals.length, MAX_SYNC_ITEMS);
         for (let i = 0; i < limit; i++) {
-          this._applyRemotePortalPayload(peerId, data.portals[i], now);
+          this._applyRemotePortalPayload(peerId, data.portals[i], now, 'sync');
         }
       } else if (data.t === 'remove') {
         const remoteId = sanitizeShortString(data.id, MAX_PORTAL_ID_LENGTH);
         if (!remoteId) return;
         const key = peerId + ':' + remoteId;
+        this._recordTombstone(key, now + this.data.maxRemoteTtl * 1000);
         this._dismissedRemoteKeys.delete(key);
         if (this._remoteByKey.has(key)) {
           this._remoteByKey.delete(key);
@@ -1121,9 +1445,10 @@
             portals.removeRemotePortal(key, 'peer-removed');
           }
           this._refreshMenu();
+          this._emitChange();
         }
       } else if (data.t === 'hello') {
-        if (this.getLocalSharedPortals().length === 0) return;
+        if (this._getSyncablePortalsForPeer(peerId, now).length === 0) return;
         const lastHello = this._peerHelloAt.get(peerId) || 0;
         if (now - lastHello < this.data.helloCooldownMs) return;
         if (this._sendSyncToPeer(peerId)) {
@@ -1132,18 +1457,43 @@
       }
     },
 
-    _applyRemotePortalPayload: function (peerId, rawPortal, now) {
+    _applyRemotePortalPayload: function (senderPeerId, rawPortal, now, source) {
       const portals = this._getPortals();
       if (!portals || typeof portals.upsertRemotePortal !== 'function') return false;
       if (!rawPortal || typeof rawPortal !== 'object') return false;
 
       const audience = rawPortal.audience === undefined ? 'anyone-here' : rawPortal.audience;
-      if (audience !== 'anyone-here' && !(audience === 'friends' && verifiedFriend(peerId))) return false;
+      let originPeerId;
+      if (audience === 'friends') {
+        if (source === 'relay' || !senderPeerId || !verifiedFriend(senderPeerId)) return false;
+        const declaredOwner = sanitizeShortString(rawPortal.ownerId, MAX_PORTAL_ID_LENGTH);
+        if (declaredOwner && declaredOwner !== senderPeerId) return false;
+        originPeerId = senderPeerId;
+      } else if (audience === 'anyone-here') {
+        originPeerId = sanitizeShortString(rawPortal.ownerId, MAX_PORTAL_ID_LENGTH) || senderPeerId;
+      } else {
+        return false;
+      }
+
+      if (!originPeerId) return false;
+
       const remoteId = sanitizeShortString(rawPortal.id, MAX_PORTAL_ID_LENGTH);
       if (!remoteId) return false;
-      const remoteKey = peerId + ':' + remoteId;
 
-      if (this._dismissedRemoteKeys.has(remoteKey)) {
+      const room = this._getRoom();
+      const localId = this._getLocalId(room);
+      if (localId && originPeerId === localId) {
+        return false;
+      }
+
+      if (room && this._isPeerBlocked(room, originPeerId)) {
+        return false;
+      }
+
+      const remoteKey = originPeerId + ':' + remoteId;
+      this._pruneExpiredState(now);
+
+      if (this._removedKeys.has(remoteKey) || this._dismissedRemoteKeys.has(remoteKey)) {
         return false;
       }
 
@@ -1157,24 +1507,30 @@
       if (!Number.isFinite(ttlMs) || ttlMs <= 0) return false;
       const ttlSec = Math.min(this.data.maxRemoteTtl, Math.max(1, ttlMs / 1000));
 
-      const isExisting = this._remoteByKey.has(remoteKey);
-      if (!isExisting) {
-        if (this._countRemotePortalsForPeer(peerId) >= this.data.maxRemotePerPeer) {
+      const existing = this._remoteByKey.get(remoteKey);
+      const isExisting = Boolean(existing);
+      if (isExisting) {
+        if (source !== 'p2p' || senderPeerId !== originPeerId) {
+          return true;
+        }
+      } else {
+        if (this._countRemotePortalsForPeer(originPeerId) >= this.data.maxRemotePerPeer) {
           return false;
         }
         if (this._remoteByKey.size >= this.data.maxRemoteTotal) {
           return false;
         }
-        if (!this._canAcceptNewPlacementFromPeer(peerId, now)) {
+        if (!this._canAcceptNewPlacementFromPeer(originPeerId, now)) {
           return false;
         }
       }
 
-      const ownerLabel = sanitizeShortString(rawPortal.owner, MAX_OWNER_LABEL_LENGTH) || peerId.slice(0, 12);
+      const ownerLabel = sanitizeShortString(rawPortal.owner, MAX_OWNER_LABEL_LENGTH) || originPeerId.slice(0, 12);
+      const createdAt = Number.isFinite(Number(rawPortal.createdAt)) ? Number(rawPortal.createdAt) : now;
 
       const res = portals.upsertRemotePortal({
         audience,
-        ownerId: peerId,
+        ownerId: originPeerId,
         ownerLabel,
         remoteId,
         remoteKey,
@@ -1190,25 +1546,30 @@
       }
 
       if (!isExisting) {
-        this._recordNewPlacementFromPeer(peerId, now);
+        this._recordNewPlacementFromPeer(originPeerId, now);
       }
       this._remoteByKey.set(remoteKey, {
-        peerId,
+        peerId: originPeerId,
+        originPeerId,
+        portalKey: remoteKey,
         remoteId,
         portalId: res.portal.id,
         cached: {
           audience,
-          ownerId: peerId,
+          ownerId: originPeerId,
           ownerLabel,
           remoteId,
+          portalKey: remoteKey,
           url: res.portal.url,
           title: res.portal.title,
           position: res.portal.position,
           rotationY: res.portal.rotationY,
+          createdAt,
           expiresAt: res.portal.expiresAt
         }
       });
       this._refreshMenu();
+      this._emitChange();
       return true;
     }
   });

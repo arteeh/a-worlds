@@ -484,6 +484,8 @@
     let bodyBound = false;
     let started = false;
     let adapterHooked = null;
+    let portalSocketHooked = null;
+    let roomPortalsSnapshot = [];
 
     function getAF() { return g.AFRAME || null; }
     function getNAF() { return g.NAF || null; }
@@ -900,9 +902,54 @@
       localPoseEl = pose;
     }
 
+    function hookSocketPortalListeners() {
+      const rtc = getRTC();
+      const ws = rtc && rtc.webSocket;
+      if (!ws || typeof ws.on !== 'function' || portalSocketHooked === ws) return;
+      portalSocketHooked = ws;
+      ws.on('aw-portal-snapshot', function (payload) {
+        const list = payload && Array.isArray(payload.portals) ? payload.portals : [];
+        roomPortalsSnapshot = list.slice();
+        emitSceneEvent(scene, 'aw-room-portals-snapshot', {
+          room: payload && typeof payload.room === 'string' ? payload.room : activeConfig.room,
+          portals: list.slice()
+        });
+      });
+      ws.on('aw-portal-upsert', function (portal) {
+        if (!portal || typeof portal !== 'object') return;
+        const key = typeof portal.portalKey === 'string' ? portal.portalKey : '';
+        if (key) {
+          roomPortalsSnapshot = roomPortalsSnapshot.filter(function (item) {
+            return !item || item.portalKey !== key;
+          });
+          roomPortalsSnapshot.push(portal);
+        }
+        emitSceneEvent(scene, 'aw-room-portals-snapshot', {
+          room: activeConfig.room,
+          portals: [portal],
+          incremental: true
+        });
+      });
+      ws.on('aw-portal-remove', function (detail) {
+        if (!detail || typeof detail !== 'object') return;
+        const key = typeof detail.portalKey === 'string' ? detail.portalKey : '';
+        if (key) {
+          roomPortalsSnapshot = roomPortalsSnapshot.filter(function (item) {
+            return !item || item.portalKey !== key;
+          });
+        }
+        emitSceneEvent(scene, 'aw-room-portal-remove', {
+          portalKey: key,
+          ownerId: typeof detail.ownerId === 'string' ? detail.ownerId : '',
+          id: typeof detail.id === 'string' ? detail.id : ''
+        });
+      });
+    }
+
     function hookEasyRtcListeners() {
       const rtc = getRTC();
       if (!rtc) return;
+      hookSocketPortalListeners();
       if (adapterHooked === rtc.onPeerOpen && rtc.onPeerOpen && rtc.onPeerOpen._awWrapped) return;
 
       const prevPeerOpen = rtc.onPeerOpen;
@@ -974,6 +1021,7 @@
 
     function handleServerDisconnect() {
       ready = false;
+      roomPortalsSnapshot = [];
       clearAllPeers();
       if (localPoseEl && localPoseEl.parentNode) {
         localPoseEl.parentNode.removeChild(localPoseEl);
@@ -995,6 +1043,9 @@
       hookEasyRtcListeners();
       ensureLocalLegacyPose();
       emitSceneEvent(scene, 'aw-room-ready', {});
+      if (rtc && rtc.webSocket && typeof rtc.webSocket.emit === 'function') {
+        try { rtc.webSocket.emit('aw-portal-sync'); } catch (_) {}
+      }
     }
 
     function bindBodyEvents() {
@@ -1146,6 +1197,8 @@
       clearReconnectTimer();
       ready = false;
       localClientId = '';
+      roomPortalsSnapshot = [];
+      portalSocketHooked = null;
       clearAllPeers();
       if (localPoseEl && localPoseEl.parentNode) {
         localPoseEl.parentNode.removeChild(localPoseEl);
@@ -1177,6 +1230,34 @@
         if (!isValidPeerId(id) || PUBLIC_KINDS[kind] !== true || blocked.has(id)) return false;
         const peer = peers.get(id);
         return sendInternal(peer, kind, data);
+      },
+      publishPortal: function (portal) {
+        if (!ready || !portal || typeof portal !== 'object' || portal.audience !== 'anyone-here') return false;
+        const rtc = getRTC();
+        if (!rtc || !rtc.webSocket || typeof rtc.webSocket.emit !== 'function') return false;
+        try {
+          rtc.webSocket.emit('aw-portal-upsert', portal);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      },
+      removePortal: function (portalKeyOrId) {
+        if (!ready || !portalKeyOrId) return false;
+        const rtc = getRTC();
+        if (!rtc || !rtc.webSocket || typeof rtc.webSocket.emit !== 'function') return false;
+        const payload = typeof portalKeyOrId === 'string'
+          ? { id: portalKeyOrId, portalKey: portalKeyOrId }
+          : portalKeyOrId;
+        try {
+          rtc.webSocket.emit('aw-portal-remove', payload);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      },
+      getRoomPortals: function () {
+        return roomPortalsSnapshot.slice();
       },
       isBlocked: function (id) {
         return isValidPeerId(id) ? blocked.has(id) : false;

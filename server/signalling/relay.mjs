@@ -5,6 +5,212 @@ import { loadConfig } from './config.mjs';
 import { buildIceServers } from './ice.mjs';
 import { createCounterStore } from './counters.mjs';
 
+const MAX_PORTALS_PER_ROOM = 24;
+const MAX_PORTALS_PER_OWNER = 4;
+const MAX_PORTAL_TTL_MS = 600_000;
+const MIN_PORTAL_TTL_MS = 1000;
+const MAX_PORTAL_ID_LENGTH = 64;
+const MAX_PORTAL_OWNER_LENGTH = 32;
+const MAX_PORTAL_TITLE_LENGTH = 80;
+const MAX_PORTAL_URL_LENGTH = 2048;
+const MAX_PORTAL_COORD = 10_000;
+const PORTAL_CONTROL_RE = /[\p{Cc}]/u;
+
+function round4(n) {
+  return Math.round(n * 10000) / 10000;
+}
+
+function sanitizeShortText(raw, maxLen) {
+  if (typeof raw !== 'string') return '';
+  let cleaned = raw.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+  if (cleaned.length > maxLen) {
+    cleaned = cleaned.slice(0, maxLen).trim();
+  }
+  return cleaned;
+}
+
+function validatePortalUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_PORTAL_URL_LENGTH || PORTAL_CONTROL_RE.test(trimmed)) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (parsed.username !== '' || parsed.password !== '') return null;
+  if (!parsed.hostname || parsed.origin === 'null') return null;
+  if (parsed.href.length > MAX_PORTAL_URL_LENGTH) return null;
+  return parsed.href;
+}
+
+function parsePortalPosition(raw) {
+  let x;
+  let y;
+  let z;
+  if (Array.isArray(raw) && raw.length === 3) {
+    x = Number(raw[0]);
+    y = Number(raw[1]);
+    z = Number(raw[2]);
+  } else if (raw && typeof raw === 'object') {
+    x = Number(raw.x);
+    y = Number(raw.y);
+    z = Number(raw.z);
+  } else {
+    return null;
+  }
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+  if (Math.abs(x) > MAX_PORTAL_COORD || Math.abs(y) > MAX_PORTAL_COORD || Math.abs(z) > MAX_PORTAL_COORD) {
+    return null;
+  }
+  return [round4(x), round4(y), round4(z)];
+}
+
+export function createRoomPortalStore({
+  maxPerRoom = MAX_PORTALS_PER_ROOM,
+  maxPerOwner = MAX_PORTALS_PER_OWNER,
+  maxTtlMs = MAX_PORTAL_TTL_MS
+} = {}) {
+  const rooms = new Map();
+
+  function pruneRoom(roomName, now) {
+    const map = rooms.get(roomName);
+    if (!map) return null;
+    for (const [key, entry] of map.entries()) {
+      if (entry.expiresAt <= now) {
+        map.delete(key);
+      }
+    }
+    if (map.size === 0) {
+      rooms.delete(roomName);
+      return null;
+    }
+    return map;
+  }
+
+  function toWire(entry, now) {
+    const ttlMs = Math.max(MIN_PORTAL_TTL_MS, Math.floor(entry.expiresAt - now));
+    return {
+      portalKey: entry.portalKey,
+      id: entry.id,
+      ownerId: entry.ownerId,
+      owner: entry.owner,
+      audience: 'anyone-here',
+      url: entry.url,
+      title: entry.title,
+      position: entry.position.slice(),
+      rotationY: entry.rotationY,
+      ttlMs,
+      createdAt: entry.createdAt
+    };
+  }
+
+  return {
+    upsert(roomName, ownerId, rawPortal, now = Date.now()) {
+      const cleanRoom = sanitizeShortText(roomName, MAX_PORTAL_ID_LENGTH);
+      const cleanOwnerId = sanitizeShortText(ownerId, MAX_PORTAL_ID_LENGTH);
+      if (!cleanRoom || !cleanOwnerId || !rawPortal || typeof rawPortal !== 'object') return null;
+      if (rawPortal.audience !== 'anyone-here') return null;
+
+      const id = sanitizeShortText(rawPortal.id, MAX_PORTAL_ID_LENGTH);
+      if (!id) return null;
+      const url = validatePortalUrl(rawPortal.url);
+      if (!url) return null;
+      const position = parsePortalPosition(rawPortal.position);
+      if (!position) return null;
+      const rotY = Number(rawPortal.rotationY);
+      if (!Number.isFinite(rotY)) return null;
+      const rawTtlMs = Number(rawPortal.ttlMs);
+      if (!Number.isFinite(rawTtlMs) || rawTtlMs <= 0) return null;
+
+      const ttlMs = Math.min(maxTtlMs, Math.max(MIN_PORTAL_TTL_MS, Math.floor(rawTtlMs)));
+      const owner = sanitizeShortText(rawPortal.owner, MAX_PORTAL_OWNER_LENGTH) || cleanOwnerId.slice(0, 12);
+      const title = sanitizeShortText(rawPortal.title, MAX_PORTAL_TITLE_LENGTH) || new URL(url).hostname;
+      const portalKey = `${cleanOwnerId}:${id}`;
+      const createdAt = Number.isFinite(Number(rawPortal.createdAt)) ? Number(rawPortal.createdAt) : now;
+
+      let map = pruneRoom(cleanRoom, now);
+      if (!map) {
+        map = new Map();
+        rooms.set(cleanRoom, map);
+      }
+
+      if (!map.has(portalKey)) {
+        let ownerCount = 0;
+        for (const existing of map.values()) {
+          if (existing.ownerId === cleanOwnerId) ownerCount += 1;
+        }
+        if (ownerCount >= maxPerOwner) return null;
+        if (map.size >= maxPerRoom) return null;
+      }
+
+      const entry = {
+        portalKey,
+        id,
+        ownerId: cleanOwnerId,
+        owner,
+        url,
+        title,
+        position,
+        rotationY: round4(rotY),
+        createdAt,
+        expiresAt: now + ttlMs
+      };
+      map.set(portalKey, entry);
+      return toWire(entry, now);
+    },
+
+    remove(roomName, ownerId, rawTarget, now = Date.now()) {
+      const cleanRoom = sanitizeShortText(roomName, MAX_PORTAL_ID_LENGTH);
+      const cleanOwnerId = sanitizeShortText(ownerId, MAX_PORTAL_ID_LENGTH);
+      if (!cleanRoom || !cleanOwnerId) return null;
+
+      let rawId = '';
+      if (typeof rawTarget === 'string') {
+        const prefix = `${cleanOwnerId}:`;
+        rawId = rawTarget.startsWith(prefix) ? rawTarget.slice(prefix.length) : rawTarget;
+      } else if (rawTarget && typeof rawTarget === 'object') {
+        if (typeof rawTarget.id === 'string' && rawTarget.id.trim()) {
+          rawId = rawTarget.id;
+        } else if (typeof rawTarget.portalKey === 'string') {
+          const prefix = `${cleanOwnerId}:`;
+          if (rawTarget.portalKey.startsWith(prefix)) {
+            rawId = rawTarget.portalKey.slice(prefix.length);
+          }
+        }
+      }
+
+      const id = sanitizeShortText(rawId, MAX_PORTAL_ID_LENGTH);
+      if (!id) return null;
+      const portalKey = `${cleanOwnerId}:${id}`;
+
+      const map = pruneRoom(cleanRoom, now);
+      let removed = false;
+      if (map) {
+        removed = map.delete(portalKey);
+        if (map.size === 0) rooms.delete(cleanRoom);
+      }
+      return { removed, portalKey, ownerId: cleanOwnerId, id };
+    },
+
+    snapshot(roomName, now = Date.now()) {
+      const cleanRoom = sanitizeShortText(roomName, MAX_PORTAL_ID_LENGTH);
+      if (!cleanRoom) return [];
+      const map = pruneRoom(cleanRoom, now);
+      if (!map) return [];
+      const list = [];
+      for (const entry of map.values()) {
+        list.push(toWire(entry, now));
+      }
+      return list;
+    }
+  };
+}
+
 export function createRequestHandler() {
   return function handleRequest(req, res) {
     const isHealth = req.url === '/health' && (req.method === 'GET' || req.method === 'HEAD');
@@ -71,6 +277,7 @@ export async function startRelay({
 } = {}) {
   const config = providedConfig || loadConfig(env);
   const guards = createOriginGuards(config);
+  const portalStore = createRoomPortalStore();
   const counters = createCounterStore({
     file: config.counts.file,
     timeZone: config.counts.timeZone,
@@ -139,10 +346,56 @@ export async function startRelay({
     if (err) return next(err);
 
     rtc.events.defaultListeners.roomJoin(connectionObj, roomName, roomParameter, (joinErr, result) => {
-      if (!joinErr && counters.enabled && !socket.data.counted) {
-        socket.data.counted = true;
-        const addr = extractClientAddress(socket.handshake, config.counts.trustProxyHeader);
-        counters.recordVisit(roomName, addr);
+      if (!joinErr) {
+        if (counters.enabled && !socket.data.counted) {
+          socket.data.counted = true;
+          const addr = extractClientAddress(socket.handshake, config.counts.trustProxyHeader);
+          counters.recordVisit(roomName, addr);
+        }
+
+        const peerId = typeof connectionObj.getEasyrtcid === 'function' ? String(connectionObj.getEasyrtcid() || '') : '';
+        socket.data.awPortalsRoom = roomName;
+        socket.data.awPortalsPeerId = peerId;
+        socket.join(`aw-portals:${roomName}`);
+
+        if (!socket.data.awPortalsBound) {
+          socket.data.awPortalsBound = true;
+          socket.on('aw-portal-sync', () => {
+            const activeRoom = socket.data.awPortalsRoom;
+            if (!activeRoom) return;
+            socket.emit('aw-portal-snapshot', {
+              room: activeRoom,
+              portals: portalStore.snapshot(activeRoom)
+            });
+          });
+          socket.on('aw-portal-upsert', (rawPortal) => {
+            const activeRoom = socket.data.awPortalsRoom;
+            const activePeer = socket.data.awPortalsPeerId;
+            if (!activeRoom || !activePeer) return;
+            const stored = portalStore.upsert(activeRoom, activePeer, rawPortal);
+            if (stored) {
+              socket.to(`aw-portals:${activeRoom}`).emit('aw-portal-upsert', stored);
+            }
+          });
+          socket.on('aw-portal-remove', (rawTarget) => {
+            const activeRoom = socket.data.awPortalsRoom;
+            const activePeer = socket.data.awPortalsPeerId;
+            if (!activeRoom || !activePeer) return;
+            const removed = portalStore.remove(activeRoom, activePeer, rawTarget);
+            if (removed) {
+              socket.to(`aw-portals:${activeRoom}`).emit('aw-portal-remove', {
+                portalKey: removed.portalKey,
+                ownerId: removed.ownerId,
+                id: removed.id
+              });
+            }
+          });
+        }
+
+        socket.emit('aw-portal-snapshot', {
+          room: roomName,
+          portals: portalStore.snapshot(roomName)
+        });
       }
       next(joinErr, result);
     });
@@ -210,7 +463,7 @@ export async function startRelay({
     });
   }
 
-  return { server, io, config, counters, close };
+  return { server, io, config, counters, portalStore, close };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

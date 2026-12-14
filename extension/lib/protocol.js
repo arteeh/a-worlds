@@ -57,6 +57,10 @@ export const ALLOWED_PORTAL_AUDIENCES = Object.freeze(['only-me', 'friends', 'an
 export const DEFAULT_PORTAL_AUDIENCE = 'only-me';
 export const DEFAULT_MAX_PEER_AVATAR_BYTES = 20 * 1024 * 1024;
 export const MAX_FINITE_PEER_AVATAR_BYTES = 4 * 1024 * 1024 * 1024;
+export const DEFAULT_SHOW_PORTALS = true;
+export const DEFAULT_PERSONAL_SPACE_ENABLED = true;
+export const ALLOWED_AVATAR_FILTERS = Object.freeze(['all', 'fallback', 'hidden']);
+export const DEFAULT_AVATAR_FILTER = 'all';
 
 export const MAX_URL_LENGTH = 2048;
 export const MIN_NAME_LENGTH = 1;
@@ -219,6 +223,22 @@ export function sanitizeMaxPeerAvatarBytes(value) {
   return num;
 }
 
+export function sanitizeShowPortals(value) {
+  if (typeof value !== 'boolean') return null;
+  return value;
+}
+
+export function sanitizePersonalSpaceEnabled(value) {
+  if (typeof value !== 'boolean') return null;
+  return value;
+}
+
+export function sanitizeAvatarFilter(value) {
+  if (typeof value !== 'string') return null;
+  if (!ALLOWED_AVATAR_FILTERS.includes(value)) return null;
+  return value;
+}
+
 export function sanitizeRevision(value) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return 0;
   return value;
@@ -376,6 +396,12 @@ export function sanitizeSelection(raw) {
     if (portalAudience !== null) prefs.portalAudience = portalAudience;
     const maxPeerAvatarBytes = sanitizeMaxPeerAvatarBytes(raw.preferences.maxPeerAvatarBytes);
     if (maxPeerAvatarBytes !== null) prefs.maxPeerAvatarBytes = maxPeerAvatarBytes;
+    const showPortals = sanitizeShowPortals(raw.preferences.showPortals);
+    if (showPortals !== null) prefs.showPortals = showPortals;
+    const personalSpaceEnabled = sanitizePersonalSpaceEnabled(raw.preferences.personalSpaceEnabled);
+    if (personalSpaceEnabled !== null) prefs.personalSpaceEnabled = personalSpaceEnabled;
+    const avatarFilter = sanitizeAvatarFilter(raw.preferences.avatarFilter);
+    if (avatarFilter !== null) prefs.avatarFilter = avatarFilter;
     if (Object.keys(prefs).length > 0) {
       out.preferences = prefs;
     }

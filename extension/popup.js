@@ -30,6 +30,7 @@ const ui = {
   pendingRequestsCard: document.getElementById('pending-requests-card'),
   pendingRequestsList: document.getElementById('pending-requests-list'),
 
+  sitesTotalCount: document.getElementById('sites-total-count'),
   trustedCount: document.getElementById('trusted-count'),
   grantsList: document.getElementById('grants-list'),
   btnRevokeAll: document.getElementById('btn-revoke-all'),
@@ -263,7 +264,7 @@ function renderCurrentSite() {
   if (!trust.trusted) {
     ui.siteBadge.textContent = 'Guest';
     ui.siteBadge.className = 'badge badge-muted';
-    ui.siteDetail.textContent = 'Visiting as guest. No account, friends, avatar or saved sites are shared.';
+    ui.siteDetail.textContent = 'Visiting as guest. Nothing is shared with this site.';
     ui.siteConnectPanel.classList.remove('hidden');
     return;
   }
@@ -272,7 +273,7 @@ function renderCurrentSite() {
     const publishers = trust.publisherNames.join(', ');
     ui.siteBadge.textContent = 'Access needed';
     ui.siteBadge.className = 'badge badge-warn';
-    ui.siteDetail.textContent = `In subscribed list (${publishers}) — grant browser access to activate.`;
+    ui.siteDetail.textContent = `In trusted list (${publishers}). Grant access to sign in here.`;
     ui.siteActivatePanel.classList.remove('hidden');
     return;
   }
@@ -280,7 +281,7 @@ function renderCurrentSite() {
   if (trust.source === 'local' && !currentOriginHasPermission) {
     ui.siteBadge.textContent = 'Access needed';
     ui.siteBadge.className = 'badge badge-warn';
-    ui.siteDetail.textContent = 'Trusted directly — grant browser access to activate.';
+    ui.siteDetail.textContent = 'Trusted — grant browser access to activate.';
     ui.siteConnectPanel.classList.remove('hidden');
     return;
   }
@@ -292,8 +293,8 @@ function renderCurrentSite() {
       ? `Trusted via ${trust.publisherNames.join(', ')}.`
       : 'Trusted directly.';
   ui.siteDetail.textContent = currentState.guestMode
-    ? `${sourceLabel} Guest mode is pausing sharing right now.`
-    : `${sourceLabel} Loads your avatar, saved sites, settings and account automatically.`;
+    ? `${sourceLabel} Guest mode is pausing sharing.`
+    : `${sourceLabel} Account and settings sync automatically.`;
   ui.siteTrustedPanel.classList.remove('hidden');
 }
 
@@ -373,10 +374,18 @@ function renderPendingRequests() {
   }
 }
 
+function updateSitesTotalBadge() {
+  if (!ui.sitesTotalCount || !currentState) return;
+  const siteCount = Object.keys(currentState.grants || {}).length;
+  const listCount = Object.keys(currentState.trustedLists || {}).length;
+  ui.sitesTotalCount.textContent = String(siteCount + listCount);
+}
+
 function renderTrustedSites() {
   ui.grantsList.textContent = '';
   const origins = Object.keys(currentState.grants || {});
   ui.trustedCount.textContent = String(origins.length);
+  updateSitesTotalBadge();
   ui.btnRevokeAll.disabled = origins.length === 0;
 
   if (origins.length === 0) {
@@ -449,6 +458,7 @@ function renderTrustedLists() {
   ui.subscribedLists.textContent = '';
   const lists = Object.values((currentState && currentState.trustedLists) || {});
   ui.listsCount.textContent = String(lists.length);
+  updateSitesTotalBadge();
   ui.btnRefreshAllLists.disabled = lists.length === 0;
 
   if (lists.length === 0) {
@@ -530,10 +540,10 @@ function renderAccount() {
   ui.identityBadge.textContent = signedIn ? 'Signed in' : exists ? 'Signed out' : 'Guest';
   ui.identityBadge.className = signedIn ? 'badge badge-ok' : exists ? 'badge badge-warn' : 'badge badge-muted';
   ui.accountStatus.textContent = signedIn
-    ? 'Signed in automatically on trusted sites.'
+    ? 'Signed in on trusted sites. Stored only in this browser.'
     : exists
-      ? 'Account saved on this browser. Turn Guest off to sign back in.'
-      : 'No account yet. Create one to add mutual friends across trusted sites.';
+      ? 'Account saved in this browser. Turn Guest off to sign in.'
+      : 'Create a local account to add friends and set up a public profile.';
 
   ui.btnGenerateIdentity.classList.toggle('hidden', exists);
   ui.btnAccountSession.classList.toggle('hidden', !exists);
@@ -622,15 +632,15 @@ function renderNostrProfile() {
   if (isVerified) {
     ui.nostrStatusBadge.textContent = 'Linked';
     ui.nostrStatusBadge.className = 'badge badge-ok';
-    ui.nostrStatusText.textContent = 'Verified public profile shared with peers on trusted sites. Works even when relays are offline.';
+    ui.nostrStatusText.textContent = 'Shown to other visitors on trusted sites.';
   } else if (isPendingReadonly) {
     ui.nostrStatusBadge.textContent = 'Pending';
     ui.nostrStatusBadge.className = 'badge badge-warn';
-    ui.nostrStatusText.textContent = 'Read-only Nostr key linked. Add the binding proof to your kind-0 metadata to activate.';
+    ui.nostrStatusText.textContent = 'Add the verification section to your external profile, then click Verify.';
   } else {
     ui.nostrStatusBadge.textContent = 'Off';
     ui.nostrStatusBadge.className = 'badge badge-muted';
-    ui.nostrStatusText.textContent = 'Optional decentralized display name and links shared across sites without a central server.';
+    ui.nostrStatusText.textContent = 'Optional display name and links shared across trusted sites.';
   }
 
   ui.nostrUnlinkedPanel.classList.toggle('hidden', nostrUiStep !== 'summary' || Boolean(np));
@@ -657,10 +667,10 @@ function renderNostrProfile() {
       ? `Published to ${pubCount} relay${pubCount === 1 ? '' : 's'}.`
       : 'Saved locally (relays unavailable or offline). Peer sharing still works.';
     ui.nostrActiveMode.textContent = np.mode === 'readonly'
-      ? 'Mode: Read-only npub'
+      ? 'Mode: Read-only profile link'
       : np.mode === 'imported'
-        ? 'Mode: Imported Nostr key'
-        : 'Mode: Locally generated Nostr key';
+        ? 'Mode: Imported profile key'
+        : 'Mode: Created in this browser';
     ui.nostrActiveNpub.textContent = np.npub || np.pubkey;
     ui.nostrActiveRelays.textContent = `Relays: ${(np.relays || []).join(', ')}`;
   }
@@ -675,7 +685,7 @@ function renderNostrProfile() {
       ui.nostrPreviewHead.classList.add('hidden');
       ui.nostrPreviewPicture.classList.add('hidden');
       ui.nostrPreviewLinks.classList.add('hidden');
-      ui.nostrPreviewKey.textContent = `Read-only Nostr key: ${p.npub}\nA-Worlds account: ${p.fingerprint}`;
+      ui.nostrPreviewKey.textContent = `Profile key: ${p.npub}\nAccount code: ${p.fingerprint}`;
       ui.btnNostrPublish.textContent = 'Link read-only profile';
     } else {
       ui.nostrPreviewHead.classList.remove('hidden');
@@ -691,9 +701,9 @@ function renderNostrProfile() {
       }
       renderLinksList(ui.nostrPreviewLinks, p.profile.links);
       const keyLine = p.isNewKey
-        ? 'Nostr key: New key will be generated locally'
-        : `Nostr key: ${p.npub}`;
-      ui.nostrPreviewKey.textContent = `${keyLine}\nBound A-Worlds account: ${p.fingerprint}`;
+        ? 'Profile key: Created automatically in this browser'
+        : `Profile key: ${p.npub}`;
+      ui.nostrPreviewKey.textContent = `${keyLine}\nAccount code: ${p.fingerprint}`;
       ui.btnNostrPublish.textContent = 'Publish profile';
     }
     ui.nostrPreviewRelays.textContent = `Relays: ${(p.relays || []).join(', ')}`;
@@ -997,7 +1007,7 @@ async function publishNostrProfile() {
       showToast(
         currentNostrProfile.verified
           ? 'Read-only Nostr profile verified and linked.'
-          : 'Read-only key saved. Add the binding JSON to your kind-0 metadata and click Verify.'
+          : 'Read-only link saved. Add the verification section to your profile and click Verify.'
       );
     } else if (reply.publishResult && reply.publishResult.ok) {
       const count = reply.publishResult.publishedRelays.length;

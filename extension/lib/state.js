@@ -1,7 +1,10 @@
 import {
+  DEFAULT_AVATAR_FILTER,
   DEFAULT_LISTEN_ENABLED,
   DEFAULT_MAX_PEER_AVATAR_BYTES,
+  DEFAULT_PERSONAL_SPACE_ENABLED,
   DEFAULT_PORTAL_AUDIENCE,
+  DEFAULT_SHOW_PORTALS,
   DEFAULT_SNAP_ANGLE,
   DEFAULT_SPEED,
   extractHostname,
@@ -9,14 +12,17 @@ import {
   isValidSha256,
   MAX_AVATAR_LIST,
   parseExactOrigin,
+  sanitizeAvatarFilter,
   sanitizeAvatarName,
   sanitizeAvatarStats,
   sanitizeListenEnabled,
   sanitizeMaxPeerAvatarBytes,
   sanitizeName,
+  sanitizePersonalSpaceEnabled,
   sanitizePortalAudience,
   sanitizeRevision,
   sanitizeSelection,
+  sanitizeShowPortals,
   sanitizeSnapAngle,
   sanitizeSpeed,
   validateHttpsUrl
@@ -36,7 +42,7 @@ import {
 } from './trusted-lists.js';
 
 export const STORAGE_KEY = 'awClientStateV1';
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const EXPORT_FORMAT = 'a-worlds-client-export';
 export const MAX_SAVED_SITES = 128;
 export const MAX_HISTORY_ITEMS = 50;
@@ -148,7 +154,10 @@ export function createDefaultState() {
       snapAngle: DEFAULT_SNAP_ANGLE,
       listenEnabled: DEFAULT_LISTEN_ENABLED,
       portalAudience: DEFAULT_PORTAL_AUDIENCE,
-      maxPeerAvatarBytes: DEFAULT_MAX_PEER_AVATAR_BYTES
+      maxPeerAvatarBytes: DEFAULT_MAX_PEER_AVATAR_BYTES,
+      showPortals: DEFAULT_SHOW_PORTALS,
+      personalSpaceEnabled: DEFAULT_PERSONAL_SPACE_ENABLED,
+      avatarFilter: DEFAULT_AVATAR_FILTER
     },
     savedSites: [],
     grants: {},
@@ -202,11 +211,17 @@ export function normalizeState(raw) {
     const listenEnabled = sanitizeListenEnabled(raw.preferences.listenEnabled);
     const portalAudience = sanitizePortalAudience(raw.preferences.portalAudience);
     const maxPeerAvatarBytes = sanitizeMaxPeerAvatarBytes(raw.preferences.maxPeerAvatarBytes);
+    const showPortals = sanitizeShowPortals(raw.preferences.showPortals);
+    const personalSpaceEnabled = sanitizePersonalSpaceEnabled(raw.preferences.personalSpaceEnabled);
+    const avatarFilter = sanitizeAvatarFilter(raw.preferences.avatarFilter);
     if (speed !== null) base.preferences.speed = speed;
     if (snapAngle !== null) base.preferences.snapAngle = snapAngle;
     if (listenEnabled !== null) base.preferences.listenEnabled = listenEnabled;
     if (portalAudience !== null) base.preferences.portalAudience = portalAudience;
     if (maxPeerAvatarBytes !== null) base.preferences.maxPeerAvatarBytes = maxPeerAvatarBytes;
+    if (showPortals !== null) base.preferences.showPortals = showPortals;
+    if (personalSpaceEnabled !== null) base.preferences.personalSpaceEnabled = personalSpaceEnabled;
+    if (avatarFilter !== null) base.preferences.avatarFilter = avatarFilter;
   }
 
   const seenSiteIds = new Set();
@@ -540,6 +555,9 @@ export function updatePreferences(state, patch) {
   let listenEnabled = state.preferences.listenEnabled;
   let portalAudience = state.preferences.portalAudience;
   let maxPeerAvatarBytes = state.preferences.maxPeerAvatarBytes;
+  let showPortals = state.preferences.showPortals;
+  let personalSpaceEnabled = state.preferences.personalSpaceEnabled;
+  let avatarFilter = state.preferences.avatarFilter;
   let changed = false;
 
   if (patch.speed !== undefined) {
@@ -572,6 +590,24 @@ export function updatePreferences(state, patch) {
     if (parsed !== maxPeerAvatarBytes) changed = true;
     maxPeerAvatarBytes = parsed;
   }
+  if (patch.showPortals !== undefined) {
+    const parsed = sanitizeShowPortals(patch.showPortals);
+    if (parsed === null) return { ok: false, error: 'Show portals must be true or false.' };
+    if (parsed !== showPortals) changed = true;
+    showPortals = parsed;
+  }
+  if (patch.personalSpaceEnabled !== undefined) {
+    const parsed = sanitizePersonalSpaceEnabled(patch.personalSpaceEnabled);
+    if (parsed === null) return { ok: false, error: 'Personal space must be true or false.' };
+    if (parsed !== personalSpaceEnabled) changed = true;
+    personalSpaceEnabled = parsed;
+  }
+  if (patch.avatarFilter !== undefined) {
+    const parsed = sanitizeAvatarFilter(patch.avatarFilter);
+    if (parsed === null) return { ok: false, error: 'Avatar filter is not valid.' };
+    if (parsed !== avatarFilter) changed = true;
+    avatarFilter = parsed;
+  }
 
   return {
     ok: true,
@@ -579,7 +615,16 @@ export function updatePreferences(state, patch) {
     state: {
       ...state,
       revision: changed ? nextRevision(state) : state.revision,
-      preferences: { speed, snapAngle, listenEnabled, portalAudience, maxPeerAvatarBytes }
+      preferences: {
+        speed,
+        snapAngle,
+        listenEnabled,
+        portalAudience,
+        maxPeerAvatarBytes,
+        showPortals,
+        personalSpaceEnabled,
+        avatarFilter
+      }
     }
   };
 }
@@ -881,7 +926,10 @@ export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilitie
       snapAngle: state.preferences.snapAngle,
       listenEnabled: state.preferences.listenEnabled,
       portalAudience: state.preferences.portalAudience,
-      maxPeerAvatarBytes: state.preferences.maxPeerAvatarBytes
+      maxPeerAvatarBytes: state.preferences.maxPeerAvatarBytes,
+      showPortals: state.preferences.showPortals,
+      personalSpaceEnabled: state.preferences.personalSpaceEnabled,
+      avatarFilter: state.preferences.avatarFilter
     };
   }
 
@@ -960,7 +1008,10 @@ export function exportState(state, clock) {
       snapAngle: state.preferences.snapAngle,
       listenEnabled: state.preferences.listenEnabled,
       portalAudience: state.preferences.portalAudience,
-      maxPeerAvatarBytes: state.preferences.maxPeerAvatarBytes
+      maxPeerAvatarBytes: state.preferences.maxPeerAvatarBytes,
+      showPortals: state.preferences.showPortals,
+      personalSpaceEnabled: state.preferences.personalSpaceEnabled,
+      avatarFilter: state.preferences.avatarFilter
     },
     savedSites: state.savedSites.map(({ id, name, url, addedAt }) => ({ id, name, url, addedAt })),
     contacts: Object.fromEntries(
@@ -986,6 +1037,7 @@ export function importState(currentState, rawPayload) {
     rawPayload.schemaVersion !== 1 &&
     rawPayload.schemaVersion !== 2 &&
     rawPayload.schemaVersion !== 3 &&
+    rawPayload.schemaVersion !== 4 &&
     rawPayload.schemaVersion !== SCHEMA_VERSION
   ) {
     return { ok: false, error: 'Unsupported backup schema version.' };

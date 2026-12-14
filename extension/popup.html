@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>A-Worlds Personal Client</title>
+  <title>A-Worlds Helper</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -12,17 +12,17 @@
       <img src="icons/icon48.png" width="22" height="22" alt="">
       <div>
         <h1>A-Worlds</h1>
-        <p class="subtitle">Personal Client</p>
+        <p class="subtitle">Site trust &amp; account helper</p>
       </div>
     </div>
-    <label class="guest-toggle" title="Pause all sharing and fall back to guest mode">
+    <label class="guest-toggle" title="Pause all sharing and visit as guest">
       <input type="checkbox" id="toggle-guest">
       <span>Guest</span>
     </label>
   </header>
 
   <div id="guest-banner" class="banner banner-warn hidden" role="status">
-    Guest session active. No avatar, preferences, or saved sites are shared.
+    Guest mode active. Sites see a guest with no account, avatar or saved sites.
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
@@ -33,166 +33,84 @@
         <span class="label">Current site</span>
         <strong id="site-origin" class="mono">Checking tab…</strong>
       </div>
-      <span id="site-badge" class="badge badge-muted">Not connected</span>
+      <span id="site-badge" class="badge badge-muted">Guest</span>
     </div>
     <p id="site-detail" class="muted small"></p>
 
-    <div id="site-connect-panel" class="hidden">
-      <fieldset class="cap-grid">
-        <legend class="sr-only">Capabilities to share with this site</legend>
-        <label class="check"><input type="checkbox" id="new-cap-avatar" checked> Avatar</label>
-        <label class="check"><input type="checkbox" id="new-cap-preferences" checked> Comfort</label>
-        <label class="check"><input type="checkbox" id="new-cap-destination" checked> Send site</label>
-        <label class="check"><input type="checkbox" id="new-cap-identity"> Account</label>
-      </fieldset>
-      <div class="row-actions">
-        <button id="btn-allow-site" class="btn btn-primary" type="button">Allow this site</button>
-        <button id="btn-save-tab-top" class="btn btn-ghost" type="button">Save this site</button>
-      </div>
+    <div id="site-connect-panel" class="row-actions hidden">
+      <button id="btn-trust-site" class="btn btn-primary full-width" type="button">Trust this site</button>
     </div>
 
-    <div id="site-granted-panel" class="hidden">
-      <div class="cap-grid">
-        <label class="check"><input type="checkbox" id="grant-cap-avatar"> Avatar</label>
-        <label class="check"><input type="checkbox" id="grant-cap-preferences"> Comfort</label>
-        <label class="check"><input type="checkbox" id="grant-cap-destination"> Send site</label>
-        <label class="check"><input type="checkbox" id="grant-cap-identity"> Account</label>
-      </div>
-      <div class="field-inline">
-        <label for="site-avatar-select" class="small muted">Avatar for this site</label>
-        <select id="site-avatar-select" class="select"></select>
-      </div>
-      <div class="row-actions">
-        <button id="btn-save-tab-granted" class="btn btn-ghost" type="button">Save this site</button>
-        <button id="btn-revoke-site" class="btn btn-danger" type="button">Revoke site</button>
-      </div>
+    <div id="site-trusted-panel" class="row-actions hidden">
+      <button id="btn-remove-trust" class="btn btn-danger full-width" type="button">Remove trust</button>
     </div>
+
+    <p class="small muted menu-hint">Change your avatar, saved sites and settings in the in-game menu (M).</p>
   </section>
 
-  <nav class="tabs" role="tablist" aria-label="Sections">
-    <button class="tab active" data-tab="wardrobe" role="tab" aria-selected="true" type="button">Wardrobe</button>
-    <button class="tab" data-tab="comfort" role="tab" aria-selected="false" type="button">Comfort</button>
-    <button class="tab" data-tab="identity" role="tab" aria-selected="false" type="button">Account</button>
-    <button class="tab" data-tab="sites" role="tab" aria-selected="false" type="button">Saved</button>
-    <button class="tab" data-tab="data" role="tab" aria-selected="false" type="button">Privacy</button>
-  </nav>
+  <section id="pending-requests-card" class="card hidden" aria-label="Pending friend requests">
+    <span class="label">Friend requests</span>
+    <ul id="pending-requests-list" class="item-list"></ul>
+  </section>
 
-  <main class="panels">
-    <section id="panel-wardrobe" class="panel" role="tabpanel">
+  <details id="section-trusted" class="card collapsible">
+    <summary>
+      <span>Trusted sites</span>
+      <span id="trusted-count" class="badge badge-muted">0</span>
+    </summary>
+    <div class="collapsible-body">
       <div class="panel-head">
-        <span class="small muted" id="active-avatar-summary">Active: Guest robot</span>
-        <button id="btn-use-robot" class="btn btn-xs btn-ghost" type="button">Use robot</button>
+        <span class="small muted">Trusted sites load your avatar, account and settings automatically.</span>
+        <button id="btn-revoke-all" class="btn btn-xs btn-danger" type="button">Revoke all</button>
       </div>
-      <ul id="wardrobe-list" class="item-list"></ul>
-      <form id="form-add-avatar" class="stack-form" novalidate>
-        <input id="avatar-name" class="input" type="text" maxlength="48" placeholder="Avatar name (e.g. Eris)" required>
-        <input id="avatar-url" class="input mono" type="url" maxlength="2048" placeholder="https://example.com/eris.glb" required>
-        <button class="btn btn-primary" type="submit">Add public avatar</button>
-      </form>
-    </section>
+      <ul id="grants-list" class="item-list"></ul>
+    </div>
+  </details>
 
-    <section id="panel-comfort" class="panel hidden" role="tabpanel">
-      <div class="field-block">
-        <div class="panel-head">
-          <label for="pref-speed" class="label">Walk speed</label>
-          <strong id="pref-speed-value" class="mono">3.2 m/s</strong>
-        </div>
-        <input id="pref-speed" class="range" type="range" min="1" max="5" step="0.1" value="3.2">
-        <div class="range-ticks small muted"><span>1.0</span><span>3.0</span><span>5.0</span></div>
-      </div>
-
-      <div class="field-block">
-        <span class="label">VR snap turn</span>
-        <div class="segmented" role="group" aria-label="Snap turn angle">
-          <button type="button" class="seg-btn" data-angle="15">15°</button>
-          <button type="button" class="seg-btn" data-angle="30">30°</button>
-          <button type="button" class="seg-btn" data-angle="45">45°</button>
-        </div>
-      </div>
-      <p class="small muted">Changes apply right away to open approved sites with Comfort enabled.</p>
-    </section>
-
-
-    <section id="panel-identity" class="panel hidden" role="tabpanel">
-      <div class="subblock">
-        <div class="panel-head">
-          <span class="label">My profile</span>
-          <span id="identity-badge" class="badge badge-muted">Guest</span>
-        </div>
-        <p class="small muted">This account lives only in this browser profile. Removing the extension or clearing its data loses it permanently. There is no recovery service or account backup.</p>
-        <p id="account-status" class="small"></p>
+  <details id="section-account" class="card collapsible">
+    <summary>
+      <span>Account &amp; data</span>
+      <span id="identity-badge" class="badge badge-muted">Guest</span>
+    </summary>
+    <div class="collapsible-body">
+      <p id="account-status" class="small"></p>
+      <p class="small muted">Your account lives only in this browser profile. Clearing extension data removes it permanently.</p>
+      <div class="row-actions">
         <button id="btn-generate-identity" class="btn btn-primary" type="button">Create account</button>
         <button id="account-session" class="btn btn-ghost hidden" type="button">Sign out</button>
-        <details id="account-details" class="hidden">
-          <summary>Verification details</summary>
-          <p class="small">Compare this ECDSA P-256 fingerprint with friends outside the site. Sites with account access can link your visits.</p>
-          <p id="identity-fingerprint" class="small mono"></p>
-        </details>
       </div>
-
-      <div id="pending-requests-block" class="subblock hidden">
-        <span class="label">Pending friend requests</span>
-        <ul id="pending-requests-list" class="item-list"></ul>
-      </div>
-
-      <div id="tab-peers-block" class="subblock hidden">
-        <span class="label">Verified people in this tab</span>
-        <ul id="tab-peers-list" class="item-list"></ul>
-      </div>
+      <details id="account-details" class="nested-details hidden">
+        <summary>Verification details</summary>
+        <p class="small muted">Compare this fingerprint with friends outside the site.</p>
+        <p id="identity-fingerprint" class="small mono"></p>
+      </details>
 
       <div class="subblock">
         <span class="label">Friends</span>
-        <p class="small muted">Friendship requires mutual approval. Full contacts are never sent to webpages.</p>
+        <p class="small muted">Mutual approval required. Full lists stay private in this helper.</p>
         <ul id="contacts-list" class="item-list"></ul>
       </div>
-    </section>
-
-    <section id="panel-sites" class="panel hidden" role="tabpanel">
-      <div class="panel-head">
-        <span class="small muted">Saved sites stay private until you send one.</span>
-        <button id="btn-save-current" class="btn btn-xs btn-ghost" type="button">Save this site</button>
-      </div>
-      <ul id="saved-sites-list" class="item-list"></ul>
-      <form id="form-add-site" class="stack-form" novalidate>
-        <input id="saved-url" class="input mono" type="url" maxlength="2048" placeholder="https://greenhouse.arteeh.com/" required>
-        <button class="btn btn-primary" type="submit">Save site</button>
-      </form>
-    </section>
-
-    <section id="panel-data" class="panel hidden" role="tabpanel">
-      <div class="subblock">
-        <div class="panel-head">
-          <span class="label">Approved sites</span>
-          <button id="btn-revoke-all" class="btn btn-xs btn-danger" type="button">Revoke all</button>
-        </div>
-        <ul id="grants-list" class="item-list"></ul>
-      </div>
 
       <div class="subblock">
-        <div class="panel-head">
-          <label class="check"><input type="checkbox" id="toggle-history"> Opt-in visit history</label>
-          <button id="btn-clear-history" class="btn btn-xs btn-ghost" type="button">Clear</button>
-        </div>
-        <p id="history-summary" class="small muted">Off. Never shared with webpages.</p>
-        <ul id="history-list" class="item-list compact hidden"></ul>
-      </div>
-
-      <div class="subblock">
-        <span class="label">Local data</span>
+        <span class="label">Backup</span>
         <div class="row-actions">
           <button id="btn-export" class="btn btn-ghost" type="button">Export JSON</button>
           <button id="btn-import" class="btn btn-ghost" type="button">Import JSON</button>
           <input id="file-import" type="file" accept="application/json,.json" class="hidden">
         </div>
-        <details>
-          <summary>Permanent deletion</summary>
-          <p class="small">Removing your account cannot be undone. Friends will need to add you again. Sign out instead to keep your account.</p>
-          <button id="btn-delete-identity" class="btn btn-danger hidden" type="button">Delete account</button>
-          <button id="btn-delete-all" class="btn btn-danger full-width" type="button">Delete all local data</button>
-        </details>
       </div>
-    </section>
-  </main>
+
+      <details class="nested-details">
+        <summary>Permanent deletion</summary>
+        <p class="small muted">Deleting your account cannot be undone. Friends will need to add you again.</p>
+        <div class="stack-actions">
+          <button id="btn-delete-identity" class="btn btn-danger hidden" type="button">Delete account</button>
+          <button id="btn-delete-all" class="btn btn-danger" type="button">Delete all local data</button>
+        </div>
+      </details>
+    </div>
+  </details>
+
   <dialog id="delete-confirmation">
     <form method="dialog">
       <strong id="delete-title"></strong>

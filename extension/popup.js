@@ -1,823 +1,512 @@
 import {
   originToHostPattern,
-  parseExactOrigin,
-  sanitizeName,
-  validateHttpsUrl
+  parseExactOrigin
 } from './lib/protocol.js';
 
-const $ = (id) => document.getElementById(id);
+const ui = {
+  toggleGuest: document.getElementById('toggle-guest'),
+  guestBanner: document.getElementById('guest-banner'),
+  toast: document.getElementById('toast'),
+
+  siteOrigin: document.getElementById('site-origin'),
+  siteBadge: document.getElementById('site-badge'),
+  siteDetail: document.getElementById('site-detail'),
+  siteConnectPanel: document.getElementById('site-connect-panel'),
+  siteTrustedPanel: document.getElementById('site-trusted-panel'),
+  btnTrustSite: document.getElementById('btn-trust-site'),
+  btnRemoveTrust: document.getElementById('btn-remove-trust'),
+
+  pendingRequestsCard: document.getElementById('pending-requests-card'),
+  pendingRequestsList: document.getElementById('pending-requests-list'),
+
+  trustedCount: document.getElementById('trusted-count'),
+  grantsList: document.getElementById('grants-list'),
+  btnRevokeAll: document.getElementById('btn-revoke-all'),
+
+  identityBadge: document.getElementById('identity-badge'),
+  accountStatus: document.getElementById('account-status'),
+  identityFingerprint: document.getElementById('identity-fingerprint'),
+  accountDetails: document.getElementById('account-details'),
+  btnGenerateIdentity: document.getElementById('btn-generate-identity'),
+  btnAccountSession: document.getElementById('account-session'),
+  contactsList: document.getElementById('contacts-list'),
+
+  btnExport: document.getElementById('btn-export'),
+  btnImport: document.getElementById('btn-import'),
+  fileImport: document.getElementById('file-import'),
+  btnDeleteIdentity: document.getElementById('btn-delete-identity'),
+  btnDeleteAll: document.getElementById('btn-delete-all'),
+  deleteDialog: document.getElementById('delete-confirmation'),
+  deleteTitle: document.getElementById('delete-title'),
+  deleteLoss: document.getElementById('delete-loss')
+};
 
 let currentState = null;
-let activeTab = null;
-let activeOrigin = null;
-let activePageInfo = null;
-let identityInfo = { exists: false, keyId: null, fingerprint: null, createdAt: null };
-let pendingRequests = [];
-let activeTabPeers = [];
+let currentIdentity = { exists: false, keyId: null, fingerprint: null, createdAt: null };
+let currentPendingRequests = [];
+let currentTab = { id: null, url: null, origin: null };
 let toastTimer = null;
 
-function showToast(message, kind = 'info') {
-  const el = $('toast');
-  el.textContent = message;
-  el.className = `toast ${kind === 'error' ? 'error' : kind === 'ok' ? 'ok' : ''}`;
-  clearTimeout(toastTimer);
+function showToast(text, kind = 'ok') {
+  ui.toast.textContent = text;
+  ui.toast.classList.remove('hidden', 'toast-ok', 'toast-error');
+  ui.toast.classList.add(kind === 'error' ? 'toast-error' : 'toast-ok');
+  if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
-    el.classList.add('hidden');
+    ui.toast.classList.add('hidden');
   }, 3600);
 }
 
-async function send(type, payload = {}) {
-  return chrome.runtime.sendMessage({ type, ...payload });
+async function sendCommand(payload) {
+  const reply = await chrome.runtime.sendMessage(payload);
+  if (!reply || !reply.ok) {
+    throw new Error(reply && reply.error ? reply.error : 'Request failed.');
+  }
+  return reply;
+}
+
+async function confirmDeletion(title, loss) {
+  ui.deleteTitle.textContent = title;
+  ui.deleteLoss.textContent = loss;
+  return new Promise((resolve) => {
+    ui.deleteDialog.addEventListener(
+      'close',
+      () => resolve(ui.deleteDialog.returnValue === 'delete'),
+      { once: true }
+    );
+    ui.deleteDialog.showModal();
+  });
+}
+
+async function detectActiveTab() {
+  try {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs && tabs[0];
+    if (!tab || typeof tab.id !== 'number') {
+      return { id: null, url: null, origin: null };
+    }
+    const origin = parseExactOrigin(tab.url);
+    return {
+      id: tab.id,
+      url: typeof tab.url === 'string' ? tab.url : null,
+      origin
+    };
+  } catch {
+    return { id: null, url: null, origin: null };
+  }
 }
 
 async function refresh() {
-  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  activeTab = tabs && tabs[0] ? tabs[0] : null;
-  activeOrigin = activeTab && activeTab.url ? parseExactOrigin(activeTab.url) : null;
-
-  const res = await send('aw-ext:get-state', {
-    tabId: activeTab ? activeTab.id : -1
+  currentTab = await detectActiveTab();
+  const reply = await sendCommand({
+    type: 'aw-ext:get-state',
+    tabId: currentTab.id
   });
-  if (!res || !res.ok) {
-    showToast((res && res.error) || 'Failed to load client state.', 'error');
-    return;
-  }
-  currentState = res.state;
-  activePageInfo = res.pageInfo || null;
-  identityInfo = res.identity || { exists: false, keyId: null, fingerprint: null, createdAt: null };
-  pendingRequests = Array.isArray(res.pendingRequests) ? res.pendingRequests : [];
-  activeTabPeers = Array.isArray(res.activeTabPeers) ? res.activeTabPeers : [];
+  currentState = reply.state;
+  currentIdentity = reply.identity || { exists: false, keyId: null, fingerprint: null, createdAt: null };
+  currentPendingRequests = Array.isArray(reply.pendingRequests) ? reply.pendingRequests : [];
   render();
 }
 
-function renderSiteCard() {
-  const originEl = $('site-origin');
-  const badgeEl = $('site-badge');
-  const detailEl = $('site-detail');
-  const connectPanel = $('site-connect-panel');
-  const grantedPanel = $('site-granted-panel');
+function render() {
+  if (!currentState) return;
+  renderHeader();
+  renderCurrentSite();
+  renderPendingRequests();
+  renderTrustedSites();
+  renderAccount();
+}
 
-  if (!activeOrigin) {
-    originEl.textContent = activeTab && activeTab.url ? activeTab.url : 'No active webpage';
-    badgeEl.textContent = 'HTTPS only';
-    badgeEl.className = 'badge badge-muted';
-    detailEl.textContent = 'Open an https:// A-Worlds site to connect.';
-    connectPanel.classList.add('hidden');
-    grantedPanel.classList.add('hidden');
+function renderHeader() {
+  ui.toggleGuest.checked = Boolean(currentState.guestMode);
+  ui.guestBanner.classList.toggle('hidden', !currentState.guestMode);
+}
+
+function renderCurrentSite() {
+  const origin = currentTab.origin;
+  if (!origin) {
+    ui.siteOrigin.textContent = 'Unavailable on this page';
+    ui.siteBadge.textContent = 'Unavailable';
+    ui.siteBadge.className = 'badge badge-muted';
+    ui.siteDetail.textContent = 'Only https:// sites can be trusted.';
+    ui.siteConnectPanel.classList.add('hidden');
+    ui.siteTrustedPanel.classList.add('hidden');
     return;
   }
 
-  originEl.textContent = activeOrigin;
-  const grant = currentState.grants[activeOrigin];
+  ui.siteOrigin.textContent = origin;
+  const grant = currentState.grants[origin];
 
   if (!grant) {
-    badgeEl.textContent = 'Not connected';
-    badgeEl.className = 'badge badge-muted';
-    detailEl.textContent = 'This site has no access until you click Allow.';
-    connectPanel.classList.remove('hidden');
-    grantedPanel.classList.add('hidden');
+    ui.siteBadge.textContent = 'Guest';
+    ui.siteBadge.className = 'badge badge-muted';
+    ui.siteDetail.textContent = 'Visiting as guest. No account, friends, avatar or saved sites are disclosed.';
+    ui.siteConnectPanel.classList.remove('hidden');
+    ui.siteTrustedPanel.classList.add('hidden');
     return;
   }
 
-  connectPanel.classList.add('hidden');
-  grantedPanel.classList.remove('hidden');
+  ui.siteConnectPanel.classList.add('hidden');
+  ui.siteTrustedPanel.classList.remove('hidden');
 
   if (currentState.guestMode) {
-    badgeEl.textContent = 'Guest mode';
-    badgeEl.className = 'badge badge-warn';
-    detailEl.textContent = 'Paused while Guest session is active.';
+    ui.siteBadge.textContent = 'Guest override';
+    ui.siteBadge.className = 'badge badge-warn';
+    ui.siteDetail.textContent = 'Trusted, but Guest mode is on. Turn Guest off to return as yourself.';
   } else {
-    badgeEl.textContent = 'Connected';
-    badgeEl.className = 'badge badge-ok';
-    if (activePageInfo && activePageInfo.hasRequested) {
-      const caps = activePageInfo.capabilities.length
-        ? activePageInfo.capabilities.join(', ')
-        : 'none';
-      detailEl.textContent = `Page requested: ${caps}.`;
-    } else {
-      detailEl.textContent = 'Approved. Waiting for an A-Worlds client request (inert on regular pages).';
-    }
+    ui.siteBadge.textContent = 'Trusted';
+    ui.siteBadge.className = 'badge badge-ok';
+    ui.siteDetail.textContent = 'Your avatar, account, saved sites and preferences apply automatically. Microphone stays off until you enable it.';
   }
-
-  $('grant-cap-avatar').checked = Boolean(grant.capabilities.avatar);
-  $('grant-cap-preferences').checked = Boolean(grant.capabilities.preferences);
-  $('grant-cap-destination').checked = Boolean(grant.capabilities.destination);
-  $('grant-cap-identity').checked = Boolean(grant.capabilities.identity);
-
-  const select = $('site-avatar-select');
-  select.textContent = '';
-  const defaultOpt = document.createElement('option');
-  defaultOpt.value = '';
-  const activeAv = currentState.wardrobe.find((a) => a.id === currentState.activeAvatarId);
-  defaultOpt.textContent = activeAv ? `Active (${activeAv.name})` : 'Active (Guest robot)';
-  select.appendChild(defaultOpt);
-
-  for (const avatar of currentState.wardrobe) {
-    const opt = document.createElement('option');
-    opt.value = avatar.id;
-    opt.textContent = avatar.name;
-    select.appendChild(opt);
-  }
-  select.value = grant.avatarId || '';
 }
 
-function renderWardrobe() {
-  const list = $('wardrobe-list');
-  const summary = $('active-avatar-summary');
-  list.textContent = '';
+function renderPendingRequests() {
+  ui.pendingRequestsList.textContent = '';
+  const hasPending = currentPendingRequests.length > 0;
+  ui.pendingRequestsCard.classList.toggle('hidden', !hasPending);
+  if (!hasPending) return;
 
-  const activeAv = currentState.wardrobe.find((a) => a.id === currentState.activeAvatarId);
-  summary.textContent = activeAv ? `Active: ${activeAv.name}` : 'Active: Guest robot';
-  $('btn-use-robot').disabled = !activeAv;
+  for (const req of currentPendingRequests) {
+    const li = document.createElement('li');
+    li.className = 'item-row';
 
-  if (currentState.wardrobe.length === 0) {
+    const main = document.createElement('div');
+    main.className = 'item-main';
+    const title = document.createElement('span');
+    title.className = 'item-title';
+    title.textContent = req.label ? `${req.label} (${req.direction})` : `Friend request (${req.direction})`;
+    const sub = document.createElement('span');
+    sub.className = 'item-sub mono';
+    sub.textContent = `${req.fingerprint} · ${req.origin}`;
+    main.append(title, sub);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    const btnAccept = document.createElement('button');
+    btnAccept.type = 'button';
+    btnAccept.className = 'btn btn-xs btn-primary';
+    btnAccept.textContent = 'Accept';
+    btnAccept.addEventListener('click', () => acceptFriendRequest(req));
+
+    const btnDismiss = document.createElement('button');
+    btnDismiss.type = 'button';
+    btnDismiss.className = 'btn btn-xs btn-ghost';
+    btnDismiss.textContent = 'Ignore';
+    btnDismiss.addEventListener('click', () => dismissFriendRequest(req.id));
+
+    actions.append(btnAccept, btnDismiss);
+    li.append(main, actions);
+    ui.pendingRequestsList.append(li);
+  }
+}
+
+function renderTrustedSites() {
+  ui.grantsList.textContent = '';
+  const origins = Object.keys(currentState.grants || {});
+  ui.trustedCount.textContent = String(origins.length);
+  ui.btnRevokeAll.disabled = origins.length === 0;
+
+  if (origins.length === 0) {
     const empty = document.createElement('li');
-    empty.className = 'empty-state';
-    empty.textContent = 'No public avatars saved yet. Add an HTTPS .glb or .vrm URL below.';
-    list.appendChild(empty);
+    empty.className = 'empty-row';
+    empty.textContent = 'No trusted sites yet.';
+    ui.grantsList.append(empty);
     return;
   }
 
-  for (const avatar of currentState.wardrobe) {
-    const isActive = avatar.id === currentState.activeAvatarId;
+  for (const origin of origins) {
     const li = document.createElement('li');
-    li.className = `item${isActive ? ' active' : ''}`;
+    li.className = 'item-row';
 
-    const text = document.createElement('div');
-    text.className = 'item-text';
+    const main = document.createElement('div');
+    main.className = 'item-main';
     const title = document.createElement('span');
-    title.className = 'item-title truncate';
-    title.textContent = avatar.name;
-    const sub = document.createElement('span');
-    sub.className = 'item-sub mono truncate';
-    sub.textContent = avatar.url;
-    text.append(title, sub);
+    title.className = 'item-title mono';
+    title.textContent = origin;
+    main.append(title);
 
     const actions = document.createElement('div');
     actions.className = 'item-actions';
+    const btnRevoke = document.createElement('button');
+    btnRevoke.type = 'button';
+    btnRevoke.className = 'btn btn-xs btn-danger';
+    btnRevoke.textContent = 'Remove';
+    btnRevoke.addEventListener('click', () => revokeOrigin(origin));
+    actions.append(btnRevoke);
 
-    const selectBtn = document.createElement('button');
-    selectBtn.type = 'button';
-    selectBtn.className = `btn btn-xs ${isActive ? 'btn-primary' : 'btn-ghost'}`;
-    selectBtn.textContent = isActive ? 'Selected' : 'Use';
-    selectBtn.disabled = isActive;
-    selectBtn.addEventListener('click', async () => {
-      const res = await send('aw-ext:select-avatar', { id: avatar.id });
-      if (!res.ok) return showToast(res.error, 'error');
-      currentState = res.state;
-      render();
-      showToast(`Selected ${avatar.name}.`, 'ok');
-    });
-
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.className = 'btn btn-xs btn-danger';
-    delBtn.textContent = 'Del';
-    delBtn.addEventListener('click', async () => {
-      const res = await send('aw-ext:remove-avatar', { id: avatar.id });
-      if (!res.ok) return showToast(res.error, 'error');
-      currentState = res.state;
-      render();
-      showToast(`Removed ${avatar.name}.`);
-    });
-
-    actions.append(selectBtn, delBtn);
-    li.append(text, actions);
-    list.appendChild(li);
+    li.append(main, actions);
+    ui.grantsList.append(li);
   }
 }
 
-function renderComfort() {
-  const speed = currentState.preferences.speed;
-  const snapAngle = currentState.preferences.snapAngle;
-  $('pref-speed').value = String(speed);
-  $('pref-speed-value').textContent = `${speed.toFixed(1)} m/s`;
+function renderAccount() {
+  const exists = Boolean(currentIdentity && currentIdentity.exists);
+  const signedIn = exists && !currentState.guestMode;
+  ui.identityBadge.textContent = signedIn ? 'Signed in' : exists ? 'Signed out' : 'Guest';
+  ui.identityBadge.className = signedIn ? 'badge badge-ok' : exists ? 'badge badge-warn' : 'badge badge-muted';
+  ui.accountStatus.textContent = signedIn
+    ? 'Signed in automatically on trusted sites.'
+    : exists
+      ? 'Account saved on this browser. Turn Guest off to sign back in.'
+      : 'No account yet. Create one to add mutual friends across trusted sites.';
 
-  for (const btn of document.querySelectorAll('.seg-btn')) {
-    const angle = Number(btn.dataset.angle);
-    btn.classList.toggle('active', angle === snapAngle);
-  }
-}
+  ui.btnGenerateIdentity.classList.toggle('hidden', exists);
+  ui.btnAccountSession.classList.toggle('hidden', !exists);
+  ui.btnAccountSession.textContent = currentState.guestMode ? 'Sign in' : 'Sign out';
+  ui.btnDeleteIdentity.classList.toggle('hidden', !exists);
+  ui.accountDetails.classList.toggle('hidden', !exists);
+  ui.identityFingerprint.textContent = exists ? currentIdentity.fingerprint || '' : '';
 
-function renderSavedSites() {
-  const list = $('saved-sites-list');
-  list.textContent = '';
-
-  const grant = activeOrigin ? currentState.grants[activeOrigin] : null;
-  const canSendDestination = Boolean(
-    activeOrigin && activeTab && grant && grant.capabilities.destination && !currentState.guestMode
-  );
-  $('btn-save-current').disabled = !activeOrigin;
-
-  if (currentState.savedSites.length === 0) {
-    const empty = document.createElement('li');
-    empty.className = 'empty-state';
-    empty.textContent = 'No saved sites yet. Save this site or add an HTTPS world.';
-    list.appendChild(empty);
-    return;
-  }
-
-  for (const site of currentState.savedSites) {
-    const li = document.createElement('li');
-    li.className = 'item';
-
-    const text = document.createElement('div');
-    text.className = 'item-text';
-    const title = document.createElement('span');
-    title.className = 'item-title truncate';
-    title.textContent = site.name;
-    const sub = document.createElement('span');
-    sub.className = 'item-sub mono truncate';
-    sub.textContent = site.url;
-    text.append(title, sub);
-
-    const actions = document.createElement('div');
-    actions.className = 'item-actions';
-
-    const sendBtn = document.createElement('button');
-    sendBtn.type = 'button';
-    sendBtn.className = 'btn btn-xs btn-primary';
-    sendBtn.textContent = 'Send';
-    sendBtn.disabled = !canSendDestination;
-    sendBtn.title = canSendDestination
-      ? `Send only "${site.name}" to ${activeOrigin}`
-      : 'Approve this site with "Send site" enabled to share one destination';
-    sendBtn.addEventListener('click', async () => {
-      const res = await send('aw-ext:send-destination', {
-        tabId: activeTab.id,
-        origin: activeOrigin,
-        siteId: site.id
-      });
-      if (!res.ok) return showToast(res.error, 'error');
-      showToast(`Sent "${site.name}" to ${activeOrigin}.`, 'ok');
-    });
-
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.className = 'btn btn-xs btn-danger';
-    delBtn.textContent = 'Del';
-    delBtn.addEventListener('click', async () => {
-      const res = await send('aw-ext:remove-saved-site', { id: site.id });
-      if (!res.ok) return showToast(res.error, 'error');
-      currentState = res.state;
-      render();
-      showToast(`Removed ${site.name}.`);
-    });
-
-    actions.append(sendBtn, delBtn);
-    li.append(text, actions);
-    list.appendChild(li);
-  }
-}
-
-function renderPrivacyPanel() {
-  const grantsList = $('grants-list');
-  grantsList.textContent = '';
-  const grants = Object.values(currentState.grants);
-  $('btn-revoke-all').disabled = grants.length === 0;
-
-  if (grants.length === 0) {
-    const empty = document.createElement('li');
-    empty.className = 'empty-state';
-    empty.textContent = 'No approved sites. The extension has zero site access.';
-    grantsList.appendChild(empty);
-  } else {
-    for (const grant of grants) {
-      const li = document.createElement('li');
-      li.className = 'item';
-
-      const text = document.createElement('div');
-      text.className = 'item-text';
-      const title = document.createElement('span');
-      title.className = 'item-title mono truncate';
-      title.textContent = grant.origin;
-      const enabledCaps = Object.entries(grant.capabilities)
-        .filter(([, v]) => v)
-        .map(([k]) => k);
-      const sub = document.createElement('span');
-      sub.className = 'item-sub';
-      sub.textContent = enabledCaps.length ? `Grants: ${enabledCaps.join(', ')}` : 'All grants off';
-      text.append(title, sub);
-
-      const revokeBtn = document.createElement('button');
-      revokeBtn.type = 'button';
-      revokeBtn.className = 'btn btn-xs btn-danger';
-      revokeBtn.textContent = 'Revoke';
-      revokeBtn.addEventListener('click', async () => {
-        const res = await send('aw-ext:revoke-origin', { origin: grant.origin });
-        if (!res.ok) return showToast(res.error, 'error');
-        currentState = res.state;
-        render();
-        showToast(`Revoked ${grant.origin}.`);
-      });
-
-      li.append(text, revokeBtn);
-      grantsList.appendChild(li);
-    }
-  }
-
-  $('toggle-history').checked = Boolean(currentState.historyEnabled);
-  const histList = $('history-list');
-  histList.textContent = '';
-  const count = currentState.history.length;
-  $('btn-clear-history').disabled = count === 0;
-
-  if (!currentState.historyEnabled) {
-    $('history-summary').textContent = 'Off (opt-in only). Never shared with webpages.';
-    histList.classList.add('hidden');
-  } else if (count === 0) {
-    $('history-summary').textContent = 'On. No approved A-Worlds visits recorded yet. Never shared.';
-    histList.classList.add('hidden');
-  } else {
-    $('history-summary').textContent = `${count} local visit${count === 1 ? '' : 's'}. Never shared with webpages.`;
-    histList.classList.remove('hidden');
-    for (const entry of currentState.history.slice(0, 8)) {
-      const li = document.createElement('li');
-      li.className = 'item';
-      const text = document.createElement('div');
-      text.className = 'item-text';
-      const title = document.createElement('span');
-      title.className = 'item-title truncate';
-      title.textContent = entry.title;
-      const sub = document.createElement('span');
-      sub.className = 'item-sub mono truncate';
-      sub.textContent = entry.origin;
-      text.append(title, sub);
-      li.appendChild(text);
-      histList.appendChild(li);
-    }
-  }
-
-}
-
-async function confirmDeletion(all) {
-  const dialog = $('delete-confirmation');
-  $('delete-title').textContent = all ? 'Delete everything?' : 'Delete your account?';
-  $('delete-loss').textContent = all
-    ? 'Your account, friends, saved sites and all extension settings will be lost forever.'
-    : 'This account cannot be recovered. Friends will no longer recognize you. Your local settings and contact list will stay.';
-  dialog.returnValue = 'cancel';
-  const closed = new Promise(resolve => {
-    dialog.addEventListener('close', resolve, { once: true });
-  });
-  dialog.showModal();
-  await closed;
-  return dialog.returnValue === 'delete';
-}
-
-function renderIdentityPanel() {
-  const badge = $('identity-badge');
-  const fpEl = $('identity-fingerprint');
-  const genBtn = $('btn-generate-identity');
-  const delBtn = $('btn-delete-identity');
-
-  const exists = Boolean(identityInfo?.exists);
-  $('account-details').classList.toggle('hidden', !exists);
-  $('account-session').classList.toggle('hidden', !exists);
-  $('account-session').textContent = currentState.guestMode ? 'Sign in' : 'Sign out';
-  $('account-status').textContent = !exists
-    ? 'Visit as a guest or create an account to add friends.'
-    : currentState.guestMode ? 'Signed out on all sites. Friends and settings are kept.'
-      : 'Signed in locally. Only sites with Account permission can recognize you.';
-  if (exists) {
-    badge.textContent = currentState.guestMode ? 'Signed out' : 'Signed in';
-    badge.className = `badge ${currentState.guestMode ? 'badge-warn' : 'badge-ok'}`;
-    fpEl.textContent = identityInfo.fingerprint || '';
-    genBtn.classList.add('hidden');
-    delBtn.classList.remove('hidden');
-  } else {
-    badge.textContent = 'Guest';
-    badge.className = 'badge badge-muted';
-    fpEl.textContent = 'No local key generated. Visiting anonymously.';
-    genBtn.classList.remove('hidden');
-    delBtn.classList.add('hidden');
-  }
-
-  const pendingBlock = $('pending-requests-block');
-  const pendingList = $('pending-requests-list');
-  pendingList.textContent = '';
-  pendingBlock.classList.toggle('hidden', pendingRequests.length === 0);
-
-  for (const req of pendingRequests) {
-    const li = document.createElement('li');
-    li.className = 'item';
-
-    const text = document.createElement('div');
-    text.className = 'item-text';
-    const title = document.createElement('span');
-    title.className = 'item-title mono truncate';
-    title.textContent = req.fingerprint;
-    const sub = document.createElement('span');
-    sub.className = 'item-sub truncate';
-    const dirText = req.direction === 'outgoing' ? 'Confirm add' : 'Incoming request';
-    const labelPart = req.unverifiedLabel ? ` · unverified name "${req.unverifiedLabel}"` : '';
-    sub.textContent = `${dirText} on ${req.origin}${labelPart}`;
-    text.append(title, sub);
-
-    const actions = document.createElement('div');
-    actions.className = 'item-actions';
-
-    const acceptBtn = document.createElement('button');
-    acceptBtn.type = 'button';
-    acceptBtn.className = 'btn btn-xs btn-primary';
-    acceptBtn.textContent = 'Accept';
-    acceptBtn.addEventListener('click', async () => {
-      const res = await send('aw-ext:accept-contact', {
-        requestId: req.id,
-        keyId: req.keyId,
-        nickname: req.unverifiedLabel || req.fingerprint.slice(0, 9)
-      });
-      if (!res.ok) return showToast(res.error, 'error');
-      currentState = res.state;
-      pendingRequests = res.pendingRequests || [];
-      await refresh();
-      showToast('Contact accepted.', 'ok');
-    });
-
-    const dismissBtn = document.createElement('button');
-    dismissBtn.type = 'button';
-    dismissBtn.className = 'btn btn-xs btn-ghost';
-    dismissBtn.textContent = 'Dismiss';
-    dismissBtn.addEventListener('click', async () => {
-      const res = await send('aw-ext:dismiss-request', { requestId: req.id });
-      if (!res.ok) return showToast(res.error, 'error');
-      pendingRequests = res.pendingRequests || [];
-      renderIdentityPanel();
-    });
-
-    actions.append(acceptBtn, dismissBtn);
-    li.append(text, actions);
-    pendingList.appendChild(li);
-  }
-
-  const peerBlock = $('tab-peers-block');
-  const peerList = $('tab-peers-list');
-  peerList.textContent = '';
-  const nonContactPeers = activeTabPeers.filter((p) => !p.isContact);
-  peerBlock.classList.toggle('hidden', nonContactPeers.length === 0);
-
-  for (const peer of nonContactPeers) {
-    const li = document.createElement('li');
-    li.className = 'item';
-
-    const text = document.createElement('div');
-    text.className = 'item-text';
-    const title = document.createElement('span');
-    title.className = 'item-title mono truncate';
-    title.textContent = peer.fingerprint;
-    const sub = document.createElement('span');
-    sub.className = 'item-sub truncate';
-    sub.textContent = `Verified peer ${peer.peerId}`;
-    text.append(title, sub);
-
-    const actions = document.createElement('div');
-    actions.className = 'item-actions';
-
-    const addBtn = document.createElement('button');
-    addBtn.type = 'button';
-    addBtn.className = 'btn btn-xs btn-primary';
-    addBtn.textContent = 'Add friend';
-    addBtn.addEventListener('click', async () => {
-      const res = await send('aw-ext:accept-contact', {
-        keyId: peer.keyId,
-        nickname: peer.fingerprint.slice(0, 9)
-      });
-      if (!res.ok) return showToast(res.error, 'error');
-      await refresh();
-      showToast('Friend added.', 'ok');
-    });
-
-    actions.append(addBtn);
-    li.append(text, actions);
-    peerList.appendChild(li);
-  }
-
-  const contactsList = $('contacts-list');
-  contactsList.textContent = '';
+  ui.contactsList.textContent = '';
   const contacts = Object.values(currentState.contacts || {});
   if (contacts.length === 0) {
     const empty = document.createElement('li');
-    empty.className = 'empty-state';
-    empty.textContent = 'No accepted friends yet.';
-    contactsList.appendChild(empty);
+    empty.className = 'empty-row';
+    empty.textContent = 'No friends yet.';
+    ui.contactsList.append(empty);
     return;
   }
 
   for (const contact of contacts) {
     const li = document.createElement('li');
-    li.className = 'item';
+    li.className = 'item-row';
 
-    const text = document.createElement('div');
-    text.className = 'item-text';
+    const main = document.createElement('div');
+    main.className = 'item-main';
     const title = document.createElement('span');
-    title.className = 'item-title truncate';
-    title.textContent = contact.nickname;
+    title.className = 'item-title';
+    title.textContent = contact.nickname || contact.fingerprint;
     const sub = document.createElement('span');
-    sub.className = 'item-sub mono truncate';
+    sub.className = 'item-sub mono';
     sub.textContent = contact.fingerprint;
-    text.append(title, sub);
+    main.append(title, sub);
 
     const actions = document.createElement('div');
     actions.className = 'item-actions';
+    const btnRemove = document.createElement('button');
+    btnRemove.type = 'button';
+    btnRemove.className = 'btn btn-xs btn-danger';
+    btnRemove.textContent = 'Remove';
+    btnRemove.addEventListener('click', () => removeFriend(contact));
+    actions.append(btnRemove);
 
-    const delContactBtn = document.createElement('button');
-    delContactBtn.type = 'button';
-    delContactBtn.className = 'btn btn-xs btn-danger';
-    delContactBtn.textContent = 'Remove';
-    delContactBtn.addEventListener('click', async () => {
-      const res = await send('aw-ext:remove-contact', { keyId: contact.keyId });
-      if (!res.ok) return showToast(res.error, 'error');
-      currentState = res.state;
-      await refresh();
-      showToast(`Removed ${contact.nickname}.`);
-    });
-
-    actions.append(delContactBtn);
-    li.append(text, actions);
-    contactsList.appendChild(li);
+    li.append(main, actions);
+    ui.contactsList.append(li);
   }
 }
 
-function render() {
-  if (!currentState) return;
-  $('toggle-guest').checked = Boolean(currentState.guestMode);
-  $('guest-banner').classList.toggle('hidden', !currentState.guestMode);
-  renderSiteCard();
-  renderWardrobe();
-  renderComfort();
-  renderIdentityPanel();
-  renderSavedSites();
-  renderPrivacyPanel();
-}
+async function trustCurrentSite() {
+  if (!currentTab.origin) return;
+  const pattern = originToHostPattern(currentTab.origin);
+  if (!pattern) return;
 
-async function saveCurrentSite() {
-  if (!activeTab || !activeTab.url) return;
-  const urlCheck = validateHttpsUrl(activeTab.url);
-  if (!urlCheck.ok) return showToast(urlCheck.error, 'error');
-  const rawName = (activeTab.title || '').slice(0, 48);
-  const name = sanitizeName(rawName) || sanitizeName(urlCheck.hostname) || 'Saved site';
-  const res = await send('aw-ext:add-saved-site', { name, url: urlCheck.url, tabId: activeTab.id });
-  if (!res.ok) return showToast(res.error, 'error');
-  currentState = res.state;
-  render();
-  showToast(`Saved "${res.site.name}".`, 'ok');
-}
-
-function wireEvents() {
-
-  for (const tabBtn of document.querySelectorAll('.tab')) {
-    tabBtn.addEventListener('click', () => {
-      const target = tabBtn.dataset.tab;
-      for (const btn of document.querySelectorAll('.tab')) {
-        const active = btn.dataset.tab === target;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-selected', String(active));
-      }
-      for (const panel of document.querySelectorAll('.panel')) {
-        panel.classList.toggle('hidden', panel.id !== `panel-${target}`);
-      }
-    });
-  }
-
-  $('account-session').addEventListener('click', () => $('toggle-guest').click());
-
-  $('toggle-guest').addEventListener('change', async (e) => {
-    const res = await send('aw-ext:set-guest-mode', { enabled: e.target.checked });
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
-    render();
-    showToast(e.target.checked ? 'Guest mode enabled.' : 'Guest mode disabled.');
-  });
-
-  $('btn-allow-site').addEventListener('click', async () => {
-    if (!activeOrigin || !activeTab) return;
-    const pattern = originToHostPattern(activeOrigin);
-    if (!pattern) return showToast('Unsupported origin.', 'error');
-
-    const capabilities = {
-      avatar: $('new-cap-avatar').checked,
-      preferences: $('new-cap-preferences').checked,
-      destination: $('new-cap-destination').checked,
-      identity: $('new-cap-identity').checked
-    };
-
-    let granted;
-    try {
-      granted = await chrome.permissions.request({ origins: [pattern] });
-    } catch (err) {
-      showToast(err && err.message ? err.message : 'Permission request failed.', 'error');
-      return;
-    }
-
+  try {
+    const granted = await chrome.permissions.request({ origins: [pattern] });
     if (!granted) {
-      showToast('Permission declined. Site remains disconnected.');
+      showToast('Permission declined. Staying as guest.', 'error');
       return;
     }
-
-    const res = await send('aw-ext:grant-origin', {
-      origin: activeOrigin,
-      capabilities,
-      tabId: activeTab.id
+    const reply = await sendCommand({
+      type: 'aw-ext:grant-origin',
+      origin: currentTab.origin,
+      tabId: currentTab.id
     });
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
-    await refresh();
-    showToast(`Connected ${activeOrigin}.`, 'ok');
-  });
-
-  async function updateCurrentGrant() {
-    if (!activeOrigin) return;
-    const res = await send('aw-ext:update-grant', {
-      origin: activeOrigin,
-      capabilities: {
-        avatar: $('grant-cap-avatar').checked,
-        preferences: $('grant-cap-preferences').checked,
-        destination: $('grant-cap-destination').checked,
-        identity: $('grant-cap-identity').checked
-      },
-      avatarId: $('site-avatar-select').value || null
-    });
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
+    currentState = reply.state;
     render();
+    showToast(`Trusted ${currentTab.origin}.`);
+  } catch (err) {
+    showToast(err.message, 'error');
   }
+}
 
-  $('grant-cap-avatar').addEventListener('change', updateCurrentGrant);
-  $('grant-cap-preferences').addEventListener('change', updateCurrentGrant);
-  $('grant-cap-destination').addEventListener('change', updateCurrentGrant);
-  $('grant-cap-identity').addEventListener('change', updateCurrentGrant);
-  $('site-avatar-select').addEventListener('change', updateCurrentGrant);
-
-  $('btn-revoke-site').addEventListener('click', async () => {
-    if (!activeOrigin) return;
-    const res = await send('aw-ext:revoke-origin', { origin: activeOrigin });
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
-    activePageInfo = null;
-    render();
-    showToast(`Revoked ${activeOrigin}.`);
-  });
-
-  $('btn-save-tab-top').addEventListener('click', saveCurrentSite);
-  $('btn-save-tab-granted').addEventListener('click', saveCurrentSite);
-  $('btn-save-current').addEventListener('click', saveCurrentSite);
-
-  $('btn-use-robot').addEventListener('click', async () => {
-    const res = await send('aw-ext:select-avatar', { id: null });
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
-    render();
-    showToast('Switched to guest robot.');
-  });
-
-  $('form-add-avatar').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = $('avatar-name').value;
-    const url = $('avatar-url').value;
-    const res = await send('aw-ext:add-avatar', { name, url, select: true });
-    if (!res.ok) return showToast(res.error, 'error');
-    $('avatar-name').value = '';
-    $('avatar-url').value = '';
-    currentState = res.state;
-    render();
-    showToast(`Added and selected "${res.avatar.name}".`, 'ok');
-  });
-
-  $('pref-speed').addEventListener('input', (e) => {
-    $('pref-speed-value').textContent = `${Number(e.target.value).toFixed(1)} m/s`;
-  });
-
-  $('pref-speed').addEventListener('change', async (e) => {
-    const res = await send('aw-ext:update-preferences', {
-      preferences: { speed: Number(e.target.value) }
+async function revokeOrigin(origin) {
+  try {
+    const reply = await sendCommand({
+      type: 'aw-ext:revoke-origin',
+      origin
     });
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
+    currentState = reply.state;
     render();
-    showToast('Walk speed updated.', 'ok');
-  });
-
-  for (const btn of document.querySelectorAll('.seg-btn')) {
-    btn.addEventListener('click', async () => {
-      const snapAngle = Number(btn.dataset.angle);
-      const res = await send('aw-ext:update-preferences', {
-        preferences: { snapAngle }
-      });
-      if (!res.ok) return showToast(res.error, 'error');
-      currentState = res.state;
-      render();
-      showToast(`Snap turn set to ${snapAngle}°.`, 'ok');
-    });
+    showToast(`Removed trust for ${origin}.`);
+  } catch (err) {
+    showToast(err.message, 'error');
   }
+}
 
-  $('btn-generate-identity').addEventListener('click', async () => {
-    const res = await send('aw-ext:generate-identity');
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
-    identityInfo = res.identity;
+async function revokeAllSites() {
+  try {
+    const reply = await sendCommand({ type: 'aw-ext:revoke-all' });
+    currentState = reply.state;
     render();
-    showToast('Account created.', 'ok');
-  });
+    showToast('Removed trust for all sites.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
 
-  $('btn-delete-identity').addEventListener('click', async () => {
-    if (!await confirmDeletion(false)) return;
-    const res = await send('aw-ext:delete-identity');
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
-    identityInfo = res.identity;
-    pendingRequests = res.pendingRequests || [];
-    activeTabPeers = [];
+async function acceptFriendRequest(req) {
+  try {
+    const reply = await sendCommand({
+      type: 'aw-ext:accept-contact',
+      requestId: req.id,
+      nickname: req.label || ''
+    });
+    currentState = reply.state;
+    currentPendingRequests = reply.pendingRequests || [];
+    render();
+    showToast('Friend added.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function dismissFriendRequest(requestId) {
+  try {
+    const reply = await sendCommand({
+      type: 'aw-ext:dismiss-request',
+      requestId
+    });
+    currentPendingRequests = reply.pendingRequests || [];
+    render();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function removeFriend(contact) {
+  try {
+    const reply = await sendCommand({
+      type: 'aw-ext:remove-contact',
+      keyId: contact.keyId
+    });
+    currentState = reply.state;
+    render();
+    showToast('Friend removed.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+ui.toggleGuest.addEventListener('change', async () => {
+  try {
+    const reply = await sendCommand({
+      type: 'aw-ext:set-guest-mode',
+      enabled: ui.toggleGuest.checked
+    });
+    currentState = reply.state;
+    render();
+    showToast(currentState.guestMode ? 'Guest mode on.' : 'Guest mode off.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+ui.btnTrustSite.addEventListener('click', trustCurrentSite);
+ui.btnRemoveTrust.addEventListener('click', () => {
+  if (currentTab.origin) revokeOrigin(currentTab.origin);
+});
+ui.btnRevokeAll.addEventListener('click', revokeAllSites);
+
+ui.btnGenerateIdentity.addEventListener('click', async () => {
+  try {
+    const reply = await sendCommand({ type: 'aw-ext:generate-identity' });
+    currentState = reply.state;
+    currentIdentity = reply.identity;
+    render();
+    showToast('Account created in this browser.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+ui.btnAccountSession.addEventListener('click', async () => {
+  try {
+    const reply = await sendCommand({
+      type: 'aw-ext:set-guest-mode',
+      enabled: !currentState.guestMode
+    });
+    currentState = reply.state;
+    render();
+    showToast(currentState.guestMode ? 'Signed out. Visiting as guest.' : 'Signed back in.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+ui.btnDeleteIdentity.addEventListener('click', async () => {
+  const confirmed = await confirmDeletion(
+    'Delete this account permanently?',
+    'This removes your account from this browser. It cannot be restored and friends will need to add you again.'
+  );
+  if (!confirmed) return;
+  try {
+    const reply = await sendCommand({ type: 'aw-ext:delete-identity' });
+    currentState = reply.state;
+    currentIdentity = reply.identity;
+    currentPendingRequests = reply.pendingRequests || [];
     render();
     showToast('Account deleted.');
-  });
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
 
-  $('form-add-site').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const url = $('saved-url').value;
-    const check = validateHttpsUrl(url);
-    if (!check.ok) return showToast(check.error, "error");
-    const name = sanitizeName(check.hostname.slice(0, 48)) || "Saved site";
-    const res = await send('aw-ext:add-saved-site', { name, url });
-    if (!res.ok) return showToast(res.error, 'error');
-    $('saved-url').value = '';
-    currentState = res.state;
-    render();
-    showToast(`Saved "${res.site.name}".`, 'ok');
-  });
-
-  $('btn-revoke-all').addEventListener('click', async () => {
-    const res = await send('aw-ext:revoke-all');
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
-    activePageInfo = null;
-    render();
-    showToast('Revoked all approved sites.');
-  });
-
-  $('toggle-history').addEventListener('change', async (e) => {
-    const res = await send('aw-ext:set-history-enabled', { enabled: e.target.checked });
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
-    render();
-  });
-
-  $('btn-clear-history').addEventListener('click', async () => {
-    const res = await send('aw-ext:clear-history');
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
-    render();
-    showToast('Visit history cleared.');
-  });
-
-  $('btn-export').addEventListener('click', async () => {
-    const res = await send('aw-ext:export-state');
-    if (!res.ok) return showToast(res.error, 'error');
-    const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+ui.btnExport.addEventListener('click', async () => {
+  try {
+    const reply = await sendCommand({ type: 'aw-ext:export-state' });
+    const blob = new Blob([JSON.stringify(reply.data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'a-worlds-client-backup.json';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'a-worlds-backup.json';
+    link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('Exported local data.', 'ok');
-  });
+    showToast('Backup exported.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
 
-  $('btn-import').addEventListener('click', () => {
-    $('file-import').click();
-  });
+ui.btnImport.addEventListener('click', () => {
+  ui.fileImport.value = '';
+  ui.fileImport.click();
+});
 
-  $('file-import').addEventListener('change', async (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const payload = JSON.parse(text);
-      const res = await send('aw-ext:import-state', { payload });
-      if (!res.ok) return showToast(res.error, 'error');
-      currentState = res.state;
-      render();
-      showToast('Imported wardrobe, comfort, and saved sites.', 'ok');
-    } catch {
-      showToast('Invalid JSON backup file.', 'error');
-    }
-  });
-
-  $('btn-delete-all').addEventListener('click', async () => {
-    if (!await confirmDeletion(true)) return;
-    const res = await send('aw-ext:delete-all');
-    if (!res.ok) return showToast(res.error, 'error');
-    currentState = res.state;
-    activePageInfo = null;
-    identityInfo = res.identity || { exists: false, keyId: null, fingerprint: null, createdAt: null };
-    pendingRequests = [];
-    activeTabPeers = [];
+ui.fileImport.addEventListener('change', async () => {
+  const file = ui.fileImport.files && ui.fileImport.files[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const reply = await sendCommand({ type: 'aw-ext:import-state', data: parsed });
+    currentState = reply.state;
     render();
-    showToast('All local extension data deleted.');
-  });
-}
+    showToast('Backup imported.');
+  } catch (err) {
+    showToast(err.message || 'Could not import backup.', 'error');
+  }
+});
 
-wireEvents();
-refresh();
+ui.btnDeleteAll.addEventListener('click', async () => {
+  const confirmed = await confirmDeletion(
+    'Delete all local A-Worlds data?',
+    'This permanently removes your account, friends, trusted sites, saved sites and preferences from this browser.'
+  );
+  if (!confirmed) return;
+  try {
+    const reply = await sendCommand({ type: 'aw-ext:delete-all' });
+    currentState = reply.state;
+    currentIdentity = reply.identity;
+    currentPendingRequests = reply.pendingRequests || [];
+    render();
+    showToast('All local data deleted.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+refresh().catch((err) => {
+  ui.siteOrigin.textContent = 'Error';
+  ui.siteDetail.textContent = err.message;
+});

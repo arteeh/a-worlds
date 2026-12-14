@@ -2,6 +2,8 @@ export const PROTOCOL_VERSION = 1;
 export const MSG_REQUEST = 'aw-client:request';
 export const MSG_RESPONSE = 'aw-client:response';
 export const MSG_READY = 'aw-client:ready';
+export const MSG_MUTATE = 'aw-client:mutate';
+export const MSG_MUTATE_REPLY = 'aw-client:mutate-reply';
 
 export const MSG_IDENTITY_STATUS_REQUEST = 'aw-identity:status-request';
 export const MSG_IDENTITY_SIGN_PROOF = 'aw-identity:sign-proof';
@@ -12,18 +14,27 @@ export const MSG_IDENTITY_REPLY = 'aw-identity:reply';
 export const MSG_IDENTITY_STATUS = 'aw-identity:status';
 export const MSG_IDENTITY_PEER_CONTACT_UPDATE = 'aw-identity:peer-contact-update';
 
-export const CAPABILITIES = Object.freeze(['avatar', 'preferences', 'destination']);
+export const CAPABILITIES = Object.freeze(['avatar', 'preferences', 'savedSites', 'destination']);
 export const VALID_STATUSES = Object.freeze(['ok', 'denied', 'revoked', 'incompatible']);
+export const ALLOWED_MUTATION_ACTIONS = Object.freeze([
+  'update-preferences',
+  'add-saved-site',
+  'remove-saved-site'
+]);
 
 export const MIN_SPEED = 1;
 export const MAX_SPEED = 5;
 export const DEFAULT_SPEED = 3.2;
 export const ALLOWED_SNAP_ANGLES = Object.freeze([15, 30, 45]);
 export const DEFAULT_SNAP_ANGLE = 30;
+export const DEFAULT_LISTEN_ENABLED = true;
+export const ALLOWED_PORTAL_AUDIENCES = Object.freeze(['only-me', 'friends', 'anyone-here']);
+export const DEFAULT_PORTAL_AUDIENCE = 'only-me';
 
 export const MAX_URL_LENGTH = 2048;
 export const MIN_NAME_LENGTH = 1;
 export const MAX_NAME_LENGTH = 48;
+export const MAX_SYNCED_SITES = 128;
 
 const NONCE_RE = /^[0-9a-f]{32}$/;
 const CONTROL_CHARS_RE = /[\p{Cc}]/u;
@@ -160,6 +171,39 @@ export function sanitizeSnapAngle(value) {
   return num;
 }
 
+export function sanitizeListenEnabled(value) {
+  if (typeof value !== 'boolean') return null;
+  return value;
+}
+
+export function sanitizePortalAudience(value) {
+  if (typeof value !== 'string') return null;
+  if (!ALLOWED_PORTAL_AUDIENCES.includes(value)) return null;
+  return value;
+}
+
+export function sanitizeRevision(value) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return 0;
+  return value;
+}
+
+export function sanitizeSavedSitesList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seenUrls = new Set();
+  for (const item of raw) {
+    if (out.length >= MAX_SYNCED_SITES) break;
+    if (!isPlainObject(item)) continue;
+    const urlCheck = validateHttpsUrl(item.url);
+    if (!urlCheck.ok || seenUrls.has(urlCheck.url)) continue;
+    const name = sanitizeName(item.name) || urlCheck.hostname;
+    const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `site_${out.length}`;
+    seenUrls.add(urlCheck.url);
+    out.push({ id, name, url: urlCheck.url });
+  }
+  return out;
+}
+
 export function sanitizeCapabilities(value) {
   if (!Array.isArray(value)) return null;
   const seen = new Set();
@@ -194,6 +238,28 @@ export function parseClientRequest(raw) {
   };
 }
 
+export function parseClientMutation(raw) {
+  if (!isPlainObject(raw) || raw.type !== MSG_MUTATE) {
+    return { ok: false, ignore: true };
+  }
+  if (!isValidNonce(raw.nonce)) {
+    return { ok: false, ignore: true };
+  }
+  if (raw.version !== PROTOCOL_VERSION) {
+    return { ok: false, ignore: false, nonce: raw.nonce, error: 'Incompatible protocol version.' };
+  }
+  if (typeof raw.action !== 'string' || !ALLOWED_MUTATION_ACTIONS.includes(raw.action)) {
+    return { ok: false, ignore: false, nonce: raw.nonce, error: 'Unsupported setting action.' };
+  }
+  const payload = isPlainObject(raw.payload) ? raw.payload : {};
+  return {
+    ok: true,
+    nonce: raw.nonce,
+    action: raw.action,
+    payload
+  };
+}
+
 export function sanitizeSelection(raw) {
   const out = {};
   if (!isPlainObject(raw)) return out;
@@ -211,9 +277,17 @@ export function sanitizeSelection(raw) {
     if (speed !== null) prefs.speed = speed;
     const snapAngle = sanitizeSnapAngle(raw.preferences.snapAngle);
     if (snapAngle !== null) prefs.snapAngle = snapAngle;
+    const listenEnabled = sanitizeListenEnabled(raw.preferences.listenEnabled);
+    if (listenEnabled !== null) prefs.listenEnabled = listenEnabled;
+    const portalAudience = sanitizePortalAudience(raw.preferences.portalAudience);
+    if (portalAudience !== null) prefs.portalAudience = portalAudience;
     if (Object.keys(prefs).length > 0) {
       out.preferences = prefs;
     }
+  }
+
+  if (Array.isArray(raw.savedSites)) {
+    out.savedSites = sanitizeSavedSitesList(raw.savedSites);
   }
 
   if (isPlainObject(raw.destination)) {
@@ -227,7 +301,7 @@ export function sanitizeSelection(raw) {
   return out;
 }
 
-export function buildClientResponse({ nonce, status, selection = {} }) {
+export function buildClientResponse({ nonce, status, selection = {}, revision = 0 }) {
   if (!isValidNonce(nonce)) {
     throw new Error('Cannot build response without a valid 32-hex nonce.');
   }
@@ -239,6 +313,7 @@ export function buildClientResponse({ nonce, status, selection = {} }) {
     version: PROTOCOL_VERSION,
     nonce,
     status,
+    revision: sanitizeRevision(revision),
     selection: status === 'ok' ? sanitizeSelection(selection) : {}
   };
 }

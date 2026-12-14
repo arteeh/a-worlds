@@ -538,7 +538,18 @@
     },
 
     setListenEnabled: function (enabled) {
-      this._applyListenEnabled(Boolean(enabled), true);
+      const next = Boolean(enabled);
+      this._applyListenEnabled(next, true);
+      if (root.AWorldsClient && typeof root.AWorldsClient.isTrusted === 'function' && root.AWorldsClient.isTrusted()) {
+        root.AWorldsClient.updatePreferences({ listenEnabled: next });
+      }
+    },
+
+    applyClientPreferences: function (prefs) {
+      if (!isPlainObject(prefs)) return;
+      if (typeof prefs.listenEnabled === 'boolean') {
+        this._applyListenEnabled(prefs.listenEnabled, false);
+      }
     },
 
     _applyListenEnabled: function (next, persist) {

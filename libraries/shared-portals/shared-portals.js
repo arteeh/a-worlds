@@ -476,7 +476,15 @@
       const self = this;
       const dest = this._destination;
       let last = this._lastAudience;
-      try { last = window.localStorage.getItem('aw.portal.lastAudience') || last; } catch (_) {}
+      const clientState = window.AWorldsClient && typeof window.AWorldsClient.getState === 'function'
+        ? window.AWorldsClient.getState()
+        : null;
+      if (clientState && clientState.trusted && clientState.selection && clientState.selection.preferences &&
+          clientState.selection.preferences.portalAudience) {
+        last = clientState.selection.preferences.portalAudience;
+      } else {
+        try { last = window.localStorage.getItem('aw.portal.lastAudience') || last; } catch (_) {}
+      }
       if (!this._available(last)) last = 'only-me';
       function choice(value, label) {
         return {
@@ -578,7 +586,11 @@
       if (this._rememberOnConfirm && detail && !detail.isRemote) {
         this._lastAudience = detail.audience;
         this._rememberOnConfirm = false;
-        try { window.localStorage.setItem('aw.portal.lastAudience', detail.audience); } catch (_) {}
+        if (window.AWorldsClient && typeof window.AWorldsClient.isTrusted === 'function' && window.AWorldsClient.isTrusted()) {
+          window.AWorldsClient.updatePreferences({ portalAudience: detail.audience });
+        } else {
+          try { window.localStorage.setItem('aw.portal.lastAudience', detail.audience); } catch (_) {}
+        }
       }
 
       this._resetNextAudience();

@@ -14,6 +14,8 @@
   const MSG_REQUEST = 'aw-client:request';
   const MSG_RESPONSE = 'aw-client:response';
   const MSG_READY = 'aw-client:ready';
+  const MSG_MUTATE = 'aw-client:mutate';
+  const MSG_MUTATE_REPLY = 'aw-client:mutate-reply';
 
   const MSG_ID_STATUS_REQ = 'aw-identity:status-request';
   const MSG_ID_SIGN_PROOF = 'aw-identity:sign-proof';
@@ -24,13 +26,29 @@
   const MSG_ID_STATUS = 'aw-identity:status';
   const MSG_ID_PEER_CONTACT_UPDATE = 'aw-identity:peer-contact-update';
 
-  const KNOWN_CAPABILITIES = ['avatar', 'preferences', 'destination'];
+  const KNOWN_CAPABILITIES = ['avatar', 'preferences', 'savedSites', 'destination'];
   const NONCE_RE = /^[0-9a-f]{32}$/;
+  const GESTURE_WINDOW_MS = 15000;
 
   let latestNonce = null;
   let latestCapabilities = [];
   let hasRequested = false;
   let readySent = false;
+  let lastTrustedGestureAt = 0;
+
+  function onTrustedGesture(event) {
+    if (event && event.isTrusted === true) {
+      lastTrustedGestureAt = Date.now();
+    }
+  }
+
+  for (const evtName of ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'click']) {
+    window.addEventListener(evtName, onTrustedGesture, true);
+  }
+
+  function hasUserGesture() {
+    return lastTrustedGestureAt > 0 && Date.now() - lastTrustedGestureAt <= GESTURE_WINDOW_MS;
+  }
 
   function postToPage(payload) {
     if (window !== window.top) return false;
@@ -59,6 +77,9 @@
     }
     if (caps.includes('preferences') && selection.preferences && typeof selection.preferences === 'object') {
       out.preferences = selection.preferences;
+    }
+    if (caps.includes('savedSites') && Array.isArray(selection.savedSites)) {
+      out.savedSites = selection.savedSites;
     }
     if (caps.includes('destination') && selection.destination && typeof selection.destination === 'object') {
       out.destination = selection.destination;
@@ -123,6 +144,37 @@
         if (!reply || reply.ignore || !reply.response) return;
         if (reply.response.nonce !== data.nonce) return;
         postToPage(reply.response);
+      });
+      return;
+    }
+
+    if (data.type === MSG_MUTATE) {
+      if (typeof data.nonce !== 'string' || !NONCE_RE.test(data.nonce)) return;
+      if (!hasUserGesture()) {
+        postToPage({
+          type: MSG_MUTATE_REPLY,
+          version: PROTOCOL_VERSION,
+          nonce: data.nonce,
+          ok: false,
+          error: 'User interaction required.'
+        });
+        return;
+      }
+
+      sendToWorker({
+        type: 'aw-ext:page-mutate',
+        version: data.version,
+        nonce: data.nonce,
+        action: data.action,
+        payload: data.payload
+      }).then((reply) => {
+        if (!reply || reply.ignore || !reply.reply) return;
+        if (reply.reply.nonce !== data.nonce) return;
+        postToPage({
+          type: MSG_MUTATE_REPLY,
+          version: PROTOCOL_VERSION,
+          ...reply.reply
+        });
       });
       return;
     }
@@ -203,11 +255,6 @@
         return false;
       }
 
-      if (message.requireCapability && !latestCapabilities.includes(message.requireCapability)) {
-        sendResponse({ ok: false, delivered: false, reason: 'capability-not-requested' });
-        return false;
-      }
-
       const selection =
         status === 'ok' ? filterSelection(message.selection, latestCapabilities) : {};
 
@@ -216,6 +263,7 @@
         version: PROTOCOL_VERSION,
         nonce: latestNonce,
         status,
+        revision: typeof message.revision === 'number' ? message.revision : 0,
         selection
       });
       sendResponse({ ok: true, delivered: true });

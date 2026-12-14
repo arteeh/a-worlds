@@ -33,7 +33,7 @@ Standalone permissioned site-to-client protocol adapter (`window.AWorldsClient`)
 
 Optional script tag attributes:
 
-- `data-aw-capabilities="avatar,preferences"` — restrict requested capabilities to a subset of `avatar`, `preferences`, `destination` (default: all three). Fields outside the requested capability list are ignored.
+- `data-aw-capabilities="avatar,preferences,savedSites"` — restrict requested capabilities to a subset of `avatar`, `preferences`, `savedSites`, `destination` (default: all four). Fields outside the requested capability list are ignored. Everyday settings live in the in-game `Settings` tab and sync across trusted sites with a user-gesture guard.
 - `data-aw-auto="false"` — skip the automatic initial `request()` on script load until the site calls `window.AWorldsClient.request()`.
 
 ## Protocol specification (v1)

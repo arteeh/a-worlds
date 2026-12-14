@@ -1,9 +1,9 @@
-# A-Worlds Personal Client · [Phase 2 · #12](https://github.com/arteeh/a-worlds/issues/12) & [#13](https://github.com/arteeh/a-worlds/issues/13)
+# A-Worlds Helper · Site Trust & Local Account
 
 Opt-in Chrome Manifest V3 extension that keeps your public avatar wardrobe, movement comfort settings, and saved sites in trusted browser storage and shares only what you approve with each exact HTTPS origin.
 
 - **No global site access:** `manifest.json` declares zero static `content_scripts` and zero `host_permissions`. It uses `optional_host_permissions: ["https://*/*"]`, `storage`, `scripting`, and `activeTab`.
-- **Explicit per-origin approval:** host permission is requested only when you click **Allow this site** in the popup. Runtime content scripts (`content.js`) are registered per approved host and enforce exact-origin matching including port.
+- **Explicit per-origin approval:** host permission is requested only when you click **Trust this site** in the popup. Runtime content scripts (`content.js`) are registered per approved host and enforce exact-origin matching including port.
 - **No injected UI or DOM mutation:** `content.js` runs in the MV3 `ISOLATED` world, reuses the site's own `libraries/client/client.js` and `aw-menu`, guards against duplicate injection, and stays completely inert on non-A-Frame pages.
 - **No secrets and no automatic broadcasts:** saved sites stay local until you click **Send** for a single destination. Browsing history is opt-in (off by default) and is never exposed to any webpage.
 
@@ -26,7 +26,7 @@ Opt-in Chrome Manifest V3 extension that keeps your public avatar wardrobe, move
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked** and select the `extension/` folder.
 3. Pin **A-Worlds Personal Client** in the toolbar.
-4. Open an `https://` A-Worlds site (e.g. `https://arteeh.com/`), click the toolbar icon, add a public HTTPS `.glb`/`.vrm` avatar URL in **Wardrobe**, choose which capabilities to share, and click **Allow this site**.
+4. Open an `https://` A-Worlds site (e.g. `https://arteeh.com/`), click the toolbar icon, add a public HTTPS `.glb`/`.vrm` avatar URL in **Wardrobe**, choose which capabilities to share, and click **Trust this site**.
 
 ## Site-to-client protocol (`version: 1`)
 
@@ -89,7 +89,7 @@ Choose **Account → Create account** in the toolbar popup. This account lives o
 
 1. Load the unpacked extension in a clean Chrome profile. Open Hub and Greenhouse and verify guest robots and unchanged controls.
 2. In Hub's toolbar popup add a trusted, CORS-accessible public humanoid GLB or VRM. Allow avatar and comfort and set snap turn to 45°. Reload. Check the model in the mirror. Greenhouse should still use the guest robot.
-3. Save Hub in the extension. Approve Greenhouse separately, including **Send site**. In the popup send Hub only. Verify **M → Saved sites** lists Hub and that no portal appears until you place it.
+3. Save Hub from **M → Saved sites**. Trust Greenhouse once in the toolbar popup. Verify **M → Saved sites** syncs Hub across both trusted sites automatically without a manual send step.
 4. Toggle **Guest** and verify both sites revert. Turn it off, revoke Greenhouse only and reload Hub. Hub should retain the selected model. Site-local saved sites remain after revocation.
 
 Bedrock Chromium passed this flow using unrelated HTTPS test origins and Eris v6. The test fixture pre-granted Chrome host access only for those two test origins; the actual extension has no required host access. The native optional-permission dialog and physical headset still need device checks. Restrict permission to sites you trust: every page on an approved origin can request the granted data.

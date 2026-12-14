@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "A-Worlds Personal Client",
+  "name": "A-Worlds Helper",
   "short_name": "A-Worlds",
-  "description": "Opt-in personal wardrobe, comfort preferences, saved sites, local identity and friends for A-Worlds WebXR sites.",
-  "version": "0.3.1",
+  "description": "Local site trust, account protection and cross-site sync for A-Worlds WebXR sites.",
+  "version": "0.4.0",
   "homepage_url": "https://github.com/arteeh/a-worlds",
   "permissions": [
     "storage",
@@ -18,7 +18,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "A-Worlds Personal Client",
+    "default_title": "A-Worlds Helper",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

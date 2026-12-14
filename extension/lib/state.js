@@ -1,10 +1,15 @@
 import {
+  DEFAULT_LISTEN_ENABLED,
+  DEFAULT_PORTAL_AUDIENCE,
   DEFAULT_SNAP_ANGLE,
   DEFAULT_SPEED,
   extractHostname,
   isPlainObject,
   parseExactOrigin,
+  sanitizeListenEnabled,
   sanitizeName,
+  sanitizePortalAudience,
+  sanitizeRevision,
   sanitizeSelection,
   sanitizeSnapAngle,
   sanitizeSpeed,
@@ -17,7 +22,7 @@ import {
 } from './identity.js';
 
 export const STORAGE_KEY = 'awClientStateV1';
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const EXPORT_FORMAT = 'a-worlds-client-export';
 export const MAX_WARDROBE_ITEMS = 64;
 export const MAX_SAVED_SITES = 128;
@@ -35,46 +40,61 @@ function nowIso(clock) {
   return typeof clock === 'function' ? clock() : new Date().toISOString();
 }
 
+function nextRevision(state) {
+  return sanitizeRevision(state && state.revision) + 1;
+}
+
 export function createDefaultState() {
   return {
     schemaVersion: SCHEMA_VERSION,
+    revision: 0,
     guestMode: false,
     historyEnabled: false,
     activeAvatarId: null,
     wardrobe: [],
     preferences: {
       speed: DEFAULT_SPEED,
-      snapAngle: DEFAULT_SNAP_ANGLE
+      snapAngle: DEFAULT_SNAP_ANGLE,
+      listenEnabled: DEFAULT_LISTEN_ENABLED,
+      portalAudience: DEFAULT_PORTAL_AUDIENCE
     },
     savedSites: [],
     grants: {},
+    deniedOrigins: {},
     contacts: {},
     history: []
   };
 }
 
-function normalizeCapabilitiesMap(raw) {
-  const src = isPlainObject(raw) ? raw : {};
-  return {
-    avatar: Boolean(src.avatar),
-    preferences: Boolean(src.preferences),
-    destination: Boolean(src.destination),
-    identity: Boolean(src.identity)
-  };
+function isLegacyGrantActive(entry) {
+  if (!isPlainObject(entry)) return false;
+  if (entry.trusted === true) return true;
+  if (!isPlainObject(entry.capabilities)) return false;
+  return Boolean(
+    entry.capabilities.avatar ||
+    entry.capabilities.preferences ||
+    entry.capabilities.destination ||
+    entry.capabilities.identity
+  );
 }
 
 export function normalizeState(raw) {
   const base = createDefaultState();
   if (!isPlainObject(raw)) return base;
 
+  base.revision = sanitizeRevision(raw.revision);
   base.guestMode = Boolean(raw.guestMode);
   base.historyEnabled = Boolean(raw.historyEnabled);
 
   if (isPlainObject(raw.preferences)) {
     const speed = sanitizeSpeed(raw.preferences.speed);
     const snapAngle = sanitizeSnapAngle(raw.preferences.snapAngle);
+    const listenEnabled = sanitizeListenEnabled(raw.preferences.listenEnabled);
+    const portalAudience = sanitizePortalAudience(raw.preferences.portalAudience);
     if (speed !== null) base.preferences.speed = speed;
     if (snapAngle !== null) base.preferences.snapAngle = snapAngle;
+    if (listenEnabled !== null) base.preferences.listenEnabled = listenEnabled;
+    if (portalAudience !== null) base.preferences.portalAudience = portalAudience;
   }
 
   const seenAvatarIds = new Set();
@@ -126,16 +146,22 @@ export function normalizeState(raw) {
   if (isPlainObject(raw.grants)) {
     for (const [key, entry] of Object.entries(raw.grants)) {
       const exactOrigin = parseExactOrigin(key);
-      if (!exactOrigin || !isPlainObject(entry)) continue;
-      const avatarId =
-        typeof entry.avatarId === 'string' && seenAvatarIds.has(entry.avatarId)
-          ? entry.avatarId
-          : null;
+      if (!exactOrigin || !isLegacyGrantActive(entry)) continue;
       base.grants[exactOrigin] = {
         origin: exactOrigin,
-        grantedAt: typeof entry.grantedAt === 'string' ? entry.grantedAt : nowIso(),
-        capabilities: normalizeCapabilitiesMap(entry.capabilities),
-        avatarId
+        trusted: true,
+        grantedAt: typeof entry.grantedAt === 'string' ? entry.grantedAt : nowIso()
+      };
+    }
+  }
+
+  if (isPlainObject(raw.deniedOrigins)) {
+    for (const [key, entry] of Object.entries(raw.deniedOrigins)) {
+      const exactOrigin = parseExactOrigin(key);
+      if (!exactOrigin || base.grants[exactOrigin] || !isPlainObject(entry)) continue;
+      base.deniedOrigins[exactOrigin] = {
+        origin: exactOrigin,
+        deniedAt: typeof entry.deniedAt === 'string' ? entry.deniedAt : nowIso()
       };
     }
   }
@@ -179,118 +205,74 @@ export function normalizeState(raw) {
   return base;
 }
 
-export function addAvatar(state, { name, url, select = true }, clock) {
-  const cleanName = sanitizeName(name);
-  if (!cleanName) return { ok: false, error: 'Avatar name must be 1–48 characters.' };
-  const urlCheck = validateHttpsUrl(url);
-  if (!urlCheck.ok) return { ok: false, error: urlCheck.error };
-
-  const existing = state.wardrobe.find((item) => item.url === urlCheck.url);
-  if (existing) {
-    const wardrobe = state.wardrobe.map((item) =>
-      item.id === existing.id ? { ...item, name: cleanName } : item
-    );
-    return {
-      ok: true,
-      avatar: { ...existing, name: cleanName },
-      state: {
-        ...state,
-        wardrobe,
-        activeAvatarId: select ? existing.id : state.activeAvatarId
-      }
-    };
-  }
-
-  if (state.wardrobe.length >= MAX_WARDROBE_ITEMS) {
-    return { ok: false, error: `Wardrobe is limited to ${MAX_WARDROBE_ITEMS} avatars.` };
-  }
-
-  const avatar = {
-    id: makeId('av'),
-    name: cleanName,
-    url: urlCheck.url,
-    addedAt: nowIso(clock)
-  };
-  return {
-    ok: true,
-    avatar,
-    state: {
-      ...state,
-      wardrobe: [...state.wardrobe, avatar],
-      activeAvatarId: select ? avatar.id : state.activeAvatarId
-    }
-  };
-}
-
-export function removeAvatar(state, id) {
-  const exists = state.wardrobe.some((item) => item.id === id);
-  if (!exists) return { ok: false, error: 'Avatar not found.' };
-
-  const wardrobe = state.wardrobe.filter((item) => item.id !== id);
-  const activeAvatarId = state.activeAvatarId === id ? null : state.activeAvatarId;
-  const grants = {};
-  for (const [origin, grant] of Object.entries(state.grants)) {
-    grants[origin] = grant.avatarId === id ? { ...grant, avatarId: null } : grant;
-  }
-  return {
-    ok: true,
-    state: {
-      ...state,
-      wardrobe,
-      activeAvatarId,
-      grants
-    }
-  };
-}
-
-export function selectActiveAvatar(state, id) {
-  if (id === null || id === '') {
-    return { ok: true, state: { ...state, activeAvatarId: null } };
-  }
-  const found = state.wardrobe.find((item) => item.id === id);
-  if (!found) return { ok: false, error: 'Avatar not found.' };
-  return { ok: true, state: { ...state, activeAvatarId: found.id } };
+export function isOriginTrusted(state, rawOrigin) {
+  const exactOrigin = parseExactOrigin(rawOrigin);
+  if (!exactOrigin || !state || !isPlainObject(state.grants)) return false;
+  const grant = state.grants[exactOrigin];
+  return Boolean(grant && grant.trusted === true);
 }
 
 export function updatePreferences(state, patch) {
   if (!isPlainObject(patch)) return { ok: false, error: 'Preferences must be an object.' };
   let speed = state.preferences.speed;
   let snapAngle = state.preferences.snapAngle;
+  let listenEnabled = state.preferences.listenEnabled;
+  let portalAudience = state.preferences.portalAudience;
+  let changed = false;
 
   if (patch.speed !== undefined) {
     const parsed = sanitizeSpeed(patch.speed);
     if (parsed === null) return { ok: false, error: 'Speed must be between 1 and 5.' };
+    if (parsed !== speed) changed = true;
     speed = parsed;
   }
   if (patch.snapAngle !== undefined) {
     const parsed = sanitizeSnapAngle(patch.snapAngle);
     if (parsed === null) return { ok: false, error: 'Snap angle must be 15, 30, or 45.' };
+    if (parsed !== snapAngle) changed = true;
     snapAngle = parsed;
+  }
+  if (patch.listenEnabled !== undefined) {
+    const parsed = sanitizeListenEnabled(patch.listenEnabled);
+    if (parsed === null) return { ok: false, error: 'Hear others must be true or false.' };
+    if (parsed !== listenEnabled) changed = true;
+    listenEnabled = parsed;
+  }
+  if (patch.portalAudience !== undefined) {
+    const parsed = sanitizePortalAudience(patch.portalAudience);
+    if (parsed === null) return { ok: false, error: 'Portal audience is not valid.' };
+    if (parsed !== portalAudience) changed = true;
+    portalAudience = parsed;
   }
 
   return {
     ok: true,
+    changed,
     state: {
       ...state,
-      preferences: { speed, snapAngle }
+      revision: changed ? nextRevision(state) : state.revision,
+      preferences: { speed, snapAngle, listenEnabled, portalAudience }
     }
   };
 }
 
 export function addSavedSite(state, { name, url }, clock) {
-  const cleanName = sanitizeName(name);
-  if (!cleanName) return { ok: false, error: 'Site name must be 1–48 characters.' };
   const urlCheck = validateHttpsUrl(url);
   if (!urlCheck.ok) return { ok: false, error: urlCheck.error };
+  const cleanName = sanitizeName(name) || urlCheck.hostname;
 
   const existing = state.savedSites.find((item) => item.url === urlCheck.url);
   if (existing) {
+    if (existing.name === cleanName) {
+      return { ok: true, site: existing, state };
+    }
     const updated = { ...existing, name: cleanName };
     return {
       ok: true,
       site: updated,
       state: {
         ...state,
+        revision: nextRevision(state),
         savedSites: state.savedSites.map((item) => (item.id === existing.id ? updated : item))
       }
     };
@@ -311,78 +293,95 @@ export function addSavedSite(state, { name, url }, clock) {
     site,
     state: {
       ...state,
+      revision: nextRevision(state),
       savedSites: [...state.savedSites, site]
     }
   };
 }
 
-export function removeSavedSite(state, id) {
-  const exists = state.savedSites.some((item) => item.id === id);
-  if (!exists) return { ok: false, error: 'Saved site not found.' };
+export function removeSavedSite(state, idOrTarget) {
+  let targetId = null;
+  let targetUrl = null;
+  if (typeof idOrTarget === 'string') {
+    targetId = idOrTarget;
+  } else if (isPlainObject(idOrTarget)) {
+    if (typeof idOrTarget.id === 'string' && idOrTarget.id.trim()) targetId = idOrTarget.id.trim();
+    if (typeof idOrTarget.url === 'string' && idOrTarget.url.trim()) {
+      const checked = validateHttpsUrl(idOrTarget.url);
+      if (checked.ok) targetUrl = checked.url;
+    }
+  }
+
+  const nextList = state.savedSites.filter((item) => {
+    if (targetId && item.id === targetId) return false;
+    if (targetUrl && item.url === targetUrl) return false;
+    return true;
+  });
+  if (nextList.length === state.savedSites.length) {
+    return { ok: false, error: 'Saved site not found.' };
+  }
   return {
     ok: true,
     state: {
       ...state,
-      savedSites: state.savedSites.filter((item) => item.id !== id)
+      revision: nextRevision(state),
+      savedSites: nextList
     }
   };
 }
 
-export function setSiteGrant(state, rawOrigin, { capabilities, avatarId } = {}, clock) {
+export function setSiteGrant(state, rawOrigin, _options = {}, clock) {
   const exactOrigin = parseExactOrigin(rawOrigin);
-  if (!exactOrigin) return { ok: false, error: 'Origin must be a valid https:// origin.' };
-
-  const prev = state.grants[exactOrigin];
-  const nextCaps = capabilities
-    ? normalizeCapabilitiesMap({ ...(prev ? prev.capabilities : {}), ...capabilities })
-    : prev
-      ? normalizeCapabilitiesMap(prev.capabilities)
-      : { avatar: true, preferences: true, destination: true, identity: false };
-
-  let nextAvatarId = prev ? prev.avatarId : null;
-  if (avatarId !== undefined) {
-    if (avatarId === null || avatarId === '') {
-      nextAvatarId = null;
-    } else if (state.wardrobe.some((item) => item.id === avatarId)) {
-      nextAvatarId = avatarId;
-    } else {
-      return { ok: false, error: 'Selected per-site avatar not found.' };
-    }
+  if (!exactOrigin) {
+    return { ok: false, error: 'Only exact https:// origins can be trusted.' };
   }
 
+  const existing = state.grants[exactOrigin];
   const grant = {
     origin: exactOrigin,
-    grantedAt: prev ? prev.grantedAt : nowIso(clock),
-    capabilities: nextCaps,
-    avatarId: nextAvatarId
+    trusted: true,
+    grantedAt: existing && existing.grantedAt ? existing.grantedAt : nowIso(clock)
   };
+  const deniedOrigins = { ...state.deniedOrigins };
+  delete deniedOrigins[exactOrigin];
 
   return {
     ok: true,
     grant,
     state: {
       ...state,
+      revision: nextRevision(state),
       grants: {
         ...state.grants,
         [exactOrigin]: grant
-      }
+      },
+      deniedOrigins
     }
   };
 }
 
-export function revokeSiteGrant(state, rawOrigin) {
+export function revokeSiteGrant(state, rawOrigin, clock) {
   const exactOrigin = parseExactOrigin(rawOrigin);
   if (!exactOrigin || !state.grants[exactOrigin]) {
-    return { ok: false, error: 'Grant not found.', state };
+    return { ok: false, error: 'Trusted site not found.', state };
   }
   const grants = { ...state.grants };
   delete grants[exactOrigin];
+  const deniedOrigins = {
+    ...state.deniedOrigins,
+    [exactOrigin]: {
+      origin: exactOrigin,
+      deniedAt: nowIso(clock)
+    }
+  };
   return {
     ok: true,
     origin: exactOrigin,
     state: {
       ...state,
-      grants
+      revision: nextRevision(state),
+      grants,
+      deniedOrigins
     }
   };
 }
@@ -394,100 +393,52 @@ export function listOriginsForHostname(state, hostname) {
 }
 
 export function setGuestMode(state, enabled) {
+  const next = Boolean(enabled);
   return {
     ok: true,
     state: {
       ...state,
-      guestMode: Boolean(enabled)
+      revision: next !== state.guestMode ? nextRevision(state) : state.revision,
+      guestMode: next
     }
   };
 }
 
-export function setHistoryEnabled(state, enabled) {
-  return {
-    ok: true,
-    state: {
-      ...state,
-      historyEnabled: Boolean(enabled)
-    }
-  };
-}
-
-export function clearHistory(state) {
-  return {
-    ok: true,
-    state: {
-      ...state,
-      history: []
-    }
-  };
-}
-
-export function recordHistoryVisit(state, { url, title }, clock) {
-  if (!state.historyEnabled || state.guestMode) {
-    return state;
-  }
-  const urlCheck = validateHttpsUrl(url);
-  if (!urlCheck.ok) return state;
-
-  const cleanTitle = sanitizeName(title) || urlCheck.origin;
-  const entry = {
-    origin: urlCheck.origin,
-    url: urlCheck.url,
-    title: cleanTitle,
-    visitedAt: nowIso(clock)
-  };
-  const filtered = state.history.filter((item) => item.url !== entry.url);
-  return {
-    ...state,
-    history: [entry, ...filtered].slice(0, MAX_HISTORY_ITEMS)
-  };
-}
-
-export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilities, { destination = null } = {}) {
+export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilities) {
   const exactOrigin = parseExactOrigin(rawOrigin);
-  if (!exactOrigin || state.guestMode) {
-    return { status: 'denied', selection: {} };
-  }
-  const grant = state.grants[exactOrigin];
-  if (!grant) {
-    return { status: 'denied', selection: {} };
+  if (!exactOrigin || state.guestMode || !isOriginTrusted(state, exactOrigin)) {
+    return { status: 'denied', revision: sanitizeRevision(state && state.revision), selection: {} };
   }
 
-  const req = Array.isArray(requestedCapabilities) ? requestedCapabilities : [];
-  const hasAnyGrantedCapability = req.some((cap) => Boolean(grant.capabilities[cap]));
-  if (!hasAnyGrantedCapability) {
-    return { status: 'denied', selection: {} };
-  }
+  const req = Array.isArray(requestedCapabilities) && requestedCapabilities.length > 0
+    ? requestedCapabilities
+    : ['avatar', 'preferences', 'savedSites'];
 
   const rawSelection = {};
 
-  if (req.includes('avatar') && grant.capabilities.avatar) {
-    const targetAvatarId = grant.avatarId || state.activeAvatarId;
-    if (targetAvatarId) {
-      const avatar = state.wardrobe.find((item) => item.id === targetAvatarId);
-      if (avatar) {
-        rawSelection.avatar = { url: avatar.url };
-      }
+  if (req.includes('avatar') && state.activeAvatarId) {
+    const avatar = state.wardrobe.find((item) => item.id === state.activeAvatarId);
+    if (avatar) {
+      rawSelection.avatar = { url: avatar.url };
     }
   }
 
-  if (req.includes('preferences') && grant.capabilities.preferences) {
+  if (req.includes('preferences')) {
     rawSelection.preferences = {
       speed: state.preferences.speed,
-      snapAngle: state.preferences.snapAngle
+      snapAngle: state.preferences.snapAngle,
+      listenEnabled: state.preferences.listenEnabled,
+      portalAudience: state.preferences.portalAudience
     };
   }
 
-  if (req.includes('destination') && grant.capabilities.destination && destination) {
-    rawSelection.destination = {
-      name: destination.name,
-      url: destination.url
-    };
+  if (req.includes('savedSites')) {
+    rawSelection.savedSites = state.savedSites.map(({ id, name, url }) => ({ id, name, url }));
   }
 
   return {
     status: 'ok',
+    revision: sanitizeRevision(state.revision),
     selection: sanitizeSelection(rawSelection)
   };
 }
@@ -516,29 +467,10 @@ export function addOrUpdateContact(state, { keyId, publicKey, nickname }, clock)
     contact,
     state: {
       ...state,
+      revision: nextRevision(state),
       contacts: {
         ...state.contacts,
         [keyId]: contact
-      }
-    }
-  };
-}
-
-export function renameContact(state, keyId, nickname) {
-  if (!isValidKeyId(keyId) || !state.contacts[keyId]) {
-    return { ok: false, error: 'Contact not found.' };
-  }
-  const cleanNick = sanitizeName(nickname);
-  if (!cleanNick) return { ok: false, error: 'Nickname must be 1–48 characters.' };
-  const updated = { ...state.contacts[keyId], nickname: cleanNick };
-  return {
-    ok: true,
-    contact: updated,
-    state: {
-      ...state,
-      contacts: {
-        ...state.contacts,
-        [keyId]: updated
       }
     }
   };
@@ -552,9 +484,9 @@ export function removeContact(state, keyId) {
   delete contacts[keyId];
   return {
     ok: true,
-    keyId,
     state: {
       ...state,
+      revision: nextRevision(state),
       contacts
     }
   };
@@ -574,7 +506,9 @@ export function exportState(state, clock) {
     activeAvatarId: state.activeAvatarId,
     preferences: {
       speed: state.preferences.speed,
-      snapAngle: state.preferences.snapAngle
+      snapAngle: state.preferences.snapAngle,
+      listenEnabled: state.preferences.listenEnabled,
+      portalAudience: state.preferences.portalAudience
     },
     savedSites: state.savedSites.map(({ id, name, url, addedAt }) => ({ id, name, url, addedAt })),
     contacts: Object.fromEntries(
@@ -588,11 +522,7 @@ export function exportState(state, clock) {
           addedAt: c.addedAt
         }
       ])
-    ),
-    historyEnabled: state.historyEnabled,
-    history: state.historyEnabled
-      ? state.history.map(({ origin, url, title, visitedAt }) => ({ origin, url, title, visitedAt }))
-      : []
+    )
   };
 }
 
@@ -600,31 +530,25 @@ export function importState(currentState, rawPayload) {
   if (!isPlainObject(rawPayload) || rawPayload.format !== EXPORT_FORMAT) {
     return { ok: false, error: 'Unsupported backup file format.' };
   }
-  if (rawPayload.schemaVersion !== SCHEMA_VERSION) {
+  if (rawPayload.schemaVersion !== 1 && rawPayload.schemaVersion !== SCHEMA_VERSION) {
     return { ok: false, error: 'Unsupported backup schema version.' };
   }
 
   const imported = normalizeState({
     ...rawPayload,
+    revision: nextRevision(currentState),
     guestMode: currentState.guestMode,
-    grants: currentState.grants
+    grants: currentState.grants,
+    deniedOrigins: currentState.deniedOrigins
   });
-
-  const validAvatarIds = new Set(imported.wardrobe.map((item) => item.id));
-  const grants = {};
-  for (const [origin, grant] of Object.entries(currentState.grants)) {
-    grants[origin] = {
-      ...grant,
-      avatarId: grant.avatarId && validAvatarIds.has(grant.avatarId) ? grant.avatarId : null
-    };
-  }
 
   return {
     ok: true,
     state: {
       ...imported,
       guestMode: currentState.guestMode,
-      grants
+      grants: currentState.grants,
+      deniedOrigins: currentState.deniedOrigins
     }
   };
 }

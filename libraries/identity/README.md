@@ -5,7 +5,7 @@ Standalone classic browser script (no build step, zero external dependencies) im
 ## How it works
 
 - **Anonymous by default:** Visitors without the extension (or without a local key / site approval) connect cleanly as anonymous visitors. They can still cryptographically verify other signed peers and see verified fingerprints separately from unverified display names.
-- **Non-extractable local key:** Users who opt in generate a local ECDSA P-256 keypair inside the A-Worlds Personal Client extension (`extractable: false`, stored in extension IndexedDB). Private keys never leave the extension and are never exported.
+- **Non-extractable local key:** Users who opt in generate a local ECDSA P-256 keypair inside the A-Worlds Helper extension (`extractable: false`, stored in extension IndexedDB). Private keys never leave the extension and are never exported.
 - **Origin-bound, expiring, single-use challenges:** Every connected peer exchange uses a fresh random 128-bit nonce with a bounded expiry (default 60 s, max 120 s) binding the exact HTTPS `origin`, `signerPeerId`, `challengerPeerId`, `nonce`, `issuedAt`, `expiresAt`, and `keyId` (SHA-256 of canonical P-256 JWK). Replayed, expired, cross-origin, or misdirected proofs are rejected.
 - **Display names vs. verified identity:** Unverified display labels are stored strictly as `unverifiedLabel` and never trusted for identity or friendship.
 - **Mutual local friends without contacts enumeration:**

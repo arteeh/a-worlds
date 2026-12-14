@@ -5,9 +5,9 @@ import {
   extractVerifiedSenderOrigin,
   hostnameToScriptId,
   originToHostPattern,
+  parseClientMutation,
   parseClientRequest,
-  parseExactOrigin,
-  sanitizeName
+  parseExactOrigin
 } from './protocol.js';
 import {
   computeKeyId,
@@ -23,58 +23,24 @@ import {
 } from './identity.js';
 import { createMemoryKeyStore } from './keystore.js';
 import {
-  addAvatar,
   addOrUpdateContact,
   addSavedSite,
-  clearHistory,
   deleteAllState,
   exportState,
   getContact,
   importState,
+  isOriginTrusted,
   listOriginsForHostname,
   normalizeState,
-  recordHistoryVisit,
-  removeAvatar,
   removeContact,
-  renameContact,
   removeSavedSite,
   resolveSelectionForOrigin,
   revokeSiteGrant,
-  selectActiveAvatar,
   setGuestMode,
-  setHistoryEnabled,
   setSiteGrant,
   STORAGE_KEY,
   updatePreferences
 } from './state.js';
-
-async function readCreatorName(expectedUrl) {
-  if (location.href !== expectedUrl) return null;
-  const link = document.querySelector('link[rel~="a-worlds"]');
-  if (!link || new URL(link.href).origin !== location.origin) return null;
-  const response = await fetch(link.href, {
-    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-    signal: AbortSignal.timeout(2500)
-  });
-  if (!response.ok || !response.body) return null;
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let text = '';
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > 32768) {
-      await reader.cancel();
-      return null;
-    }
-    text += decoder.decode(value, { stream: true });
-  }
-  const manifest = JSON.parse(text + decoder.decode());
-  if (manifest.manifestVersion !== '1.0' || new URL(manifest.url).origin !== location.origin) return null;
-  return typeof manifest.name === 'string' ? manifest.name.slice(0, 48) : null;
-}
 
 export function createController(env) {
   const revokedTabs = new Map();
@@ -83,11 +49,14 @@ export function createController(env) {
   const pendingRequests = new Map();
   const signedChallenges = new Map();
   const signRateMap = new Map();
+  const mutateRateMap = new Map();
   const keyStore = env.keyStore || createMemoryKeyStore();
 
   const MAX_PENDING_REQUESTS = 64;
   const MAX_SIGNED_CHALLENGES = 512;
   const MAX_SIGNS_PER_MINUTE = 60;
+  const MAX_MUTATES_PER_WINDOW = 25;
+  const MUTATE_WINDOW_MS = 10_000;
 
   function nowMs() {
     return typeof env.now === 'function' ? env.now() : Date.now();
@@ -121,8 +90,20 @@ export function createController(env) {
 
   function canUseIdentityForOrigin(state, exactOrigin, keyRecord) {
     if (!keyRecord || state.guestMode) return false;
-    const grant = state.grants[exactOrigin];
-    return Boolean(grant && grant.capabilities && grant.capabilities.identity);
+    return isOriginTrusted(state, exactOrigin);
+  }
+
+  function checkMutateRateLimit(origin) {
+    const now = nowMs();
+    const cutoff = now - MUTATE_WINDOW_MS;
+    const list = (mutateRateMap.get(origin) || []).filter((ts) => ts > cutoff);
+    if (list.length >= MAX_MUTATES_PER_WINDOW) {
+      mutateRateMap.set(origin, list);
+      return false;
+    }
+    list.push(now);
+    mutateRateMap.set(origin, list);
+    return true;
   }
 
   function checkSignRateLimit(origin) {
@@ -436,6 +417,7 @@ export function createController(env) {
         type: 'aw-ext:push-response',
         expectedOrigin: exactOrigin,
         status: resolved.status,
+        revision: resolved.revision,
         selection: resolved.selection
       });
       if (res && res.delivered) delivered++;
@@ -459,10 +441,10 @@ export function createController(env) {
       return { ignore: true, error: verified.error };
     }
 
-    const { origin: exactOrigin, tabId, url } = verified;
+    const { origin: exactOrigin, tabId } = verified;
 
     return withStateLock(async () => {
-      let state = await loadStateUnlocked();
+      const state = await loadStateUnlocked();
 
       if (msg.type === 'aw-ext:bridge-init') {
         const isApproved = Boolean(state.grants[exactOrigin]);
@@ -733,11 +715,10 @@ export function createController(env) {
           return { ignore: true };
         }
 
-        const isApproved = Boolean(state.grants[exactOrigin]);
+        const isApproved = isOriginTrusted(state, exactOrigin);
         const wasRevoked = revokedTabs.get(tabId)?.has(exactOrigin) === true;
 
         if (!isApproved && !wasRevoked) {
-
           return { ignore: true };
         }
 
@@ -761,28 +742,72 @@ export function createController(env) {
 
         tabRequests.set(tabId, { origin: exactOrigin, capabilities: parsed.capabilities });
 
-        if (state.historyEnabled && !state.guestMode) {
-          const next = recordHistoryVisit(
-            state,
-            { url, title: sender.tab && sender.tab.title ? sender.tab.title : exactOrigin },
-            env.clock
-          );
-          if (next !== state) {
-            state = await saveStateUnlocked(next);
-          }
-        }
-
         const resolved = resolveSelectionForOrigin(state, exactOrigin, parsed.capabilities);
         return {
           response: buildClientResponse({
             nonce: parsed.nonce,
             status: resolved.status,
+            revision: resolved.revision,
             selection: resolved.selection
           })
         };
       }
 
+      if (msg.type === 'aw-ext:page-mutate') {
+        const parsed = parseClientMutation({
+          type: 'aw-client:mutate',
+          version: msg.version,
+          nonce: msg.nonce,
+          action: msg.action,
+          payload: msg.payload
+        });
+        if (!parsed.ok) {
+          if (parsed.ignore) return { ignore: true };
+          return { reply: { nonce: parsed.nonce, ok: false, error: parsed.error } };
+        }
+
+        if (!isOriginTrusted(state, exactOrigin) || state.guestMode) {
+          return { reply: { nonce: parsed.nonce, ok: false, error: 'Site is not trusted.' } };
+        }
+
+        if (!checkMutateRateLimit(exactOrigin)) {
+          return { reply: { nonce: parsed.nonce, ok: false, error: 'Too many changes. Try again shortly.' } };
+        }
+
+        let res;
+        if (parsed.action === 'update-preferences') {
+          res = updatePreferences(state, parsed.payload);
+        } else if (parsed.action === 'add-saved-site') {
+          res = addSavedSite(state, { url: parsed.payload.url, name: parsed.payload.name }, env.clock);
+        } else if (parsed.action === 'remove-saved-site') {
+          res = removeSavedSite(state, parsed.payload);
+        } else {
+          return { reply: { nonce: parsed.nonce, ok: false, error: 'Unsupported setting action.' } };
+        }
+
+        if (!res.ok) {
+          return { reply: { nonce: parsed.nonce, ok: false, error: res.error } };
+        }
+
+        const saved = await saveStateUnlocked(res.state);
+        return {
+          broadcastState: saved,
+          reply: {
+            nonce: parsed.nonce,
+            ok: true,
+            revision: saved.revision
+          }
+        };
+      }
+
       return { ignore: true };
+    }).then(async (result) => {
+      if (result && result.broadcastState) {
+        const nextState = result.broadcastState;
+        await pushStateToAllGrantedOrigins(nextState);
+        return { reply: result.reply };
+      }
+      return result;
     });
   }
 
@@ -824,7 +849,7 @@ export function createController(env) {
 
       case 'aw-ext:grant-origin': {
         const exactOrigin = parseExactOrigin(msg.origin);
-        if (!exactOrigin) return { ok: false, error: 'Only https:// origins can be approved.' };
+        if (!exactOrigin) return { ok: false, error: 'Only https:// origins can be trusted.' };
 
         const pattern = originToHostPattern(exactOrigin);
         const hasPerm = await env.permissions.contains({ origins: [pattern] });
@@ -834,12 +859,7 @@ export function createController(env) {
 
         const res = await withStateLock(async () => {
           const state = await loadStateUnlocked();
-          const next = setSiteGrant(
-            state,
-            exactOrigin,
-            { capabilities: msg.capabilities, avatarId: msg.avatarId },
-            env.clock
-          );
+          const next = setSiteGrant(state, exactOrigin, {}, env.clock);
           if (!next.ok) return next;
           await saveStateUnlocked(next.state);
           clearRevokedOrigin(exactOrigin);
@@ -876,38 +896,9 @@ export function createController(env) {
           }
         }
 
-        if (res.grant && res.grant.capabilities && res.grant.capabilities.identity) {
-          const keyRecord = await loadKeyRecord();
-          await pushIdentityStatusToOrigin(res.state, exactOrigin, keyRecord);
-        }
-
-        return { ok: true, state: res.state, grant: res.grant };
-      }
-
-      case 'aw-ext:update-grant': {
-        const exactOrigin = parseExactOrigin(msg.origin);
-        if (!exactOrigin) return { ok: false, error: 'Invalid origin.' };
-
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          if (!state.grants[exactOrigin]) {
-            return { ok: false, error: 'Site is not currently approved.' };
-          }
-          const next = setSiteGrant(
-            state,
-            exactOrigin,
-            { capabilities: msg.capabilities, avatarId: msg.avatarId },
-            env.clock
-          );
-          if (!next.ok) return next;
-          await saveStateUnlocked(next.state);
-          return next;
-        });
-        if (!res.ok) return res;
-
-        await pushStateToOrigin(res.state, exactOrigin);
         const keyRecord = await loadKeyRecord();
-        await pushIdentityStatusToOrigin(res.state, exactOrigin, keyRecord, 'disabled');
+        await pushIdentityStatusToOrigin(res.state, exactOrigin, keyRecord);
+
         return { ok: true, state: res.state, grant: res.grant };
       }
 
@@ -918,7 +909,7 @@ export function createController(env) {
 
         const nextState = await withStateLock(async () => {
           const state = await loadStateUnlocked();
-          const res = revokeSiteGrant(state, exactOrigin);
+          const res = revokeSiteGrant(state, exactOrigin, env.clock);
           await saveStateUnlocked(res.state);
           return res.state;
         });
@@ -933,16 +924,16 @@ export function createController(env) {
 
       case 'aw-ext:revoke-all': {
         const { origins, hostnames, nextState } = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const list = Object.keys(state.grants);
+          let current = await loadStateUnlocked();
+          const list = Object.keys(current.grants);
           const hosts = new Set();
           for (const origin of list) {
             const host = extractHostname(origin);
             if (host) hosts.add(host);
+            current = revokeSiteGrant(current, origin, env.clock).state;
           }
-          const cleared = { ...state, grants: {} };
-          await saveStateUnlocked(cleared);
-          return { origins: list, hostnames: hosts, nextState: cleared };
+          await saveStateUnlocked(current);
+          return { origins: list, hostnames: hosts, nextState: current };
         });
 
         for (const origin of origins) {
@@ -952,162 +943,6 @@ export function createController(env) {
           await unregisterHostScriptIfUnused(hostname);
         }
         return { ok: true, state: nextState };
-      }
-
-      case 'aw-ext:add-avatar': {
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const next = addAvatar(state, msg, env.clock);
-          if (!next.ok) return next;
-          await saveStateUnlocked(next.state);
-          return next;
-        });
-        if (!res.ok) return res;
-        await pushStateToAllGrantedOrigins(res.state, (g) => g.capabilities.avatar);
-        return { ok: true, state: res.state, avatar: res.avatar };
-      }
-
-      case 'aw-ext:remove-avatar': {
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const next = removeAvatar(state, msg.id);
-          if (!next.ok) return next;
-          await saveStateUnlocked(next.state);
-          return next;
-        });
-        if (!res.ok) return res;
-        await pushStateToAllGrantedOrigins(res.state, (g) => g.capabilities.avatar);
-        return { ok: true, state: res.state };
-      }
-
-      case 'aw-ext:select-avatar': {
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const next = selectActiveAvatar(state, msg.id);
-          if (!next.ok) return next;
-          await saveStateUnlocked(next.state);
-          return next;
-        });
-        if (!res.ok) return res;
-        await pushStateToAllGrantedOrigins(res.state, (g) => g.capabilities.avatar && !g.avatarId);
-        return { ok: true, state: res.state };
-      }
-
-      case 'aw-ext:update-preferences': {
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const next = updatePreferences(state, msg.preferences || {});
-          if (!next.ok) return next;
-          await saveStateUnlocked(next.state);
-          return next;
-        });
-        if (!res.ok) return res;
-        await pushStateToAllGrantedOrigins(res.state, (g) => g.capabilities.preferences);
-        return { ok: true, state: res.state };
-      }
-
-      case 'aw-ext:add-saved-site': {
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const next = addSavedSite(state, msg, env.clock);
-          if (!next.ok) return next;
-          await saveStateUnlocked(next.state);
-          return next;
-        });
-        if (!res.ok) return res;
-
-        if (Number.isInteger(msg.tabId)) {
-          try {
-            const [frame] = await env.scripting.executeScript({
-              target: { tabId: msg.tabId },
-              func: readCreatorName,
-              args: [res.site.url]
-            });
-            const name = sanitizeName(frame?.result);
-            if (name && name !== res.site.name) {
-              return await withStateLock(async () => {
-                const state = await loadStateUnlocked();
-                const site = state.savedSites.find(item => item.id === res.site.id);
-                if (!site || site.name !== res.site.name || site.url !== res.site.url) {
-                  return { ok: true, state, site: res.site };
-                }
-                const updated = addSavedSite(state, { name, url: site.url }, env.clock);
-                if (!updated.ok) return updated;
-                await saveStateUnlocked(updated.state);
-                return updated;
-              });
-            }
-          } catch {
-            return res;
-          }
-        }
-        return res;
-      }
-
-      case 'aw-ext:remove-saved-site': {
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const next = removeSavedSite(state, msg.id);
-          if (!next.ok) return next;
-          await saveStateUnlocked(next.state);
-          return next;
-        });
-        if (!res.ok) return res;
-        return { ok: true, state: res.state };
-      }
-
-      case 'aw-ext:send-destination': {
-        const state = await loadState();
-        if (state.guestMode) {
-          return { ok: false, error: 'Guest mode is active. Disable Guest mode to send a saved site.' };
-        }
-        const exactOrigin = parseExactOrigin(msg.origin);
-        if (!exactOrigin) return { ok: false, error: 'Invalid target origin.' };
-        const grant = state.grants[exactOrigin];
-        if (!grant || !grant.capabilities.destination) {
-          return { ok: false, error: 'This site is not granted permission to receive saved sites.' };
-        }
-        const site = state.savedSites.find((item) => item.id === msg.siteId);
-        if (!site) return { ok: false, error: 'Saved site not found.' };
-
-        if (typeof msg.tabId !== 'number' || msg.tabId < 0) {
-          return { ok: false, error: 'No active tab selected.' };
-        }
-        const tab = await env.tabs.get(msg.tabId);
-        if (!tab || parseExactOrigin(tab.url) !== exactOrigin) {
-          return { ok: false, error: 'Active tab origin no longer matches the approved site.' };
-        }
-
-        const resolved = resolveSelectionForOrigin(state, exactOrigin, CAPABILITIES, {
-          destination: { name: site.name, url: site.url }
-        });
-        if (resolved.status !== 'ok' || !resolved.selection.destination) {
-          return { ok: false, error: 'Destination could not be validated.' };
-        }
-
-        const delivery = await safeSendToTab(tab.id, {
-          type: 'aw-ext:push-response',
-          expectedOrigin: exactOrigin,
-          status: 'ok',
-          selection: resolved.selection,
-          requireCapability: 'destination'
-        });
-
-        if (!delivery) {
-          return { ok: false, error: 'Could not reach the page. Reload the tab and try again.' };
-        }
-        if (!delivery.delivered) {
-          if (delivery.reason === 'capability-not-requested') {
-            return { ok: false, error: 'This page did not request the destination capability.' };
-          }
-          return { ok: false, error: 'This page has not connected to the A-Worlds client yet.' };
-        }
-        return {
-          ok: true,
-          delivered: true,
-          destination: resolved.selection.destination,
-          selection: resolved.selection
-        };
       }
 
       case 'aw-ext:set-guest-mode': {
@@ -1123,26 +958,6 @@ export function createController(env) {
           tabPeers.clear();
         }
         await pushIdentityStatusToAllOrigins(res.state, keyRecord, res.state.guestMode ? 'guest' : null);
-        return { ok: true, state: res.state };
-      }
-
-      case 'aw-ext:set-history-enabled': {
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const next = setHistoryEnabled(state, msg.enabled);
-          await saveStateUnlocked(next.state);
-          return next;
-        });
-        return { ok: true, state: res.state };
-      }
-
-      case 'aw-ext:clear-history': {
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const next = clearHistory(state);
-          await saveStateUnlocked(next.state);
-          return next;
-        });
         return { ok: true, state: res.state };
       }
 
@@ -1186,6 +1001,7 @@ export function createController(env) {
           await unregisterHostScriptIfUnused(hostname);
         }
         revokedTabs.clear();
+        mutateRateMap.clear();
         tabRequests.clear();
         tabPeers.clear();
         pendingRequests.clear();
@@ -1312,21 +1128,6 @@ export function createController(env) {
         return { ok: true, state: res.state };
       }
 
-      case 'aw-ext:rename-contact': {
-        if (!isValidKeyId(msg.keyId)) return { ok: false, error: 'Invalid contact keyId.' };
-        const res = await withStateLock(async () => {
-          const state = await loadStateUnlocked();
-          const next = renameContact(state, msg.keyId, msg.nickname);
-          if (!next.ok) return next;
-          await saveStateUnlocked(next.state);
-          return next;
-        });
-        if (!res.ok) return res;
-        const keyRecord = await loadKeyRecord();
-        await pushContactUpdateForKey(res.state, keyRecord, msg.keyId);
-        return { ok: true, state: res.state, contact: res.contact };
-      }
-
       default:
         return { ok: false, error: `Unknown command: ${String(msg.type)}` };
     }
@@ -1345,7 +1146,7 @@ export function createController(env) {
         const hostname = extractHostname(origin);
         const hasPerm = pattern ? await env.permissions.contains({ origins: [pattern] }) : false;
         if (!hasPerm) {
-          current = revokeSiteGrant(current, origin).state;
+          current = revokeSiteGrant(current, origin, env.clock).state;
           revoked.push(origin);
           changed = true;
         } else if (hostname) {

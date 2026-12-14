@@ -575,6 +575,7 @@
 
       this._storage = createSafeStorage(global, this.data.storageKey);
       this.storageAvailable = this._storage.isAvailable();
+      this._syncedWithClient = false;
       this._sites = parseStoredSites(this._storage.readJson(this.data.storageKey, []));
 
       this._refreshCurrentName();
@@ -784,12 +785,54 @@
         addedAt: Date.now()
       };
       this._sites.push(site);
-      this._persistSites();
+      if (this._syncedWithClient && global.AWorldsClient && typeof global.AWorldsClient.saveSite === 'function') {
+        global.AWorldsClient.saveSite(site.url, site.title);
+      } else {
+        this._persistSites();
+      }
       this._markDirty(true, false);
       if (this.isOpen) {
         this._renderMain();
       }
       return cloneSite(site);
+    },
+
+    setSyncedSites: function (list) {
+      if (!Array.isArray(list)) return;
+      const next = [];
+      const seen = Object.create(null);
+      for (let i = 0; i < list.length; i++) {
+        const raw = list[i];
+        if (!raw || typeof raw !== 'object') continue;
+        const check = normalizeHttpsUrl(raw.url, false);
+        if (!check.ok || seen[check.url]) continue;
+        seen[check.url] = true;
+        next.push({
+          id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : makeSiteId(check.url, next.length),
+          url: check.url,
+          title: sanitizeTitle(raw.name || raw.title, check.defaultTitle),
+          origin: check.origin,
+          addedAt: typeof raw.addedAt === 'number' ? raw.addedAt : Date.now()
+        });
+      }
+      this._syncedWithClient = true;
+      this._sites = next;
+      this._confirmForgetId = null;
+      this._markDirty(true, false);
+      if (this.isOpen) {
+        this._renderMain();
+      }
+    },
+
+    clearSyncedSites: function () {
+      if (!this._syncedWithClient) return;
+      this._syncedWithClient = false;
+      this._sites = parseStoredSites(this._storage.readJson(this.data.storageKey, []));
+      this._confirmForgetId = null;
+      this._markDirty(true, false);
+      if (this.isOpen) {
+        this._renderMain();
+      }
     },
 
     _refreshCurrentName: async function () {
@@ -819,7 +862,11 @@
       } catch (_) {   }
       if (this._findSiteByUrl(here.url) !== site || site.title === name) return;
       site.title = name;
-      this._persistSites();
+      if (this._syncedWithClient && global.AWorldsClient && typeof global.AWorldsClient.saveSite === 'function') {
+        global.AWorldsClient.saveSite(site.url, site.title);
+      } else {
+        this._persistSites();
+      }
       this._markDirty(true, false);
       if (this.isOpen) this._renderMain();
     },
@@ -833,7 +880,11 @@
       if (this._confirmForgetId === removed.id) {
         this._confirmForgetId = null;
       }
-      this._persistSites();
+      if (this._syncedWithClient && global.AWorldsClient && typeof global.AWorldsClient.removeSite === 'function') {
+        global.AWorldsClient.removeSite({ id: removed.id, url: removed.url });
+      } else {
+        this._persistSites();
+      }
       this._markDirty(true, false);
       if (this.isOpen) {
         this._renderMain();

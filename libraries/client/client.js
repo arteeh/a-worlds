@@ -1102,14 +1102,23 @@
 
     function applySharedPortalsToElement(el) {
       if (!el || !el.components || !el.components['aw-shared-portals']) return false;
-      if (activePreferences.showPortals === undefined) return false;
+      const hasShow = activePreferences.showPortals !== undefined;
+      const hasAudience = activePreferences.portalAudience !== undefined;
+      if (!hasShow && !hasAudience) return false;
       const comp = el.components['aw-shared-portals'];
       if (!comp) return false;
-      if (typeof comp.setShowPortals === 'function') {
+      if (typeof comp.applyClientPreferences === 'function') {
+        const patch = {};
+        if (hasShow) patch.showPortals = activePreferences.showPortals;
+        if (hasAudience) patch.portalAudience = activePreferences.portalAudience;
+        comp.applyClientPreferences(patch);
+        return true;
+      }
+      if (hasShow && typeof comp.setShowPortals === 'function') {
         comp.setShowPortals(activePreferences.showPortals);
         return true;
       }
-      if (typeof comp.setHideRemotePortals === 'function') {
+      if (hasShow && typeof comp.setHideRemotePortals === 'function') {
         comp.setHideRemotePortals(!activePreferences.showPortals);
         return true;
       }

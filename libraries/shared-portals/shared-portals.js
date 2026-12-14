@@ -324,12 +324,25 @@
       return { ok: true, audience: this._nextAudience };
     },
 
+    applyClientPreferences: function (prefs) {
+      if (!prefs || typeof prefs !== 'object') return false;
+      if (typeof prefs.showPortals === 'boolean' && prefs.showPortals !== this._showPortals) {
+        this._applyShowPortals(prefs.showPortals, false);
+      }
+      if (typeof prefs.portalAudience === 'string') {
+        this._lastAudience = prefs.portalAudience;
+      }
+      return true;
+    },
+
     getShowPortals: function () {
       return Boolean(this._showPortals);
     },
 
     setShowPortals: function (show) {
-      return this._applyShowPortals(show, true);
+      const nextShow = Boolean(show);
+      if (nextShow === this._showPortals) return this._showPortals;
+      return this._applyShowPortals(nextShow, true);
     },
 
     getHideRemotePortals: function () {

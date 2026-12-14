@@ -3374,7 +3374,7 @@
     },
 
     _handlePointerDown: function (evt) {
-      if (this._isInVR()) return;
+      if (this._isInVR() || this._menuOpen) return;
       const canvas = this._getCanvas();
       if (!canvas || evt.target !== canvas) return;
       if (evt.button !== 0 && evt.button !== 2) return;

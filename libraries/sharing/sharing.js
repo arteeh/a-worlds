@@ -8,7 +8,7 @@
 
   const WIRE_VERSION = 2;
   const MAX_WIRE_JSON_BYTES = 12288;
-  const DEFAULT_CHUNK_BYTES = 6144;
+  const DEFAULT_CHUNK_BYTES = 8192;
 
   const DEFAULT_BUDGETS = Object.freeze({
     maxBytes: 4 * 1024 * 1024,
@@ -1581,7 +1581,7 @@
       ? opts.chunkSize
       : DEFAULT_CHUNK_BYTES;
     const chunkIntervalMs = typeof opts.chunkIntervalMs === 'number' && opts.chunkIntervalMs >= 0
-      ? opts.chunkIntervalMs : 25;
+      ? opts.chunkIntervalMs : 10;
     const maxBackpressureRetries = typeof opts.maxBackpressureRetries === 'number' ? opts.maxBackpressureRetries : 40;
     const maxConcurrentOutgoing = typeof opts.maxConcurrentOutgoing === 'number' ? opts.maxConcurrentOutgoing : 2;
     const maxConcurrentIncoming = typeof opts.maxConcurrentIncoming === 'number' ? opts.maxConcurrentIncoming : 3;
@@ -2163,27 +2163,35 @@
           pumpOutgoingQueue();
           return;
         }
-        const start = tr.nextIdx * tr.chunkSize;
-        const end = Math.min(start + tr.chunkSize, tr.bytes.byteLength);
-        const slice = tr.bytes.subarray(start, end);
-        const ok = safeSend(peerId, {
-          v: WIRE_VERSION,
-          t: 'chunk',
-          sha256: tr.sha256,
-          i: tr.nextIdx,
-          n: tr.totalChunks,
-          b64: bytesToBase64(slice)
-        });
-        if (ok) {
-          tr.nextIdx++;
-          tr.retries = 0;
-          if (tr.nextIdx >= tr.totalChunks) {
-            outgoingTransfers.delete(peerId);
-            emitEvent('aw-avatar-sent', { id: peerId, sha256: tr.sha256, bytes: tr.bytes.byteLength });
-            pumpOutgoingQueue();
+        let sentAny = false;
+        let blocked = false;
+        for (let burst = 0; burst < 3 && tr.nextIdx < tr.totalChunks; burst++) {
+          const start = tr.nextIdx * tr.chunkSize;
+          const end = Math.min(start + tr.chunkSize, tr.bytes.byteLength);
+          const slice = tr.bytes.subarray(start, end);
+          const ok = safeSend(peerId, {
+            v: WIRE_VERSION,
+            t: 'chunk',
+            sha256: tr.sha256,
+            i: tr.nextIdx,
+            n: tr.totalChunks,
+            b64: bytesToBase64(slice)
+          });
+          if (ok) {
+            tr.nextIdx++;
+            tr.retries = 0;
+            sentAny = true;
           } else {
-            tr.timer = setTimer(step, chunkIntervalMs);
+            blocked = true;
+            break;
           }
+        }
+        if (tr.nextIdx >= tr.totalChunks) {
+          outgoingTransfers.delete(peerId);
+          emitEvent('aw-avatar-sent', { id: peerId, sha256: tr.sha256, bytes: tr.bytes.byteLength });
+          pumpOutgoingQueue();
+        } else if (!blocked && sentAny) {
+          tr.timer = setTimer(step, chunkIntervalMs);
         } else {
           tr.retries++;
           if (tr.retries > maxBackpressureRetries) {
@@ -2648,7 +2656,7 @@
         maxTriangles: { type: 'int', default: DEFAULT_BUDGETS.maxTriangles },
         maxTextureDimension: { type: 'int', default: DEFAULT_BUDGETS.maxTextureDimension },
         maxLights: { type: 'int', default: DEFAULT_BUDGETS.maxLights },
-        chunkIntervalMs: { type: 'int', default: 25 }
+        chunkIntervalMs: { type: 'int', default: 10 }
       },
 
       init: function () {
@@ -2711,8 +2719,10 @@
           },
           applyRemoteAvatar: function (peerId, src) {
             const room = global.AWorldsRoom;
-            if (!room || typeof room.getPeerRig !== 'function') return;
-            const rig = room.getPeerRig(peerId);
+            if (!room) return;
+            const rig = typeof room.rig === 'function'
+              ? room.rig(peerId)
+              : (typeof room.getPeerRig === 'function' ? room.getPeerRig(peerId) : null);
             if (!rig || typeof rig.setAttribute !== 'function') return;
             rig.setAttribute('aw-avatar', 'src', src || '');
           },

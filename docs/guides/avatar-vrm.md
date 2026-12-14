@@ -116,15 +116,15 @@ Practical reduction steps (see also [VRChat Avatar Optimizing Tips](https://crea
 
 Fill out [`VRMC_vrm.meta`](https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm-1.0/meta.md) accurately during export (`name`, `authors`, `licenseUrl` such as `https://vrm.dev/licenses/1.0/`, `avatarPermission`, `commercialUsage`, `allowRedistribution`, `modification`, `creditNotation`, and `copyrightInformation`).
 
-Match your A-Worlds sharing mode to what your avatar's license actually allows:
+Understand how A-Worlds handles your local `.vrm` / `.glb` file before wearing it in multiplayer rooms:
 
-| A-Worlds mode | Who receives the `.vrm` bytes? | License requirement |
+| A-Worlds state | Who receives the avatar bytes? | License requirement |
 | --- | --- | --- |
-| **Local only (`aw-sharing` Off — default)** | Only your own browser (via local file / private server / personal client). Other visitors see the built-in guest robot. | Safe for personal-use licenses that forbid redistribution or public hosting. |
-| **Public HTTPS URL (`public-url`)** | Hosted at a public HTTPS URL; consenting visitors fetch the bytes directly (their IP is disclosed to that host). | Only use if you hold rights to publicly host and serve the avatar file (`allowRedistribution` / web-hosting permission). |
-| **Stripped nearby copy (`nearby`)** | A-Worlds strips `VRMC_vrm.meta`, thumbnails, `extras`, and image metadata and streams the bytes over WebRTC to consenting visitors in memory. **Recipients receive the bytes and can copy them.** | Only use if your license permits sharing the compiled geometry/textures with other visitors. |
+| **Guest (`Use guest` — default)** | Nobody. Other visitors see the built-in floating guest robot head. | Safe for any session where you do not want to send a custom avatar. |
+| **Custom local GLB/VRM in a solo site** | Only your own browser (in local storage / extension storage). Zero network transfer occurs on solo sites. | Safe for local mirror/fitting checks. |
+| **Custom local GLB/VRM in a multiplayer room** | A-Worlds strips `VRMC_vrm.meta`, thumbnails, `extras`, and image metadata and automatically streams the compiled bytes (≤ 4 MiB) over WebRTC to people in the same room so they see your avatar. **Recipients receive the bytes in memory and can copy them.** | Only wear avatars whose license permits showing/streaming the compiled geometry and textures to other visitors in the room. |
 
-If you bought a commercial VRChat avatar base whose EULA forbids redistribution or public file hosting, **keep `allowRedistribution: false`, do not upload the `.vrm` to a public URL, and keep `aw-sharing` set to `Off`** (local mirror/embodiment only).
+If you bought a commercial VRChat avatar base whose EULA forbids sharing compiled bytes with other visitors, **use it only on solo sites or click `Use guest` before joining shared rooms**.
 
 ## 9. Preflight, mirror check, and second-visitor test
 
@@ -138,7 +138,7 @@ node tools/vrm/vrm-tool.mjs inspect path/to/your-avatar.vrm
 
 Confirm:
 - `VRM 1.0 valid: yes` (all 15 required humanoid bones, valid hierarchy, uniform scale, valid `meta` and `firstPerson.meshAnnotations`).
-- `A-Worlds sharing: public-url=ready` (and `nearby=ready` if ≤ 2.5 MiB).
+- `A-Worlds sharing` budgets pass (file size ≤ 4 MiB, textures ≤ 2048 px, clean humanoid rig).
 - Resolve any `A-Worlds sharing blockers` (such as `VRMC_materials_mtoon`, `VRMC_springBone`, textures > 2048 px, or size > 4 MiB) before testing multiplayer sharing.
 
 ### Step 2: Check in the local mirror (`examples/solo/`)

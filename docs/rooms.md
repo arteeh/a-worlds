@@ -13,7 +13,7 @@ Use separate browser profiles or devices. Grant microphone permission only if yo
 
 ## Verify friends before sharing a link
 
-1. Use two Chrome profiles with [A-Worlds Helper 0.4.0](https://github.com/arteeh/a-worlds/releases/tag/client-v0.4.0). In each toolbar popup, click **Trust this site** for Hub and open **Account & data → Create account**. The key stays with that extension installation; the fingerprint can link visits across approved sites.
+1. Use two Chrome profiles with [A-Worlds Helper 0.5.0](https://github.com/arteeh/a-worlds/releases/tag/client-v0.5.0). In each toolbar popup, click **Trust this site** for Hub and open **Account & data → Create account**. The key stays with that extension installation; the fingerprint can link visits across approved sites.
 2. Compare fingerprints over a channel you already trust. Display names are not proof of identity. On Hub, open **M → Account** and request friendship. Both visitors confirm the expected key in their own toolbar popups. A third, anonymous visitor should not be listed as a friend.
 3. Choose **Saved sites → Place portal → Friends**. Your friend should see it; the third visitor should not receive its URL. This controls delivery, not destination access. A site you visit can see links you place, and someone who saw a link can keep or forward it.
 4. Visit Greenhouse together. It should not receive your identity until separately approved. After approval, the same contact should be recognized. Remove the contact in either popup and check both sides lose mutual status.

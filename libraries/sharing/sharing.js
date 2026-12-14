@@ -3086,25 +3086,19 @@
       const wearingText = primary
         ? ('Wearing: ' + primary.name + ' (' + formatBytes(primary.size) + ')' +
           (fallbackCount > 0 ? (' · ' + fallbackCount + (fallbackCount === 1 ? ' fallback' : ' fallbacks')) : ''))
-        : 'Wearing: Guest (floating robot head)';
+        : 'Wearing: Guest robot';
 
       const items = [
         { type: 'heading', text: 'Your avatars' },
-        { type: 'text', text: wearingText },
-        {
-          type: 'text',
-          text: localAvatars.length > 1
-            ? 'Drag cards to sort priority. Visitors load the first one under their size limit.'
-            : 'Add lighter fallback copies below for mobile or Quest visitors.'
-        }
+        { type: 'text', text: wearingText }
       ];
 
       if (storageNotice) {
-        items.push({ type: 'text', text: storageNotice });
+        items.push({ type: 'text', text: storageNotice, tone: 'warn' });
       }
 
       if (lastError) {
-        items.push({ type: 'text', text: 'Error: ' + lastError });
+        items.push({ type: 'text', text: lastError, tone: 'danger' });
       }
 
       items.push({
@@ -3112,7 +3106,7 @@
         buttons: [
           {
             id: 'avatar-add-file',
-            label: isProcessing ? 'Processing avatar...' : '+ Add avatar (GLB/VRM)',
+            label: isProcessing ? 'Processing...' : '+ Add avatar (GLB/VRM)',
             primary: true,
             weight: 1.65,
             disabled: isProcessing || localAvatars.length >= MAX_AVATAR_LIST,
@@ -3154,7 +3148,7 @@
       items.push({
         type: 'slider',
         id: 'avatar-max-peer-bytes',
-        label: 'Max avatar size to load',
+        label: 'Max avatar size',
         min: 0,
         max: PEER_LIMIT_STOPS.length - 1,
         step: 1,
@@ -3172,14 +3166,12 @@
 
       const loadedCount = peerLoaded.size;
       const skippedCount = peerSkippedByLimit.size;
-      let peerSummary = 'Avatars above this size fall back to a lighter version or the default robot.';
       if (loadedCount > 0 || skippedCount > 0) {
         const parts = [];
-        if (loadedCount > 0) parts.push(loadedCount + (loadedCount === 1 ? ' custom avatar loaded' : ' custom avatars loaded'));
-        if (skippedCount > 0) parts.push(skippedCount + ' over limit (showing default)');
-        peerSummary = parts.join(' · ');
+        if (loadedCount > 0) parts.push(loadedCount + ' custom loaded');
+        if (skippedCount > 0) parts.push(skippedCount + ' over limit');
+        items.push({ type: 'text', text: parts.join(' · ') });
       }
-      items.push({ type: 'text', text: peerSummary });
 
       return items;
     }

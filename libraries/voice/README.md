@@ -8,7 +8,7 @@ Standalone spatial voice and local safety controls for [A-Frame 1.8.0](https://a
 - **Audio-only per-peer WebRTC:** creates independent audio-only `RTCPeerConnection` instances signaled over `AWorldsRoom` (`kind: 'voice'`) with strict validation (`<= 12 KiB` audio-only SDP, trickled ICE, bounded backpressure retry).
 - **Relay-only fail-closed:** reads local `iceServers` and `iceTransportPolicy` from `easyrtc.getPeerConnectionByUserId(id).getConfiguration()` without transmitting server config. When `iceTransportPolicy: 'relay'` (or `relayOnly`) is active, voice inherits `'relay'`, filters ICE candidates to `typ relay`, and **fails closed** (refusing to open a voice connection) if TURN servers or EasyRTC config are unavailable.
 - **Spatial audio:** HRTF `PannerNode` + `GainNode` distance attenuation driven by `#camera` and remote peer rigs.
-- **Local safety & `aw-menu` "People" panel:** simplified **Hear others** toggle and single **Microphone** chooser alongside local mute, block (delegated to `AWorldsRoom.setBlocked`, immediately closing voice and blocking portals), personal space, and global/per-peer avatar filtering. Coordinates rig hiding via the `aw-safety-hidden` attribute without revealing unposed legacy rigs.
+- **Local safety & `aw-menu` "People" panel:** inline **Hear others** and **Personal space** toggles, inline segmented **Microphone** (`Off | Push-to-talk | On`) and **Avatars** (`All | Robots | Hidden`) controls (synced with `AWorldsClient` when available), and positive per-person controls (**Hear voice**, **Show avatar**, **Block person**). Coordinates rig hiding via the `aw-safety-hidden` attribute without revealing unposed legacy rigs.
 
 ## Minimal example
 

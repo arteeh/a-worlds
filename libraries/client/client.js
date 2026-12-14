@@ -16,10 +16,11 @@
   const MIN_SPEED = 1;
   const MAX_SPEED = 5;
   const DEFAULT_SPEED = 3.2;
-  const SPEED_STEP = 0.4;
+  const SPEED_STEP = 0.2;
   const VALID_SNAP_ANGLES = Object.freeze([15, 30, 45]);
   const DEFAULT_SNAP_ANGLE = 30;
   const VALID_PORTAL_AUDIENCES = Object.freeze(['only-me', 'friends', 'anyone-here']);
+  const VALID_AVATAR_FILTERS = Object.freeze(['all', 'fallback', 'hidden']);
   const MIN_NAME_LENGTH = 1;
   const MAX_NAME_LENGTH = 48;
   const MAX_URL_LENGTH = 2048;
@@ -343,6 +344,27 @@
     return { ok: true, value: raw };
   }
 
+  function validateShowPortals(raw) {
+    if (typeof raw !== 'boolean') {
+      return { ok: false, reason: 'showPortals-type' };
+    }
+    return { ok: true, value: raw };
+  }
+
+  function validatePersonalSpaceEnabled(raw) {
+    if (typeof raw !== 'boolean') {
+      return { ok: false, reason: 'personalSpaceEnabled-type' };
+    }
+    return { ok: true, value: raw };
+  }
+
+  function validateAvatarFilter(raw) {
+    if (typeof raw !== 'string' || VALID_AVATAR_FILTERS.indexOf(raw) === -1) {
+      return { ok: false, reason: 'avatarFilter-value' };
+    }
+    return { ok: true, value: raw };
+  }
+
   function validateSavedSites(raw) {
     if (!Array.isArray(raw)) return { ok: false, sites: [] };
     const sites = [];
@@ -429,7 +451,7 @@
         const pKeys = Object.keys(input.preferences);
         for (let p = 0; p < pKeys.length; p++) {
           const pk = pKeys[p];
-          if (pk !== 'speed' && pk !== 'snapAngle' && pk !== 'listenEnabled' && pk !== 'portalAudience' && pk !== 'maxPeerAvatarBytes') {
+          if (pk !== 'speed' && pk !== 'snapAngle' && pk !== 'listenEnabled' && pk !== 'portalAudience' && pk !== 'maxPeerAvatarBytes' && pk !== 'showPortals' && pk !== 'personalSpaceEnabled' && pk !== 'avatarFilter') {
             rejected.push('preferences.' + pk);
           }
         }
@@ -457,6 +479,21 @@
           const mp = validateMaxPeerAvatarBytes(input.preferences.maxPeerAvatarBytes);
           if (mp.ok) prefs.maxPeerAvatarBytes = mp.value;
           else rejected.push('preferences.maxPeerAvatarBytes');
+        }
+        if (hasOwn(input.preferences, 'showPortals') && input.preferences.showPortals !== undefined) {
+          const sh = validateShowPortals(input.preferences.showPortals);
+          if (sh.ok) prefs.showPortals = sh.value;
+          else rejected.push('preferences.showPortals');
+        }
+        if (hasOwn(input.preferences, 'personalSpaceEnabled') && input.preferences.personalSpaceEnabled !== undefined) {
+          const ps = validatePersonalSpaceEnabled(input.preferences.personalSpaceEnabled);
+          if (ps.ok) prefs.personalSpaceEnabled = ps.value;
+          else rejected.push('preferences.personalSpaceEnabled');
+        }
+        if (hasOwn(input.preferences, 'avatarFilter') && input.preferences.avatarFilter !== undefined) {
+          const af = validateAvatarFilter(input.preferences.avatarFilter);
+          if (af.ok) prefs.avatarFilter = af.value;
+          else rejected.push('preferences.avatarFilter');
         }
         if (Object.keys(prefs).length > 0) {
           selection.preferences = prefs;
@@ -587,6 +624,12 @@
       if (sa.ok) out.snapAngle = sa.value;
       const mp = validateMaxPeerAvatarBytes(parsed.maxPeerAvatarBytes);
       if (mp.ok) out.maxPeerAvatarBytes = mp.value;
+      const sh = validateShowPortals(parsed.showPortals);
+      if (sh.ok) out.showPortals = sh.value;
+      const ps = validatePersonalSpaceEnabled(parsed.personalSpaceEnabled);
+      if (ps.ok) out.personalSpaceEnabled = ps.value;
+      const af = validateAvatarFilter(parsed.avatarFilter);
+      if (af.ok) out.avatarFilter = af.value;
     } catch (_err) {
 
     }
@@ -601,6 +644,9 @@
       if (prefs.speed !== undefined) toSave.speed = prefs.speed;
       if (prefs.snapAngle !== undefined) toSave.snapAngle = prefs.snapAngle;
       if (prefs.maxPeerAvatarBytes !== undefined) toSave.maxPeerAvatarBytes = prefs.maxPeerAvatarBytes;
+      if (prefs.showPortals !== undefined) toSave.showPortals = prefs.showPortals;
+      if (prefs.personalSpaceEnabled !== undefined) toSave.personalSpaceEnabled = prefs.personalSpaceEnabled;
+      if (prefs.avatarFilter !== undefined) toSave.avatarFilter = prefs.avatarFilter;
       storage.setItem(LOCAL_PREFS_KEY, JSON.stringify(toSave));
     } catch (_err) {
 
@@ -836,6 +882,9 @@
       if (prefs.listenEnabled !== undefined) out.listenEnabled = prefs.listenEnabled;
       if (prefs.portalAudience !== undefined) out.portalAudience = prefs.portalAudience;
       if (prefs.maxPeerAvatarBytes !== undefined) out.maxPeerAvatarBytes = prefs.maxPeerAvatarBytes;
+      if (prefs.showPortals !== undefined) out.showPortals = prefs.showPortals;
+      if (prefs.personalSpaceEnabled !== undefined) out.personalSpaceEnabled = prefs.personalSpaceEnabled;
+      if (prefs.avatarFilter !== undefined) out.avatarFilter = prefs.avatarFilter;
       return out;
     }
 
@@ -1022,12 +1071,58 @@
     function applyVoiceToElement(el) {
       if (!el || !el.components || !el.components['aw-voice']) return false;
       const voice = el.components['aw-voice'];
-      if (!voice || typeof voice.applyClientPreferences !== 'function') return false;
+      if (!voice) return false;
+      const patch = {};
+      let hasAny = false;
       if (activePreferences.listenEnabled !== undefined) {
-        voice.applyClientPreferences({ listenEnabled: activePreferences.listenEnabled });
+        patch.listenEnabled = activePreferences.listenEnabled;
+        hasAny = true;
+      }
+      if (activePreferences.personalSpaceEnabled !== undefined) {
+        patch.personalSpaceEnabled = activePreferences.personalSpaceEnabled;
+        hasAny = true;
+      }
+      if (activePreferences.avatarFilter !== undefined) {
+        patch.avatarFilter = activePreferences.avatarFilter;
+        hasAny = true;
+      }
+      if (!hasAny) return false;
+      if (typeof voice.applyClientPreferences === 'function') {
+        voice.applyClientPreferences(patch);
+        return true;
+      }
+      if (patch.personalSpaceEnabled !== undefined && typeof voice.setPersonalSpaceEnabled === 'function') {
+        voice.setPersonalSpaceEnabled(patch.personalSpaceEnabled);
+      }
+      if (patch.avatarFilter !== undefined && typeof voice.setAvatarFilter === 'function') {
+        voice.setAvatarFilter(patch.avatarFilter);
+      }
+      return true;
+    }
+
+    function applySharedPortalsToElement(el) {
+      if (!el || !el.components || !el.components['aw-shared-portals']) return false;
+      if (activePreferences.showPortals === undefined) return false;
+      const comp = el.components['aw-shared-portals'];
+      if (!comp) return false;
+      if (typeof comp.setShowPortals === 'function') {
+        comp.setShowPortals(activePreferences.showPortals);
+        return true;
+      }
+      if (typeof comp.setHideRemotePortals === 'function') {
+        comp.setHideRemotePortals(!activePreferences.showPortals);
         return true;
       }
       return false;
+    }
+
+    function applyPortalsToElement(el) {
+      if (!el || !el.components || !el.components['aw-portals']) return false;
+      if (activePreferences.showPortals === undefined) return false;
+      const comp = el.components['aw-portals'];
+      if (!comp || typeof comp.setRemotePortalsHidden !== 'function') return false;
+      comp.setRemotePortalsHidden(!activePreferences.showPortals);
+      return true;
     }
 
     function applyMenuSync(el) {
@@ -1072,70 +1167,73 @@
       return DEFAULT_SNAP_ANGLE;
     }
 
+    function hasPortalsOnScene() {
+      return queryAll('[aw-portals]').length > 0 || queryAll('[aw-shared-portals]').length > 0;
+    }
+
+    function currentDisplayShowPortals() {
+      if (activePreferences.showPortals !== undefined) return activePreferences.showPortals;
+      const sharedEls = queryAll('[aw-shared-portals]');
+      for (let i = 0; i < sharedEls.length; i++) {
+        const comp = sharedEls[i].components && sharedEls[i].components['aw-shared-portals'];
+        if (comp && typeof comp.getShowPortals === 'function') return Boolean(comp.getShowPortals());
+        if (comp && typeof comp.getHideRemotePortals === 'function') return !comp.getHideRemotePortals();
+      }
+      const portalEls = queryAll('[aw-portals]');
+      for (let j = 0; j < portalEls.length; j++) {
+        const comp = portalEls[j].components && portalEls[j].components['aw-portals'];
+        if (comp && typeof comp.areRemotePortalsHidden === 'function') return !comp.areRemotePortalsHidden();
+      }
+      return true;
+    }
+
     function buildSettingsMenuItems() {
       const speed = currentDisplaySpeed();
       const snapAngle = currentDisplaySnapAngle();
       const items = [
         {
-          type: 'text',
-          text: isTrusted()
-            ? 'Trusted site · Settings sync across trusted sites.'
-            : 'Guest · Settings stay on this site. Trust this site in the helper to sync.'
-        },
-        {
-          type: 'heading',
-          text: 'Move speed: ' + speed.toFixed(1) + ' m/s'
-        },
-        {
-          type: 'button',
-          id: 'settings-speed-down',
-          label: 'Slower (-0.4)',
-          disabled: speed <= MIN_SPEED + 0.01,
-          onClick: function () {
-            const next = Math.max(MIN_SPEED, Math.round((currentDisplaySpeed() - SPEED_STEP) * 10) / 10);
-            updatePreferences({ speed: next });
+          type: 'slider',
+          id: 'settings-walk-speed',
+          label: 'Walk speed',
+          min: MIN_SPEED,
+          max: MAX_SPEED,
+          step: SPEED_STEP,
+          value: speed,
+          formatValue: function (v) {
+            return Number(v).toFixed(1) + ' m/s';
+          },
+          onChange: function (v) {
+            updatePreferences({ speed: v });
           }
         },
         {
-          type: 'button',
-          id: 'settings-speed-default',
-          label: 'Default (3.2)',
-          primary: Math.abs(speed - DEFAULT_SPEED) < 0.05,
-          onClick: function () {
-            updatePreferences({ speed: DEFAULT_SPEED });
+          type: 'segmented',
+          id: 'settings-snap-turn',
+          label: 'Snap turn',
+          value: snapAngle,
+          options: VALID_SNAP_ANGLES.map(function (angle) {
+            return { value: angle, label: angle + '°' };
+          }),
+          onChange: function (angle) {
+            updatePreferences({ snapAngle: angle });
           }
-        },
-        {
-          type: 'button',
-          id: 'settings-speed-up',
-          label: 'Faster (+0.4)',
-          disabled: speed >= MAX_SPEED - 0.01,
-          onClick: function () {
-            const next = Math.min(MAX_SPEED, Math.round((currentDisplaySpeed() + SPEED_STEP) * 10) / 10);
-            updatePreferences({ speed: next });
-          }
-        },
-        {
-          type: 'heading',
-          text: 'Snap turn: ' + snapAngle + '°'
         }
       ];
 
-      for (let i = 0; i < VALID_SNAP_ANGLES.length; i++) {
-        const angle = VALID_SNAP_ANGLES[i];
+      if (hasPortalsOnScene()) {
         items.push({
-          type: 'button',
-          id: 'settings-snap-' + angle,
-          label: angle + '°',
-          primary: snapAngle === angle,
-          onClick: function () {
-            updatePreferences({ snapAngle: angle });
+          type: 'toggle',
+          id: 'settings-show-portals',
+          label: 'Show portals',
+          value: currentDisplayShowPortals(),
+          onChange: function (v) {
+            updatePreferences({ showPortals: v });
           }
         });
       }
 
       if (lastSettingsError) {
-        items.push({ type: 'text', text: lastSettingsError });
+        items.push({ type: 'text', text: lastSettingsError, tone: 'danger' });
       }
       return items;
     }
@@ -1202,6 +1300,18 @@
       for (let v = 0; v < voiceEls.length; v++) {
         bindElementListeners(voiceEls[v]);
         applyVoiceToElement(voiceEls[v]);
+      }
+
+      const sharedPortalEls = queryAll('[aw-shared-portals]');
+      for (let sp = 0; sp < sharedPortalEls.length; sp++) {
+        bindElementListeners(sharedPortalEls[sp]);
+        applySharedPortalsToElement(sharedPortalEls[sp]);
+      }
+
+      const portalEls = queryAll('[aw-portals]');
+      for (let pe = 0; pe < portalEls.length; pe++) {
+        bindElementListeners(portalEls[pe]);
+        applyPortalsToElement(portalEls[pe]);
       }
 
       const sharingEls = queryAll('[aw-sharing]');
@@ -1330,6 +1440,15 @@
           }
           if (validated.preferences.maxPeerAvatarBytes !== undefined) {
             activePreferences.maxPeerAvatarBytes = validated.preferences.maxPeerAvatarBytes;
+          }
+          if (validated.preferences.showPortals !== undefined) {
+            activePreferences.showPortals = validated.preferences.showPortals;
+          }
+          if (validated.preferences.personalSpaceEnabled !== undefined) {
+            activePreferences.personalSpaceEnabled = validated.preferences.personalSpaceEnabled;
+          }
+          if (validated.preferences.avatarFilter !== undefined) {
+            activePreferences.avatarFilter = validated.preferences.avatarFilter;
           }
         }
         if (hasOwn(validated, 'savedSites') && Array.isArray(validated.savedSites)) {
@@ -1470,6 +1589,21 @@
         const mp = validateMaxPeerAvatarBytes(patch.maxPeerAvatarBytes);
         if (!mp.ok) return Promise.resolve({ ok: false, error: 'Invalid max peer avatar size.' });
         clean.maxPeerAvatarBytes = mp.value;
+      }
+      if (patch.showPortals !== undefined) {
+        const sh = validateShowPortals(patch.showPortals);
+        if (!sh.ok) return Promise.resolve({ ok: false, error: 'Invalid portal visibility setting.' });
+        clean.showPortals = sh.value;
+      }
+      if (patch.personalSpaceEnabled !== undefined) {
+        const ps = validatePersonalSpaceEnabled(patch.personalSpaceEnabled);
+        if (!ps.ok) return Promise.resolve({ ok: false, error: 'Invalid personal space setting.' });
+        clean.personalSpaceEnabled = ps.value;
+      }
+      if (patch.avatarFilter !== undefined) {
+        const af = validateAvatarFilter(patch.avatarFilter);
+        if (!af.ok) return Promise.resolve({ ok: false, error: 'Invalid avatar filter.' });
+        clean.avatarFilter = af.value;
       }
       if (Object.keys(clean).length === 0) {
         return Promise.resolve({ ok: false, error: 'No valid preference fields provided.' });
@@ -1951,7 +2085,7 @@
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['aw-avatar', 'aw-controls', 'aw-menu', 'aw-voice']
+            attributeFilter: ['aw-avatar', 'aw-controls', 'aw-menu', 'aw-voice', 'aw-portals', 'aw-shared-portals']
           });
         } catch (_err) {
           mutationObserver = null;

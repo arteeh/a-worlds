@@ -1432,7 +1432,7 @@
           return out;
         },
 
-        _solveLimbChain: function (upperKey, lowerKey, segUpper, segLower, targetWrapperPos, poleDir) {
+        _solveLimbChain: function (upperKey, lowerKey, segUpper, segLower, targetWrapperPos, poleDir, restBendZ) {
           const upperRest = this._bind.rest[upperKey];
           const lowerRest = this._bind.rest[lowerKey];
           if (!upperRest || !lowerRest) return null;
@@ -1447,7 +1447,7 @@
           const uTarget = new THREE.Vector3().subVectors(elbowPos, rootPos).normalize();
           const uSwing = new THREE.Quaternion().setFromUnitVectors(segUpper.dir, uTarget);
 
-          const restBendRef = new THREE.Vector3(0, 0, 1);
+          const restBendRef = new THREE.Vector3(0, 0, restBendZ === undefined ? 1 : restBendZ);
           if (Math.abs(segUpper.dir.dot(restBendRef)) > 0.9) restBendRef.set(0, 1, 0);
           const curRef = restBendRef.clone().applyQuaternion(uSwing);
 
@@ -1735,7 +1735,8 @@
             this._bind.segments[upperKey],
             this._bind.segments[lowerKey],
             footTarget,
-            kneePole
+            kneePole,
+            -1
           );
 
           if (restFoot) {

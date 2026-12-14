@@ -1030,11 +1030,20 @@
       ? 0.5 * Math.abs(rest.leftFoot.worldPos.x - rest.rightFoot.worldPos.x)
       : 0.10;
 
+    let eyeForwardOffset = 0.05;
+    if (rest.head && ((rest.leftEye && rest.rightEye) || (firstPersonMeta && firstPersonMeta.eyeOffset && Math.abs(eyeOffsetLocal.z) > 1e-4))) {
+      const measuredEyeFwd = -(rest.head.worldPos.z + eyeOffsetLocal.z);
+      if (isFinite(measuredEyeFwd)) {
+        eyeForwardOffset = Math.max(0, Math.min(0.09, measuredEyeFwd));
+      }
+    }
+
     return {
       facingYaw,
       floorY,
       eyeHeight,
       eyeOffsetLocal,
+      eyeForwardOffset,
       hipsY,
       headToHipsY: headY - hipsY,
       shoulderWidth,
@@ -1546,10 +1555,13 @@
           const bodyFwd = new THREE.Vector3(-Math.sin(this._bodyYaw), 0, -Math.cos(this._bodyYaw));
           const bodyRight = new THREE.Vector3(Math.cos(this._bodyYaw), 0, -Math.sin(this._bodyYaw));
           const off = this.data.headOffset;
+          const backOffset = this.data.firstPersonHide
+            ? (off.z || 0)
+            : (this._bind.eyeForwardOffset !== undefined ? this._bind.eyeForwardOffset : 0.05) * scale;
           this._wrapper.position.set(
-            headPos.x - bodyFwd.x * (off.z || 0) + bodyRight.x * (off.x || 0),
+            headPos.x - bodyFwd.x * backOffset + bodyRight.x * (off.x || 0),
             (off.y || 0),
-            headPos.z - bodyFwd.z * (off.z || 0) + bodyRight.z * (off.x || 0)
+            headPos.z - bodyFwd.z * backOffset + bodyRight.z * (off.x || 0)
           );
           this._wrapper.rotation.set(0, 0, 0);
           this._wrapper.updateMatrixWorld(true);

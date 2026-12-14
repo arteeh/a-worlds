@@ -55,7 +55,7 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 | `trackHands` | `string` | `'auto'` | `'auto'` (WebXR tracked controllers), `'always'` (always solve arms to `#left`/`#right`), or `'never'` (idle pose). |
 | `idleAnimation` | `boolean` | `true` | Subtle breathing and relaxed desktop arm pose when hands are not tracked. |
 | `walkCycle` | `boolean` | `true` | Procedural leg stride and arm swing driven by `#rig` movement. |
-| `headOffset` | `vec3` | `0 0 0.20` | Body offset relative to the eyes (positive Z behind gaze); guests follow the camera exactly. |
+| `headOffset` | `vec3` | `0 0 0.20` | First-person body offset relative to the eyes (positive Z behind gaze when `firstPersonHide` is `true`); third-person/remote avatars (`firstPersonHide: false`) align directly to their measured eye offset, and guests follow the camera exactly. |
 
 **Methods** (`rigEl.components['aw-avatar']`):
 - `load(url)` — load a new GLB/VRM URL (cancels stale in-flight loads and disposes the previous model).

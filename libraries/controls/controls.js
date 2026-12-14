@@ -24,6 +24,11 @@
   const EPSILON = 1e-6;
   const DEFAULT_JUMP_SPEED = 4.5;
   const DEFAULT_GRAVITY = 12;
+  const DOUBLE_TAP_MAX_DURATION_MS = 240;
+  const DOUBLE_TAP_MAX_MOVE_PX = 18;
+  const DOUBLE_TAP_MAX_INTERVAL_MS = 320;
+  const DOUBLE_TAP_MAX_DISTANCE_PX = 48;
+  const DOUBLE_TAP_IGNORE_SELECTOR = '#joy, button, a, input, textarea, select, label, [role="button"], .aw-menu-toggle-btn, .a-enter-vr-button, .a-enter-ar-button';
 
   function clamp(value, min, max) {
     return value < min ? min : (value > max ? max : value);
@@ -42,6 +47,38 @@
 
   function isSpaceKey(e) {
     return Boolean(e) && (e.code === 'Space' || (!e.code && (e.key === ' ' || e.key === 'Spacebar')));
+  }
+
+  function nowMs() {
+    if (root.performance && typeof root.performance.now === 'function') {
+      return root.performance.now();
+    }
+    return Date.now();
+  }
+
+  function isIgnoredDoubleTapTarget(target, joyPad) {
+    if (!target || typeof target !== 'object') return true;
+    if (joyPad && typeof joyPad.contains === 'function' && joyPad.contains(target)) return true;
+    if (isEditableTarget(target)) return true;
+    if (typeof target.closest === 'function' && target.closest(DOUBLE_TAP_IGNORE_SELECTOR)) return true;
+    return false;
+  }
+
+  function findTouchById(touchList, id) {
+    if (!touchList || typeof touchList.length !== 'number') return null;
+    for (let i = 0; i < touchList.length; i++) {
+      if (touchList[i] && touchList[i].identifier === id) return touchList[i];
+    }
+    return null;
+  }
+
+  function countTouchesOnTarget(touchList, target) {
+    if (!touchList || typeof touchList.length !== 'number') return 0;
+    let count = 0;
+    for (let i = 0; i < touchList.length; i++) {
+      if (touchList[i] && touchList[i].target === target) count += 1;
+    }
+    return count;
   }
 
   function getHandFromEntity(el) {
@@ -125,6 +162,7 @@
       snapThreshold: { type: 'number', default: 0.75 },
       snapRelease: { type: 'number', default: 0.3 },
       jump: { type: 'boolean', default: true },
+      doubleTapJump: { type: 'boolean', default: true },
       jumpSpeed: { type: 'number', default: DEFAULT_JUMP_SPEED },
       gravity: { type: 'number', default: DEFAULT_GRAVITY },
       leftHand: { type: 'string', default: '' },
@@ -152,6 +190,8 @@
       this._groundY = null;
       this._spaceDown = false;
       this._aButtonDown = false;
+      this._activeTap = null;
+      this._lastTap = null;
       this._leftEl = null;
       this._rightEl = null;
       this._leftUsesThumbstick = false;
@@ -198,6 +238,11 @@
       this._onJoyPointerMove = this._onJoyPointerMove.bind(this);
       this._onJoyPointerEnd = this._onJoyPointerEnd.bind(this);
 
+      this._onTouchStart = this._onTouchStart.bind(this);
+      this._onTouchMove = this._onTouchMove.bind(this);
+      this._onTouchEnd = this._onTouchEnd.bind(this);
+      this._onTouchCancel = this._onTouchCancel.bind(this);
+
       if (typeof root.addEventListener === 'function') {
         root.addEventListener('keydown', this._onKeyDown);
         root.addEventListener('keyup', this._onKeyUp);
@@ -205,6 +250,10 @@
       }
       if (root.document && typeof root.document.addEventListener === 'function') {
         root.document.addEventListener('visibilitychange', this._onVisibilityChange);
+        root.document.addEventListener('touchstart', this._onTouchStart, { passive: true });
+        root.document.addEventListener('touchmove', this._onTouchMove, { passive: true });
+        root.document.addEventListener('touchend', this._onTouchEnd, { passive: true });
+        root.document.addEventListener('touchcancel', this._onTouchCancel, { passive: true });
       }
 
       const sceneEl = this.el.sceneEl;
@@ -240,6 +289,10 @@
       }
       if (oldData.jump !== undefined && oldData.jump !== this.data.jump && !this.data.jump) {
         this._jumpQueued = false;
+        this._resetDoubleTap();
+      }
+      if (oldData.doubleTapJump !== undefined && oldData.doubleTapJump !== this.data.doubleTapJump && !this.data.doubleTapJump) {
+        this._resetDoubleTap();
       }
       if (oldData.leftHand !== this.data.leftHand || oldData.rightHand !== this.data.rightHand) {
         this._bindControllers();
@@ -284,6 +337,10 @@
       }
       if (root.document && typeof root.document.removeEventListener === 'function') {
         root.document.removeEventListener('visibilitychange', this._onVisibilityChange);
+        root.document.removeEventListener('touchstart', this._onTouchStart);
+        root.document.removeEventListener('touchmove', this._onTouchMove);
+        root.document.removeEventListener('touchend', this._onTouchEnd);
+        root.document.removeEventListener('touchcancel', this._onTouchCancel);
         if (this._waitingForDom) {
           root.document.removeEventListener('DOMContentLoaded', this._onDomReady);
           this._waitingForDom = false;
@@ -361,6 +418,7 @@
       this._spaceDown = false;
       this._aButtonDown = false;
       this._jumpQueued = false;
+      this._resetDoubleTap();
       this._resetJoystick();
     },
 
@@ -899,6 +957,112 @@
     _onJoyPointerEnd(e) {
       if (e.pointerId !== this._joyPointerId) return;
       this._resetJoystick();
+    },
+
+    _resetDoubleTap() {
+      this._activeTap = null;
+      this._lastTap = null;
+    },
+
+    _canDoubleTapJump() {
+      if (this.isSuspended() || !this.data.jump || !this.data.doubleTapJump) return false;
+      if (this.el.sceneEl && typeof this.el.sceneEl.is === 'function' && this.el.sceneEl.is('vr-mode')) {
+        return false;
+      }
+      return true;
+    },
+
+    _isCanvasTouchTarget(target) {
+      if (isIgnoredDoubleTapTarget(target, this._joyPad)) return false;
+      const sceneEl = this.el.sceneEl;
+      if (sceneEl && sceneEl.canvas) {
+        return target === sceneEl.canvas;
+      }
+      return target === sceneEl;
+    },
+
+    _onTouchStart(e) {
+      if (!this._canDoubleTapJump()) {
+        this._resetDoubleTap();
+        return;
+      }
+      const target = e && e.target;
+      if (!this._isCanvasTouchTarget(target)) return;
+
+      const changed = e.changedTouches;
+      if (!changed || changed.length !== 1 || countTouchesOnTarget(e.touches, target) > 1) {
+        this._activeTap = null;
+        return;
+      }
+
+      const touch = changed[0];
+      if (!touch) return;
+      this._activeTap = {
+        id: touch.identifier,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startTime: nowMs(),
+        moved: false
+      };
+    },
+
+    _onTouchMove(e) {
+      const active = this._activeTap;
+      if (!active) return;
+      const touch = findTouchById(e && e.changedTouches, active.id);
+      if (!touch) return;
+      const dist = Math.hypot(touch.clientX - active.startX, touch.clientY - active.startY);
+      if (dist >= DOUBLE_TAP_MAX_MOVE_PX) {
+        active.moved = true;
+        this._activeTap = null;
+      }
+    },
+
+    _onTouchEnd(e) {
+      const active = this._activeTap;
+      if (!active) return;
+      const touch = findTouchById(e && e.changedTouches, active.id);
+      if (!touch) return;
+      this._activeTap = null;
+
+      if (!this._canDoubleTapJump() || active.moved) {
+        this._lastTap = null;
+        return;
+      }
+
+      const endTime = nowMs();
+      const duration = endTime - active.startTime;
+      const moveDist = Math.hypot(touch.clientX - active.startX, touch.clientY - active.startY);
+      if (duration >= DOUBLE_TAP_MAX_DURATION_MS || moveDist >= DOUBLE_TAP_MAX_MOVE_PX) {
+        this._lastTap = null;
+        return;
+      }
+
+      const prev = this._lastTap;
+      if (
+        prev &&
+        active.startTime - prev.time <= DOUBLE_TAP_MAX_INTERVAL_MS &&
+        Math.hypot(active.startX - prev.x, active.startY - prev.y) < DOUBLE_TAP_MAX_DISTANCE_PX &&
+        Math.hypot(touch.clientX - prev.x, touch.clientY - prev.y) < DOUBLE_TAP_MAX_DISTANCE_PX
+      ) {
+        this._lastTap = null;
+        this.jump();
+        return;
+      }
+
+      this._lastTap = {
+        time: endTime,
+        x: touch.clientX,
+        y: touch.clientY
+      };
+    },
+
+    _onTouchCancel(e) {
+      const active = this._activeTap;
+      if (!active) return;
+      if (!e || !e.changedTouches || findTouchById(e.changedTouches, active.id)) {
+        this._resetDoubleTap();
+      }
     }
   });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

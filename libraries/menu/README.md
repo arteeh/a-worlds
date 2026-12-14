@@ -4,9 +4,10 @@ Standalone in-scene 3D menu and per-origin saved-sites library for A-Frame.
 
 The built-in **Place portal** button appears only with `aw-portals` on the same scene. Without it, saved sites and custom panels still work.
 
-- Renders inside the 3D scene on canvas-textured planes above scenery (`depthTest: false`, `renderOrder >= 900`), with no second DOM modal.
-- Outside immersive VR, pins 1:1 to the active camera (including pitch) on every frame with responsive portrait/landscape fitting, suspends `look-controls`, `wasd-controls`, pointer lock, and canvas click-through/scroll while open, and restores prior controls on close, removal, or XR transitions.
-- Inside immersive VR, places horizontally in comfortable world space at 1:1 physical scale for **XR laser rays** (`.aw-hit`).
+- Renders inside the 3D scene on HiDPI (2x) canvas-textured planes above scenery (`depthTest: false`, `renderOrder >= 900`), with a centralized themeable UI element toolkit and in-scene modal dialogs.
+- Outside immersive VR, pins 1:1 to the active camera (including pitch) on every frame with responsive portrait/landscape fitting, suspends `look-controls`, `wasd-controls`, pointer lock, and canvas click-through/scroll while open, closes on clicking/tapping outside the menu without leaking click-through, and restores prior controls on close, removal, or XR transitions.
+- Places the compact on-screen **Menu** button in the bottom-right corner aligned cleanly alongside A-Frame's VR/AR button (with zero overlap) and hides it while the menu is open or inside VR.
+- Inside immersive VR, places horizontally in comfortable world space at 1:1 physical scale for **XR laser rays** (`.aw-hit`); outside clicks do not close the menu in VR.
 - Shows category tabs for **installed features only** (`Saved sites` plus panels registered via `registerPanel`), with `<` and `>` overflow arrows (disabled at ends) and continuous vertical scrolling via mouse wheel, touch/pointer drag, XR trigger drag, and keyboard (`ArrowUp`/`ArrowDown`/`PageUp`/`PageDown`/`Home`/`End`, `ArrowLeft`/`ArrowRight` for tabs), clipping both drawing and hit targets below the fixed header.
 - Strictly validates and persists **HTTPS** destinations per origin with graceful in-memory fallback when `localStorage` is unavailable or full.
 
@@ -115,17 +116,48 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 - `addCurrentPage(): Site | null` — Saves `window.location.href` using the linked same-origin manifest name, document title or hostname when served over `https://`.
 - `placePortal(idOrUrlOrObj): boolean` — With shared portals, asks who can see it. Otherwise closes the menu first and emits `aw-portal-place` with `{ url, title }`.
 
-### Custom site panels
+### Theming
+
+- `getTheme(): Theme` — Returns a defensive clone of the active design tokens (`colors`, `radii`, `spacing`, `fonts`, `heights`, `borders`, `elevation`).
+- `setTheme(overrides?): Theme` — Deep-merges partial token overrides onto the active theme (or resets to defaults when called with `null` / `undefined`) and immediately redraws the menu, keyboard, and HUD button.
+
+### Modals
+
+- `openModal(spec): boolean` — Opens an in-scene dimmed overlay dialog over the active menu canvas:
+  - `title: string`, optional `subtitle?: string`, `width?: number`
+  - `items?: Widget[]` or `getItems?: (menu) => Widget[]` (supports every reusable widget below with automatic scrolling when content overflows)
+  - `actions?: ActionButton[]` or `getActions?: (menu) => ActionButton[]` (weighted footer buttons)
+  - `dismissible?: boolean` (default `true` — closes on backdrop click, outside desktop click, `×` button, or `Escape`)
+  - `onClose?: (reason, menu) => void`
+- `closeModal(reason?): boolean` — Closes the active modal and restores the underlying panel intact.
+- `isModalOpen(): boolean` — Returns whether a modal is currently open.
+
+### Custom site panels & reusable UI widgets
 
 - `registerPanel(panelDef): boolean` — Registers or updates an author panel:
   - `id: string` (unique, cannot overwrite `'saved-sites'`)
   - `title: string`
   - `order?: number`
-  - `items?: PanelItem[]` or `getItems?: (menu) => PanelItem[]`
-  - Supported `PanelItem` types: `heading`, `text`, `button` (`{ label, onClick, primary?, disabled? }`), `toggle` (`{ label, value, onChange }`), `link` (`{ label, url }`).
+  - `items?: Widget[]` or `getItems?: (menu) => Widget[]`
 - `unregisterPanel(id): boolean` — Removes a custom panel.
 - `getPanels(): Array<{ id, title, builtin }>` — Returns currently visible panels.
 - `selectPanel(id): boolean` — Activates a panel tab.
+
+Supported reusable `Widget` types (available in both panels and modals):
+
+- `heading` — Section header (`{ text }`).
+- `text` — Wrapped body/status card (`{ text, tone?: 'muted' | 'info' | 'warn' | 'danger' | 'success' }`).
+- `button` — Action button (`{ id?, label, variant?: 'primary' | 'secondary' | 'danger' | 'ghost', disabled?, onClick }`).
+- `button-row` — Weighted multi-button row (`{ buttons: [{ id?, label, variant?, weight?, disabled?, onClick }] }`).
+- `toggle` — Sliding pill switch (`{ id?, label, description?, variant?, value, disabled?, onChange }`).
+- `checkbox` — Rounded checkbox with drawn checkmark (`{ id?, label, subtitle?, checked, disabled?, onChange }`).
+- `radio` — Grouped radio rings with filled dot (`{ id?, label?, options: [{ value, label, subtitle?, disabled? }], value, disabled?, onChange }`).
+- `segmented` (alias `multi-toggle`) — Elevated segmented pill control (`{ id?, label?, subtitle?, options: [{ value, label, disabled? }], value, disabled?, onChange }`).
+- `slider` — Continuous/stepped slider with desktop/touch/XR drag, value pill, and optional `-`/`+` buttons (`{ id?, label, min, max, step, value, formatValue?, showButtons?, disabled?, onInput?, onChange }`).
+- `stepper` — Inline `-` / value / `+` control (`{ id?, label, subtitle?, value, min, max, step, formatValue?, disabled?, onChange }`).
+- `input` — Text input accepting physical typing, backspace, paste, submit, and in-scene virtual keyboard toggle (`{ id?, label?, value, placeholder?, mono?, maxLength?, error?, disabled?, onChange?, onSubmit? }`).
+- `sortable` — Drag-to-reorder card with move buttons and action (`{ id?, listId?, index, count, badge?, title, subtitle?, actionLabel?, actionVariant?, onReorder, onAction }`).
+- `link` — Destination link card with Place portal / Save actions (`{ id?, label, url }`).
 
 ## Removing the component cleanly
 

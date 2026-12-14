@@ -325,7 +325,6 @@
       this._localStream = null;
       this._audioCtx = null;
       this._selectedPeerId = null;
-      this._micMenuOpen = false;
       this._menuRegistered = false;
       this._lastFlushAt = 0;
 
@@ -413,14 +412,13 @@
         this._refreshMenu(false);
       }
       if (oldData.personalSpace !== this.data.personalSpace) {
-        this._personalSpaceEnabled = Boolean(this.data.personalSpace);
-        this._reapplyAllPeerVisibility();
+        this._applyPersonalSpaceEnabled(Boolean(this.data.personalSpace));
       }
       if (oldData.personalSpaceRadius !== this.data.personalSpaceRadius) {
         this._personalSpaceRadius = Math.max(0.2, Number(this.data.personalSpaceRadius) || 0.85);
       }
       if (oldData.avatarFilter !== this.data.avatarFilter && AVATAR_MODES.indexOf(this.data.avatarFilter) >= 0) {
-        this.setAvatarFilter(this.data.avatarFilter);
+        this._applyAvatarFilter(this.data.avatarFilter);
       }
       if (oldData.pttXrHand !== this.data.pttXrHand || oldData.pttXrButton !== this.data.pttXrButton) {
         this._bindXrPtt();
@@ -556,6 +554,12 @@
       if (!isPlainObject(prefs)) return;
       if (typeof prefs.listenEnabled === 'boolean') {
         this._applyListenEnabled(prefs.listenEnabled, false);
+      }
+      if (typeof prefs.personalSpaceEnabled === 'boolean') {
+        this._applyPersonalSpaceEnabled(prefs.personalSpaceEnabled);
+      }
+      if (typeof prefs.avatarFilter === 'string' && AVATAR_MODES.indexOf(prefs.avatarFilter) >= 0) {
+        this._applyAvatarFilter(prefs.avatarFilter);
       }
     },
 
@@ -852,7 +856,7 @@
       return this._hiddenAvatars.has(id);
     },
 
-    setAvatarFilter: function (mode) {
+    _applyAvatarFilter: function (mode) {
       if (AVATAR_MODES.indexOf(mode) < 0) return false;
       if (this._avatarFilter === mode) return true;
       this._avatarFilter = mode;
@@ -862,8 +866,15 @@
       return true;
     },
 
-    setPersonalSpaceEnabled: function (enabled) {
-      const next = Boolean(enabled);
+    setAvatarFilter: function (mode) {
+      if (!this._applyAvatarFilter(mode)) return false;
+      if (root.AWorldsClient && typeof root.AWorldsClient.updatePreferences === 'function') {
+        root.AWorldsClient.updatePreferences({ avatarFilter: mode });
+      }
+      return true;
+    },
+
+    _applyPersonalSpaceEnabled: function (next) {
       if (this._personalSpaceEnabled === next) return;
       this._personalSpaceEnabled = next;
       if (!next) {
@@ -872,6 +883,14 @@
       this._reapplyAllPeerVisibility();
       this._emitVoiceChange();
       this._refreshMenu(false);
+    },
+
+    setPersonalSpaceEnabled: function (enabled) {
+      const next = Boolean(enabled);
+      this._applyPersonalSpaceEnabled(next);
+      if (root.AWorldsClient && typeof root.AWorldsClient.updatePreferences === 'function') {
+        root.AWorldsClient.updatePreferences({ personalSpaceEnabled: next });
+      }
     },
 
     setPersonalSpaceRadius: function (radius) {
@@ -957,7 +976,6 @@
       this._micMode = 'off';
       this._micEnabled = false;
       this._pttHeld = false;
-      this._micMenuOpen = false;
       this._stopMediaStream(this._localStream);
       this._localStream = null;
       this._teardownAllVoiceConnections(false);
@@ -1569,7 +1587,6 @@
       this._listenEnabled = false;
       this._playbackBlocked = false;
       this._pttHeld = false;
-      this._micMenuOpen = false;
       this._disarmPlaybackResume();
       this._stopMediaStream(this._localStream);
       this._localStream = null;
@@ -2086,22 +2103,23 @@
         detailItems.push(
           {
             type: 'toggle',
-            id: 'peer-mute',
-            label: 'Mute voice',
-            value: this.isMuted(pid),
-            onChange: function (v) { self.setMuted(pid, v); }
+            id: 'peer-hear-voice',
+            label: 'Hear voice',
+            value: !this.isMuted(pid),
+            onChange: function (v) { self.setMuted(pid, !v); }
           },
           {
             type: 'toggle',
-            id: 'peer-hide-avatar',
-            label: 'Hide avatar',
-            value: this.isAvatarHidden(pid),
-            onChange: function (v) { self.setAvatarHidden(pid, v); }
+            id: 'peer-show-avatar',
+            label: 'Show avatar',
+            value: !this.isAvatarHidden(pid),
+            onChange: function (v) { self.setAvatarHidden(pid, !v); }
           },
           {
             type: 'toggle',
             id: 'peer-block',
             label: 'Block person',
+            variant: 'danger',
             value: this.isBlocked(pid),
             onChange: function (v) { self.setBlocked(pid, v); }
           }
@@ -2112,65 +2130,6 @@
       const pttControl = this._getPttControlLabel();
       const transmitting = this.isTransmitting();
 
-      if (this._micMenuOpen) {
-        const micItems = [
-          {
-            type: 'button',
-            id: 'mic-back',
-            label: '< Back to People',
-            onClick: function () {
-              self._micMenuOpen = false;
-              self._refreshMenu(true);
-            }
-          },
-          { type: 'heading', text: this._formatMicSummary(pttControl, transmitting) },
-          {
-            type: 'button',
-            id: 'voice-mic-off',
-            label: this._micMode === 'off' ? 'Off (Current)' : 'Off',
-            primary: this._micMode === 'off',
-            onClick: function () {
-              self.setMicMode('off');
-              self._micMenuOpen = false;
-              self._refreshMenu(true);
-            }
-          },
-          {
-            type: 'button',
-            id: 'voice-mic-on',
-            label: this._micMode === 'on'
-              ? (transmitting ? 'On · Transmitting (Current)' : 'On (Current)')
-              : 'On',
-            primary: this._micMode === 'on',
-            onClick: function () {
-              self.setMicMode('on').then(function (ok) {
-                if (ok) {
-                  self._micMenuOpen = false;
-                  self._refreshMenu(true);
-                }
-              });
-            }
-          },
-          {
-            type: 'button',
-            id: 'voice-mic-ptt',
-            label: 'Push-to-talk (' + pttControl + ')' + (this._micMode === 'ptt' ? (transmitting ? ' · Transmitting' : ' (Current)') : ''),
-            primary: this._micMode === 'ptt',
-            onClick: function () {
-              self.setMicMode('ptt').then(function (ok) {
-                if (ok) {
-                  self._micMenuOpen = false;
-                  self._refreshMenu(true);
-                }
-              });
-            }
-          }
-        ];
-        if (this._lastError) micItems.push({ type: 'text', text: this._lastError });
-        return micItems;
-      }
-
-      const modeLabels = { all: 'All', fallback: 'Robots', hidden: 'Hidden' };
       const items = [
         { type: 'heading', text: 'Voice & Safety' },
         {
@@ -2186,24 +2145,34 @@
         items.push({
           type: 'button',
           id: 'voice-resume-audio',
-          label: 'Audio paused — select or press a key to hear others',
+          label: 'Audio paused — select to hear others',
           primary: true,
           onClick: function () { self.resumePlayback(); }
         });
       }
 
+      const micSubtitle = this._formatMicSubtitle(pttControl, transmitting);
+      const micItem = {
+        type: 'segmented',
+        id: 'voice-mic',
+        label: 'Microphone',
+        value: this._micPendingMode || this._micMode,
+        options: [
+          { value: 'off', label: 'Off' },
+          { value: 'ptt', label: 'Push-to-talk' },
+          { value: 'on', label: 'On' }
+        ],
+        onChange: function (mode) {
+          self.setMicMode(mode);
+        }
+      };
+      if (micSubtitle) {
+        micItem.subtitle = micSubtitle;
+        micItem.subtitleTone = transmitting ? 'success' : (this._micPendingMode ? 'info' : 'muted');
+      }
+
       items.push(
-        {
-          type: 'button',
-          id: 'voice-mic',
-          label: this._formatMicSummary(pttControl, transmitting),
-          primary: transmitting,
-          onClick: function () {
-            self._selectedPeerId = null;
-            self._micMenuOpen = true;
-            self._refreshMenu(true);
-          }
-        },
+        micItem,
         {
           type: 'toggle',
           id: 'safety-space',
@@ -2212,21 +2181,24 @@
           onChange: function (v) { self.setPersonalSpaceEnabled(v); }
         },
         {
-          type: 'button',
+          type: 'segmented',
           id: 'safety-avatars',
-          label: 'Avatars: ' + (modeLabels[this._avatarFilter] || 'All'),
-          onClick: function () {
-            const idx = (AVATAR_MODES.indexOf(self._avatarFilter) + 1) % AVATAR_MODES.length;
-            self.setAvatarFilter(AVATAR_MODES[idx]);
-          }
+          label: 'Avatars',
+          value: this._avatarFilter,
+          options: [
+            { value: 'all', label: 'All' },
+            { value: 'fallback', label: 'Robots' },
+            { value: 'hidden', label: 'Hidden' }
+          ],
+          onChange: function (mode) { self.setAvatarFilter(mode); }
         }
       );
 
-      if (this._lastError) items.push({ type: 'text', text: this._lastError });
+      if (this._lastError) items.push({ type: 'text', text: this._lastError, tone: 'danger' });
 
       items.push({ type: 'heading', text: 'People (' + this._peers.size + ')' });
       if (sortedIds.length === 0) {
-        items.push({ type: 'text', text: 'No other visitors in this room.' });
+        items.push({ type: 'text', text: 'No one else here' });
       } else {
         for (let i = 0; i < sortedIds.length; i++) {
           const pid = sortedIds[i];
@@ -2244,7 +2216,6 @@
             id: 'person-' + pid,
             label: pres.label + suffix,
             onClick: function () {
-              self._micMenuOpen = false;
               self._selectedPeerId = pid;
               self._refreshMenu(true);
             }
@@ -2254,17 +2225,15 @@
       return items;
     },
 
-    _formatMicSummary: function (pttControl, transmitting) {
-      if (this._micPendingMode) return 'Microphone: Requesting permission...';
+    _formatMicSubtitle: function (pttControl, transmitting) {
+      if (this._micPendingMode) return 'Requesting permission...';
       if (this._micMode === 'on') {
-        return transmitting ? 'Microphone: On · Transmitting' : 'Microphone: On';
+        return transmitting ? 'Live' : '';
       }
       if (this._micMode === 'ptt') {
-        return transmitting
-          ? 'Microphone: Push-to-talk · Transmitting (' + pttControl + ')'
-          : 'Microphone: Push-to-talk (' + pttControl + ')';
+        return transmitting ? ('Live · ' + pttControl) : pttControl;
       }
-      return 'Microphone: Off';
+      return '';
     },
 
     _emit: function (name, detail) {

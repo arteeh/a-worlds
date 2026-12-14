@@ -5,6 +5,7 @@
   const MAIN_CANVAS_H = 700;
   const KB_CANVAS_W = 1024;
   const KB_CANVAS_H = 380;
+  const CANVAS_DPR = 2;
   const MAX_VISIBLE_TABS = 5;
   const CONTENT_LEFT = 16;
   const CONTENT_TOP = 90;
@@ -13,6 +14,7 @@
   const CONTENT_HEIGHT = CONTENT_BOTTOM - CONTENT_TOP;
   const MAX_URL_LENGTH = 2048;
   const MAX_TITLE_LENGTH = 80;
+  const DEFAULT_MAX_INPUT_LENGTH = 512;
   const POINTER_TAP_SLOP_PX = 14;
   const XR_DRAG_SLOP_PX = 18;
   const SCROLL_KEY_STEP = 90;
@@ -20,39 +22,137 @@
   const CLICK_DEDUPE_MS = 45;
   const KB_GAP_M = 0.035;
 
-  const COLORS = {
-    bg: 'rgba(15, 23, 42, 0.96)',
-    panelBorder: 'rgba(148, 163, 184, 0.36)',
-    card: '#1e293b',
-    cardHover: '#26354c',
-    cardBorder: 'rgba(148, 163, 184, 0.24)',
-    inputBg: '#0b1220',
-    inputFocus: '#38bdf8',
-    text: '#f8fafc',
-    muted: '#cbd5e1',
-    dim: '#64748b',
-    accent: '#0284c7',
-    accentHover: '#0ea5e9',
-    accentSoft: 'rgba(14, 165, 233, 0.18)',
-    secondary: '#334155',
-    secondaryHover: '#475569',
-    danger: '#b91c1c',
-    dangerHover: '#dc2626',
-    dangerSoft: 'rgba(239, 68, 68, 0.16)',
-    dangerText: '#fca5a5',
-    successSoft: 'rgba(34, 197, 94, 0.16)',
-    successText: '#86efac',
-    warnSoft: 'rgba(245, 158, 11, 0.16)',
-    warnText: '#fcd34d',
-    divider: 'rgba(148, 163, 184, 0.22)',
-    keyBg: '#1e293b',
-    keyHover: '#334155',
-    keySpecial: '#0f172a',
-    keySpecialHover: '#1e293b'
-  };
-
   const FONT_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
   const FONT_MONO = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+
+  const DEFAULT_THEME = {
+    colors: {
+      bg: 'rgba(13, 19, 32, 0.96)',
+      backPlane: '#0d1320',
+      panelBorder: 'rgba(148, 163, 184, 0.34)',
+      surface: '#162033',
+      surfaceHover: '#1f2d45',
+      surfaceElevated: '#263349',
+      surfaceBorder: 'rgba(148, 163, 184, 0.22)',
+      inputBg: '#0b111e',
+      inputBorder: 'rgba(148, 163, 184, 0.26)',
+      inputHover: '#64748b',
+      inputFocus: '#38bdf8',
+      text: '#f8fafc',
+      muted: '#cbd5e1',
+      dim: '#64748b',
+      accent: '#0284c7',
+      accentHover: '#0ea5e9',
+      accentText: '#7dd3fc',
+      accentSoft: 'rgba(14, 165, 233, 0.16)',
+      accentBorder: 'rgba(56, 189, 248, 0.42)',
+      secondary: '#263349',
+      secondaryHover: '#334461',
+      ghostBg: 'rgba(22, 32, 51, 0.72)',
+      ghostHover: '#263349',
+      danger: '#b91c1c',
+      dangerHover: '#dc2626',
+      dangerSoft: 'rgba(239, 68, 68, 0.16)',
+      dangerBorder: 'rgba(248, 113, 113, 0.36)',
+      dangerText: '#fca5a5',
+      success: '#16a34a',
+      successSoft: 'rgba(34, 197, 94, 0.16)',
+      successBorder: 'rgba(74, 222, 128, 0.36)',
+      successText: '#86efac',
+      warn: '#d97706',
+      warnSoft: 'rgba(245, 158, 11, 0.16)',
+      warnBorder: 'rgba(251, 191, 36, 0.36)',
+      warnText: '#fcd34d',
+      infoSoft: 'rgba(14, 165, 233, 0.14)',
+      infoBorder: 'rgba(56, 189, 248, 0.34)',
+      infoText: '#bae6fd',
+      divider: 'rgba(148, 163, 184, 0.18)',
+      focusRing: '#7dd3fc',
+      disabledBg: 'rgba(15, 23, 42, 0.44)',
+      disabledText: 'rgba(100, 116, 139, 0.5)',
+      disabledBorder: 'rgba(148, 163, 184, 0.12)',
+      switchTrackOff: '#0d1320',
+      switchTrackOn: '#0284c7',
+      switchTrackDanger: '#b91c1c',
+      switchThumb: '#f8fafc',
+      segmentTrackBg: '#0d1320',
+      segmentTrackBorder: 'rgba(148, 163, 184, 0.22)',
+      segmentActiveBg: '#263349',
+      segmentActiveBorder: 'rgba(148, 163, 184, 0.42)',
+      segmentActiveSheen: 'rgba(255, 255, 255, 0.14)',
+      segmentHoverBg: 'rgba(38, 51, 73, 0.55)',
+      segmentInactiveText: '#94a3b8',
+      scrollbarTrack: 'rgba(148, 163, 184, 0.12)',
+      scrollbarThumb: 'rgba(148, 163, 184, 0.38)',
+      backdrop: 'rgba(5, 10, 20, 0.72)',
+      modalBg: '#121b2d',
+      modalBorder: 'rgba(148, 163, 184, 0.38)',
+      keyBg: '#162033',
+      keyHover: '#263349',
+      keySpecial: '#0d1320',
+      keySpecialHover: '#1c283d',
+      hudBg: 'rgba(13, 19, 32, 0.9)',
+      hudBorder: 'rgba(148, 163, 184, 0.4)',
+      hudText: '#f8fafc'
+    },
+    radii: {
+      panel: 26,
+      modal: 22,
+      card: 14,
+      control: 12,
+      small: 10,
+      checkbox: 7,
+      pill: 999
+    },
+    spacing: {
+      padX: 28,
+      padY: 14,
+      rowGap: 10,
+      innerPadX: 20,
+      buttonGap: 12
+    },
+    fonts: {
+      sans: FONT_SANS,
+      mono: FONT_MONO
+    },
+    heights: {
+      heading: 38,
+      text: 56,
+      button: 58,
+      toggle: 68,
+      toggleDesc: 84,
+      checkbox: 64,
+      checkboxSub: 80,
+      radioHeader: 32,
+      radioOption: 56,
+      radioOptionSub: 70,
+      segmented: 68,
+      segmentedSub: 82,
+      segmentedStacked: 104,
+      segmentedStackedSub: 120,
+      slider: 112,
+      stepper: 68,
+      stepperSub: 82,
+      input: 94,
+      inputNoLabel: 66,
+      sortable: 86,
+      link: 76
+    },
+    borders: {
+      thin: 1,
+      normal: 1.5,
+      focus: 2.25,
+      panel: 2.5
+    },
+    elevation: {
+      modalShadowColor: 'rgba(0, 0, 0, 0.56)',
+      modalShadowBlur: 34,
+      modalShadowOffsetY: 12,
+      pillShadowColor: 'rgba(0, 0, 0, 0.36)',
+      pillShadowBlur: 8,
+      pillShadowOffsetY: 2
+    }
+  };
 
   const BARE_HOST_RE = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:[/?#].*)?$/;
 
@@ -118,6 +218,50 @@
       { label: 'Done', action: 'submit', w: 1.6, primary: true }
     ]
   ];
+
+  function isPlainObject(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return false;
+    }
+    const proto = Object.getPrototypeOf(value);
+    return proto === null || proto === Object.prototype;
+  }
+
+  function cloneTheme(src) {
+    const out = {};
+    const sections = Object.keys(src);
+    for (let i = 0; i < sections.length; i++) {
+      const sec = sections[i];
+      const val = src[sec];
+      out[sec] = isPlainObject(val) ? Object.assign({}, val) : val;
+    }
+    return out;
+  }
+
+  function mergeTheme(base, overrides) {
+    const next = cloneTheme(base);
+    if (!isPlainObject(overrides)) {
+      return next;
+    }
+    const sections = Object.keys(overrides);
+    for (let i = 0; i < sections.length; i++) {
+      const sec = sections[i];
+      if (!Object.prototype.hasOwnProperty.call(next, sec)) {
+        continue;
+      }
+      const patch = overrides[sec];
+      if (isPlainObject(next[sec]) && isPlainObject(patch)) {
+        const keys = Object.keys(patch);
+        for (let k = 0; k < keys.length; k++) {
+          const key = keys[k];
+          if (Object.prototype.hasOwnProperty.call(next[sec], key) && patch[key] !== undefined) {
+            next[sec][key] = patch[key];
+          }
+        }
+      }
+    }
+    return next;
+  }
 
   function sanitizeTitle(raw, fallback) {
     let str = typeof raw === 'string' ? raw : '';
@@ -264,34 +408,31 @@
     };
   }
 
-  function parseStoredSites(rawList) {
-    if (!Array.isArray(rawList)) {
+  function parseStoredSites(raw) {
+    if (!Array.isArray(raw)) {
       return [];
     }
+    const list = [];
     const seen = Object.create(null);
-    const result = [];
-    for (let i = 0; i < rawList.length; i++) {
-      const entry = rawList[i];
-      if (!entry || typeof entry !== 'object') {
+    for (let i = 0; i < raw.length; i++) {
+      const item = raw[i];
+      if (!item || typeof item !== 'object') {
         continue;
       }
-      const check = normalizeHttpsUrl(entry.url, false);
+      const check = normalizeHttpsUrl(item.url, false);
       if (!check.ok || seen[check.url]) {
         continue;
       }
       seen[check.url] = true;
-      const id = typeof entry.id === 'string' && entry.id.trim()
-        ? entry.id.trim()
-        : makeSiteId(check.url, result.length);
-      result.push({
-        id,
+      list.push({
+        id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : makeSiteId(check.url, list.length),
         url: check.url,
-        title: sanitizeTitle(entry.title, check.defaultTitle),
+        title: sanitizeTitle(item.title, check.defaultTitle),
         origin: check.origin,
-        addedAt: typeof entry.addedAt === 'number' && isFinite(entry.addedAt) ? entry.addedAt : Date.now()
+        addedAt: typeof item.addedAt === 'number' && isFinite(item.addedAt) ? item.addedAt : Date.now()
       });
     }
-    return result;
+    return list;
   }
 
   function isEditableDomElement(el) {
@@ -397,11 +538,16 @@
     if (bottom <= top) {
       return null;
     }
+    const left = typeof clipRect.left === 'number' ? Math.max(region.x, clipRect.left) : region.x;
+    const right = typeof clipRect.right === 'number' ? Math.min(region.x + region.w, clipRect.right) : (region.x + region.w);
+    if (right <= left) {
+      return null;
+    }
     return {
       id: region.id,
-      x: region.x,
+      x: left,
       y: top,
-      w: region.w,
+      w: right - left,
       h: bottom - top,
       action: region.action,
       payload: region.payload,
@@ -410,7 +556,6 @@
   }
 
   function computeResponsiveFit(opts) {
-
     if (opts.inXr) {
       return { scale: 1, yShift: 0 };
     }
@@ -445,7 +590,7 @@
   }
 
   function roundRectPath(ctx, x, y, w, h, r) {
-    const radius = Math.min(r, w / 2, h / 2);
+    const radius = Math.max(0, Math.min(r, w / 2, h / 2));
     ctx.beginPath();
     ctx.moveTo(x + radius, y);
     ctx.lineTo(x + w - radius, y);
@@ -470,6 +615,85 @@
       ctx.lineWidth = lineWidth || 1.5;
       ctx.stroke();
     }
+  }
+
+  function drawCloseIcon(ctx, cx, cy, size, color) {
+    const half = size / 2;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - half, cy - half);
+    ctx.lineTo(cx + half, cy + half);
+    ctx.moveTo(cx + half, cy - half);
+    ctx.lineTo(cx - half, cy + half);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCheckmark(ctx, x, y, size, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + size * 0.22, y + size * 0.52);
+    ctx.lineTo(x + size * 0.43, y + size * 0.73);
+    ctx.lineTo(x + size * 0.8, y + size * 0.28);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawChevronIcon(ctx, cx, cy, dir, size, color) {
+    const half = size / 2;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    if (dir === 'left') {
+      ctx.moveTo(cx + half * 0.55, cy - half);
+      ctx.lineTo(cx - half * 0.55, cy);
+      ctx.lineTo(cx + half * 0.55, cy + half);
+    } else if (dir === 'right') {
+      ctx.moveTo(cx - half * 0.55, cy - half);
+      ctx.lineTo(cx + half * 0.55, cy);
+      ctx.lineTo(cx - half * 0.55, cy + half);
+    } else if (dir === 'up') {
+      ctx.moveTo(cx - half, cy + half * 0.45);
+      ctx.lineTo(cx, cy - half * 0.55);
+      ctx.lineTo(cx + half, cy + half * 0.45);
+    } else {
+      ctx.moveTo(cx - half, cy - half * 0.45);
+      ctx.lineTo(cx, cy + half * 0.55);
+      ctx.lineTo(cx + half, cy - half * 0.45);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawKeyboardIcon(ctx, cx, cy, color) {
+    const w = 26;
+    const h = 18;
+    const x = cx - w / 2;
+    const y = cy - h / 2;
+    ctx.save();
+    roundRectPath(ctx, x, y, w, h, 3.5);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = color;
+    for (let col = 0; col < 5; col++) {
+      ctx.fillRect(x + 3.5 + col * 4.2, y + 4, 2.4, 2.4);
+    }
+    for (let col2 = 0; col2 < 4; col2++) {
+      ctx.fillRect(x + 5.2 + col2 * 4.2, y + 8.2, 2.4, 2.4);
+    }
+    ctx.fillRect(x + 7, y + 12.6, 12, 2.2);
+    ctx.restore();
   }
 
   function measureTextWidth(ctx, text) {
@@ -499,6 +723,39 @@
       }
     }
     return str.slice(0, Math.max(0, lo)) + ellipsis;
+  }
+
+  function wrapTextLines(ctx, text, maxWidth, maxLines) {
+    const str = String(text || '').trim();
+    if (!str) {
+      return [''];
+    }
+    const limit = typeof maxLines === 'number' && maxLines > 0 ? maxLines : 3;
+    if (measureTextWidth(ctx, str) <= maxWidth) {
+      return [str];
+    }
+    const words = str.split(/\s+/);
+    const lines = [];
+    let current = '';
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i];
+      const candidate = current ? (current + ' ' + word) : word;
+      if (measureTextWidth(ctx, candidate) <= maxWidth || !current) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = word;
+        if (lines.length === limit - 1) {
+          const rest = words.slice(i).join(' ');
+          lines.push(truncateText(ctx, rest, maxWidth));
+          return lines;
+        }
+      }
+    }
+    if (current) {
+      lines.push(truncateText(ctx, current, maxWidth));
+    }
+    return lines.length > 0 ? lines : [''];
   }
 
   function uvToCanvasPoint(uv, width, height) {
@@ -554,6 +811,30 @@
     return null;
   }
 
+  function normalizeWidgetType(rawType) {
+    if (rawType === 'multi-toggle') {
+      return 'segmented';
+    }
+    return rawType || 'text';
+  }
+
+  function resolveToneColors(theme, tone) {
+    const c = theme.colors;
+    if (tone === 'danger' || tone === 'error') {
+      return { bg: c.dangerSoft, border: c.dangerBorder, text: c.dangerText };
+    }
+    if (tone === 'warn') {
+      return { bg: c.warnSoft, border: c.warnBorder, text: c.warnText };
+    }
+    if (tone === 'success') {
+      return { bg: c.successSoft, border: c.successBorder, text: c.successText };
+    }
+    if (tone === 'info') {
+      return { bg: c.infoSoft, border: c.infoBorder, text: c.infoText };
+    }
+    return { bg: c.surface, border: c.surfaceBorder, text: c.muted };
+  }
+
   if (typeof AFRAME === 'undefined' || !AFRAME || typeof AFRAME.registerComponent !== 'function') {
     return;
   }
@@ -572,20 +853,24 @@
 
     init: function () {
       this._THREE = AFRAME.THREE || global.THREE;
+      this._theme = cloneTheme(DEFAULT_THEME);
       this.isOpen = false;
       this._mode = 'list';
       this._activePanelId = 'saved-sites';
       this._scrollY = 0;
       this._maxScrollY = 0;
+      this._modal = null;
+      this._modalScrollY = 0;
+      this._modalMaxScrollY = 0;
+      this._modalBodyRect = null;
       this._tabOffset = 0;
       this._activeClipRect = null;
-      this._confirmForgetId = null;
       this._statusMessage = '';
       this._statusTone = 'info';
       this._formError = '';
       this._formUrl = '';
-      this._focusedField = 'url';
-      this._keyboardVisible = true;
+      this._focusedInput = null;
+      this._keyboardVisible = false;
       this._kbShift = false;
       this._hoveredRegion = { main: null, keyboard: null };
       this._lastXrUv = { main: null, keyboard: null };
@@ -593,6 +878,7 @@
       this._xrRayListeners = new Map();
       this._xrDrag = null;
       this._suppressNextXrClickUntil = 0;
+      this._suppressCanvasInputUntil = 0;
       this._regions = { main: [], keyboard: [] };
       this._customPanels = [];
       this._lastActivation = { time: 0, regionId: null, source: null };
@@ -604,6 +890,8 @@
       this._dirtyKeyboard = true;
       this._canvas = null;
       this._hudButton = null;
+      this._hudObserver = null;
+      this._hudRepositionRaf = 0;
       this._inXr = false;
       this._basePose = null;
       this._lastFlatYawRad = 0;
@@ -625,6 +913,7 @@
       this._onResize = this._onResize.bind(this);
       this._onWindowBlur = this._onWindowBlur.bind(this);
       this._onRenderStart = this._onRenderStart.bind(this);
+      this._onSceneLoaded = this._onSceneLoaded.bind(this);
       this._onEnterVr = this._onEnterVr.bind(this);
       this._onExitVr = this._onExitVr.bind(this);
       this._onPointerDown = this._onPointerDown.bind(this);
@@ -634,6 +923,8 @@
       this._onWheel = this._onWheel.bind(this);
       this._onCanvasInputBlock = this._onCanvasInputBlock.bind(this);
       this._onHudButtonClick = this._onHudButtonClick.bind(this);
+      this._onHudButtonEnter = this._onHudButtonEnter.bind(this);
+      this._onHudButtonLeave = this._onHudButtonLeave.bind(this);
       this._onMainRayEnter = this._makeRayEnterHandler('main');
       this._onMainRayLeave = this._makeRayLeaveHandler('main');
       this._onMainXrClick = this._makeXrClickHandler('main');
@@ -648,6 +939,7 @@
 
       this.el.addEventListener('aw-menu-toggle', this._onMenuToggleEvent);
       this.el.addEventListener('renderstart', this._onRenderStart);
+      this.el.addEventListener('loaded', this._onSceneLoaded);
       this.el.addEventListener('enter-vr', this._onEnterVr);
       this.el.addEventListener('exit-vr', this._onExitVr);
 
@@ -655,6 +947,7 @@
         global.addEventListener('keydown', this._onKeyDown);
         global.addEventListener('paste', this._onPaste);
         global.addEventListener('resize', this._onResize);
+        global.addEventListener('orientationchange', this._onResize);
         global.addEventListener('blur', this._onWindowBlur);
       }
 
@@ -718,6 +1011,7 @@
 
       this.el.removeEventListener('aw-menu-toggle', this._onMenuToggleEvent);
       this.el.removeEventListener('renderstart', this._onRenderStart);
+      this.el.removeEventListener('loaded', this._onSceneLoaded);
       this.el.removeEventListener('enter-vr', this._onEnterVr);
       this.el.removeEventListener('exit-vr', this._onExitVr);
 
@@ -725,12 +1019,113 @@
         global.removeEventListener('keydown', this._onKeyDown);
         global.removeEventListener('paste', this._onPaste);
         global.removeEventListener('resize', this._onResize);
+        global.removeEventListener('orientationchange', this._onResize);
         global.removeEventListener('blur', this._onWindowBlur);
       }
 
       this._detachCanvasListeners();
       this._removeHudButton();
       this._destroyEntities();
+    },
+
+    getTheme: function () {
+      return cloneTheme(this._theme);
+    },
+
+    setTheme: function (overrides) {
+      if (overrides === null || overrides === undefined) {
+        this._theme = cloneTheme(DEFAULT_THEME);
+      } else {
+        this._theme = mergeTheme(this._theme, overrides);
+      }
+      if (this._backMeshBundle && this._backMeshBundle.material && this._backMeshBundle.material.color) {
+        this._backMeshBundle.material.color.set(this._theme.colors.backPlane);
+      }
+      this._applyHudButtonTheme();
+      this._markDirty(true, true);
+      if (this.isOpen) {
+        this._renderMain();
+        if (this._isKeyboardActive()) {
+          this._renderKeyboard();
+        }
+      }
+      return this.getTheme();
+    },
+
+    openModal: function (spec) {
+      if (!spec || typeof spec !== 'object') {
+        return false;
+      }
+      if (this._modal) {
+        this.closeModal('replaced');
+      }
+      this._modal = {
+        id: typeof spec.id === 'string' && spec.id.trim() ? spec.id.trim() : 'modal',
+        title: typeof spec.title === 'string' ? spec.title : '',
+        subtitle: typeof spec.subtitle === 'string' ? spec.subtitle : '',
+        width: typeof spec.width === 'number' && isFinite(spec.width) ? spec.width : 720,
+        items: Array.isArray(spec.items) ? spec.items : [],
+        getItems: typeof spec.getItems === 'function' ? spec.getItems : null,
+        actions: Array.isArray(spec.actions) ? spec.actions : [],
+        getActions: typeof spec.getActions === 'function' ? spec.getActions : null,
+        dismissible: spec.dismissible !== false,
+        onClose: typeof spec.onClose === 'function' ? spec.onClose : null
+      };
+      this._modalScrollY = 0;
+      this._modalMaxScrollY = 0;
+      this._modalBodyRect = null;
+      this._focusedInput = null;
+      this._keyboardVisible = false;
+      this._sliderDrag = null;
+      this._sortableDrag = null;
+      this._hoveredRegion.main = null;
+
+      if (!this.isOpen) {
+        this.open();
+      } else {
+        this._syncKeyboardVisibility();
+        this._syncLayoutForMode();
+        this._updateHitTargets();
+        this._markDirty(true, true);
+        this._renderMain();
+      }
+      return true;
+    },
+
+    closeModal: function (reason) {
+      if (!this._modal) {
+        return false;
+      }
+      const closing = this._modal;
+      this._modal = null;
+      this._modalScrollY = 0;
+      this._modalMaxScrollY = 0;
+      this._modalBodyRect = null;
+      if (this._focusedInput && this._focusedInput.scope === 'modal') {
+        this._focusedInput = null;
+      }
+      this._keyboardVisible = this._activePanelId === 'saved-sites' && this._mode === 'add';
+      this._sliderDrag = null;
+      this._sortableDrag = null;
+      this._hoveredRegion.main = null;
+      this._syncKeyboardVisibility();
+      this._syncLayoutForMode();
+      this._updateHitTargets();
+      this._markDirty(true, true);
+      if (this.isOpen) {
+        this._renderMain();
+        if (this._isKeyboardActive()) {
+          this._renderKeyboard();
+        }
+      }
+      if (closing.onClose) {
+        closing.onClose(reason || 'close', this);
+      }
+      return true;
+    },
+
+    isModalOpen: function () {
+      return Boolean(this._modal);
     },
 
     open: function () {
@@ -740,7 +1135,6 @@
         return true;
       }
       this.isOpen = true;
-      this._confirmForgetId = null;
       this._pointerDown = null;
       this._xrDrag = null;
       this._sliderDrag = null;
@@ -774,8 +1168,14 @@
       if (!this.isOpen) {
         return false;
       }
+      const closingModal = this._modal;
+      this._modal = null;
+      this._modalScrollY = 0;
+      this._modalMaxScrollY = 0;
+      this._modalBodyRect = null;
+      this._focusedInput = null;
+      this._keyboardVisible = false;
       this.isOpen = false;
-      this._confirmForgetId = null;
       this._hoveredRegion.main = null;
       this._hoveredRegion.keyboard = null;
       this._clearXrRayListeners();
@@ -798,6 +1198,9 @@
       this._updateHitTargets();
       this._resetCanvasCursor();
       this._updateHudButtonState();
+      if (closingModal && closingModal.onClose) {
+        closingModal.onClose('menu-close', this);
+      }
       this._emitSceneEvent('aw-menu-change', { open: false });
       return true;
     },
@@ -860,7 +1263,6 @@
       }
       this._syncedWithClient = true;
       this._sites = next;
-      this._confirmForgetId = null;
       this._markDirty(true, false);
       if (this.isOpen) {
         this._renderMain();
@@ -871,7 +1273,6 @@
       if (!this._syncedWithClient) return;
       this._syncedWithClient = false;
       this._sites = parseStoredSites(this._storage.readJson(this.data.storageKey, []));
-      this._confirmForgetId = null;
       this._markDirty(true, false);
       if (this.isOpen) {
         this._renderMain();
@@ -902,7 +1303,7 @@
             }
           }
         }
-      } catch (_) {   }
+      } catch (_) {}
       if (this._findSiteByUrl(here.url) !== site || site.title === name) return;
       site.title = name;
       if (this._syncedWithClient && global.AWorldsClient && typeof global.AWorldsClient.saveSite === 'function') {
@@ -920,9 +1321,6 @@
         return false;
       }
       const removed = this._sites.splice(idx, 1)[0];
-      if (this._confirmForgetId === removed.id) {
-        this._confirmForgetId = null;
-      }
       if (this._syncedWithClient && global.AWorldsClient && typeof global.AWorldsClient.removeSite === 'function') {
         global.AWorldsClient.removeSite({ id: removed.id, url: removed.url });
       } else {
@@ -1003,7 +1401,7 @@
       }
 
       const shared = this.el.components && this.el.components['aw-shared-portals'];
-      if (this.isOpen && shared?.chooseAudience?.({url, title})) return true;
+      if (this.isOpen && shared?.chooseAudience?.({ url, title })) return true;
 
       if (this.isOpen) {
         this.close();
@@ -1024,25 +1422,25 @@
         id,
         title: sanitizeTitle(panelDef.title, id),
         order: typeof panelDef.order === 'number' && isFinite(panelDef.order) ? panelDef.order : 100,
-        items: Array.isArray(panelDef.items) ? panelDef.items : null,
+        items: Array.isArray(panelDef.items) ? panelDef.items : [],
         getItems: typeof panelDef.getItems === 'function' ? panelDef.getItems : null
       };
-      let idx = -1;
+
+      let replaced = false;
       for (let i = 0; i < this._customPanels.length; i++) {
         if (this._customPanels[i].id === id) {
-          idx = i;
+          this._customPanels[i] = entry;
+          replaced = true;
           break;
         }
       }
-      if (idx >= 0) {
-        this._customPanels[idx] = entry;
-      } else {
+      if (!replaced) {
         this._customPanels.push(entry);
       }
       this._customPanels.sort(function (a, b) {
         return a.order - b.order;
       });
-      this._ensureActiveTabVisible();
+      this._tabOffset = clampTabOffset(this._tabOffset, this.getPanels().length, MAX_VISIBLE_TABS, -1, false);
       this._markDirty(true, false);
       if (this.isOpen) {
         this._renderMain();
@@ -1051,31 +1449,34 @@
     },
 
     unregisterPanel: function (id) {
-      const key = typeof id === 'string' ? id.trim() : '';
-      let idx = -1;
       for (let i = 0; i < this._customPanels.length; i++) {
-        if (this._customPanels[i].id === key) {
-          idx = i;
-          break;
+        if (this._customPanels[i].id === id) {
+          this._customPanels.splice(i, 1);
+          if (this._activePanelId === id) {
+            this._activePanelId = 'saved-sites';
+            this._mode = 'list';
+            this._scrollY = 0;
+            this._maxScrollY = 0;
+            this._focusedInput = null;
+            this._keyboardVisible = false;
+          }
+          this._tabOffset = clampTabOffset(this._tabOffset, this.getPanels().length, MAX_VISIBLE_TABS, -1, false);
+          this._ensureActiveTabVisible();
+          this._syncKeyboardVisibility();
+          this._syncLayoutForMode();
+          this._updateHitTargets();
+          this._markDirty(true, false);
+          if (this.isOpen) {
+            this._renderMain();
+          }
+          return true;
         }
       }
-      if (idx === -1) {
-        return false;
-      }
-      this._customPanels.splice(idx, 1);
-      this._ensureValidActivePanel();
-      this._ensureActiveTabVisible();
-      this._markDirty(true, false);
-      if (this.isOpen) {
-        this._renderMain();
-      }
-      return true;
+      return false;
     },
 
     getPanels: function () {
-      const panels = [
-        { id: 'saved-sites', title: 'Saved sites', builtin: true }
-      ];
+      const panels = [{ id: 'saved-sites', title: 'Saved sites', builtin: true }];
       for (let i = 0; i < this._customPanels.length; i++) {
         panels.push({
           id: this._customPanels[i].id,
@@ -1094,7 +1495,10 @@
           this._mode = 'list';
           this._scrollY = 0;
           this._maxScrollY = 0;
-          this._confirmForgetId = null;
+          if (!this._modal) {
+            this._focusedInput = null;
+            this._keyboardVisible = false;
+          }
           this._ensureActiveTabVisible();
           this._syncKeyboardVisibility();
           this._syncLayoutForMode();
@@ -1136,16 +1540,16 @@
       this._mainEl = doc.createElement('a-entity');
       this._mainEl.setAttribute('data-aw-menu-panel', 'main');
       this._mainCanvas = doc.createElement('canvas');
-      this._mainCanvas.width = MAIN_CANVAS_W;
-      this._mainCanvas.height = MAIN_CANVAS_H;
+      this._mainCanvas.width = MAIN_CANVAS_W * CANVAS_DPR;
+      this._mainCanvas.height = MAIN_CANVAS_H * CANVAS_DPR;
       this._mainCtx = this._mainCanvas.getContext('2d');
 
       this._kbEl = doc.createElement('a-entity');
       this._kbEl.setAttribute('data-aw-menu-panel', 'keyboard');
       this._kbEl.setAttribute('visible', false);
       this._kbCanvas = doc.createElement('canvas');
-      this._kbCanvas.width = KB_CANVAS_W;
-      this._kbCanvas.height = KB_CANVAS_H;
+      this._kbCanvas.width = KB_CANVAS_W * CANVAS_DPR;
+      this._kbCanvas.height = KB_CANVAS_H * CANVAS_DPR;
       this._kbCtx = this._kbCanvas.getContext('2d');
 
       this._backEl = doc.createElement('a-entity');
@@ -1171,7 +1575,7 @@
 
         const backGeo = new THREE.PlaneGeometry(this.data.width, this.data.height);
         const backMat = new THREE.MeshBasicMaterial({
-          color: 0x0f172a,
+          color: this._theme.colors.backPlane,
           transparent: true,
           opacity: 0.92,
           side: THREE.FrontSide
@@ -1221,7 +1625,6 @@
       const geometry = new THREE.PlaneGeometry(width, height);
       const material = new THREE.MeshBasicMaterial({
         map: texture,
-
         depthTest: false,
         depthWrite: false,
         transparent: true,
@@ -1330,34 +1733,26 @@
         this._backMeshBundle.geometry = newBackGeo;
         this._backMeshBundle.mesh.geometry = newBackGeo;
       }
-      this._positionKeyboardRelative();
-    },
 
-    _getViewportAspect: function () {
-      if (this._canvas && typeof this._canvas.getBoundingClientRect === 'function') {
-        const rect = this._canvas.getBoundingClientRect();
-        if (rect && rect.width > 0 && rect.height > 0) {
-          return rect.width / rect.height;
-        }
-      }
-      const camera = this.el && this.el.camera;
-      if (camera && typeof camera.aspect === 'number' && isFinite(camera.aspect) && camera.aspect > 0) {
-        return camera.aspect;
-      }
-      if (global.innerWidth > 0 && global.innerHeight > 0) {
-        return global.innerWidth / global.innerHeight;
-      }
-      return 1.333;
+      this._positionKeyboardRelative();
     },
 
     _computeCurrentFit: function () {
       const camera = this.el && this.el.camera;
-      const fovDeg = camera && typeof camera.fov === 'number' ? camera.fov : 80;
+      let aspect = 1.333;
+      if (this._canvas && this._canvas.clientWidth > 0 && this._canvas.clientHeight > 0) {
+        aspect = this._canvas.clientWidth / this._canvas.clientHeight;
+      } else if (global.innerWidth > 0 && global.innerHeight > 0) {
+        aspect = global.innerWidth / global.innerHeight;
+      } else if (camera && typeof camera.aspect === 'number' && isFinite(camera.aspect) && camera.aspect > 0.2) {
+        aspect = camera.aspect;
+      }
+      const fovDeg = camera && typeof camera.fov === 'number' && isFinite(camera.fov) ? camera.fov : 80;
       return computeResponsiveFit({
         inXr: this._isInXr(),
         distance: this.data.distance,
         fovDeg,
-        aspect: this._getViewportAspect(),
+        aspect,
         width: this.data.width,
         height: this.data.height,
         keyboardActive: this._isKeyboardActive()
@@ -1365,23 +1760,30 @@
     },
 
     _applyResponsiveFit: function () {
-      if (!this._rootEl) {
+      if (!this._rootEl || !this._basePose) {
         return;
       }
       if (!this._isInXr()) {
         this._syncFlatScreenPose();
         return;
       }
-      if (!this._basePose) {
-        return;
+      this._rootEl.setAttribute('scale', { x: 1, y: 1, z: 1 });
+      this._rootEl.setAttribute('position', this._basePose.position);
+      if (this._rootEl.object3D) {
+        if (this._rootEl.object3D.scale && typeof this._rootEl.object3D.scale.set === 'function') {
+          this._rootEl.object3D.scale.set(1, 1, 1);
+        }
+        if (this._rootEl.object3D.position && typeof this._rootEl.object3D.position.set === 'function') {
+          this._rootEl.object3D.position.set(
+            this._basePose.position.x,
+            this._basePose.position.y,
+            this._basePose.position.z
+          );
+        }
+        if (typeof this._rootEl.object3D.updateMatrixWorld === 'function') {
+          this._rootEl.object3D.updateMatrixWorld(true);
+        }
       }
-      const fit = this._computeCurrentFit();
-      this._rootEl.setAttribute('scale', { x: fit.scale, y: fit.scale, z: fit.scale });
-      this._rootEl.setAttribute('position', {
-        x: this._basePose.position.x,
-        y: this._basePose.position.y + fit.yShift,
-        z: this._basePose.position.z
-      });
     },
 
     _syncPoseForMode: function () {
@@ -1584,9 +1986,7 @@
       if (doc && doc.pointerLockElement && typeof doc.exitPointerLock === 'function') {
         try {
           doc.exitPointerLock();
-        } catch {
-
-        }
+        } catch {}
       }
 
       const lookEls = this._collectControlEntities('look-controls');
@@ -1677,11 +2077,21 @@
       this._savedTouchAction = null;
     },
 
+    _isTypingActive: function () {
+      if (!this.isOpen) {
+        return false;
+      }
+      if (this._modal) {
+        return Boolean(this._focusedInput && this._focusedInput.scope === 'modal');
+      }
+      if (this._activePanelId === 'saved-sites' && this._mode === 'add') {
+        return Boolean(this._focusedInput && this._focusedInput.scope === 'add-site');
+      }
+      return Boolean(this._focusedInput && this._focusedInput.scope === 'panel');
+    },
+
     _isKeyboardActive: function () {
-      return this.isOpen &&
-        this._activePanelId === 'saved-sites' &&
-        (this._mode === 'add') &&
-        this._keyboardVisible;
+      return this._keyboardVisible && this._isTypingActive();
     },
 
     _syncKeyboardVisibility: function () {
@@ -1739,6 +2149,17 @@
       }
     },
 
+    _applyHudButtonTheme: function () {
+      if (!this._hudButton) {
+        return;
+      }
+      const c = this._theme.colors;
+      this._hudButton.style.border = '1px solid ' + c.hudBorder;
+      this._hudButton.style.background = c.hudBg;
+      this._hudButton.style.color = c.hudText;
+      this._hudButton.style.fontFamily = this._theme.fonts.sans;
+    },
+
     _syncHudButton: function () {
       if (!this.data.showButton) {
         this._removeHudButton();
@@ -1752,46 +2173,212 @@
       btn.type = 'button';
       btn.className = 'aw-menu-toggle-btn';
       btn.textContent = 'Menu';
-      btn.setAttribute('aria-label', 'Toggle A-Worlds menu');
+      btn.setAttribute('aria-label', 'Open A-Worlds menu');
       btn.setAttribute('aria-expanded', 'false');
       btn.style.position = 'fixed';
-      btn.style.top = '16px';
-      btn.style.left = '16px';
+      btn.style.top = 'auto';
+      btn.style.left = 'auto';
+      btn.style.bottom = 'max(20px, env(safe-area-inset-bottom))';
+      btn.style.right = 'max(20px, env(safe-area-inset-right))';
       btn.style.zIndex = '9990';
-      btn.style.padding = '10px 16px';
+      btn.style.display = 'inline-flex';
+      btn.style.alignItems = 'center';
+      btn.style.justifyContent = 'center';
+      btn.style.height = '36px';
+      btn.style.padding = '0 16px';
+      btn.style.boxSizing = 'border-box';
       btn.style.borderRadius = '999px';
-      btn.style.border = '1px solid rgba(148, 163, 184, 0.4)';
-      btn.style.background = 'rgba(15, 23, 42, 0.88)';
-      btn.style.color = '#f8fafc';
-      btn.style.fontFamily = FONT_SANS;
       btn.style.fontSize = '14px';
       btn.style.fontWeight = '600';
       btn.style.letterSpacing = '0.01em';
+      btn.style.lineHeight = '1';
       btn.style.cursor = 'pointer';
       btn.style.boxShadow = '0 4px 16px rgba(0, 0, 0, 0.35)';
       btn.style.userSelect = 'none';
       btn.style.touchAction = 'manipulation';
+      btn.style.transition = 'background-color 120ms ease, border-color 120ms ease';
 
       btn.addEventListener('click', this._onHudButtonClick);
+      btn.addEventListener('pointerenter', this._onHudButtonEnter);
+      btn.addEventListener('pointerleave', this._onHudButtonLeave);
       doc.body.appendChild(btn);
       this._hudButton = btn;
+      this._applyHudButtonTheme();
+      this._observeVrButtons();
       this._updateHudButtonState();
+    },
+
+    _onHudButtonEnter: function () {
+      if (!this._hudButton) return;
+      this._hudButton.style.background = this._theme.colors.surfaceElevated;
+      this._hudButton.style.borderColor = this._theme.colors.focusRing;
+    },
+
+    _onHudButtonLeave: function () {
+      this._applyHudButtonTheme();
+    },
+
+    _observeVrButtons: function () {
+      if (this._hudObserver || !this.el) {
+        return;
+      }
+      const MO = global.MutationObserver;
+      if (typeof MO !== 'function') {
+        return;
+      }
+      const self = this;
+      try {
+        this._hudObserver = new MO(function () {
+          self._scheduleHudReposition();
+        });
+        this._hudObserver.observe(this.el, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class', 'style']
+        });
+      } catch (_err) {
+        this._hudObserver = null;
+      }
+    },
+
+    _scheduleHudReposition: function () {
+      if (!this._hudButton) {
+        return;
+      }
+      if (this._hudRepositionRaf && typeof global.cancelAnimationFrame === 'function') {
+        global.cancelAnimationFrame(this._hudRepositionRaf);
+      }
+      const self = this;
+      if (typeof global.requestAnimationFrame === 'function') {
+        this._hudRepositionRaf = global.requestAnimationFrame(function () {
+          self._hudRepositionRaf = 0;
+          self._positionHudButton();
+        });
+      } else {
+        this._positionHudButton();
+      }
+    },
+
+    _findVisibleBottomRightVrButtons: function () {
+      const doc = global.document;
+      if (!doc || typeof doc.querySelectorAll !== 'function') {
+        return [];
+      }
+      const vw = global.innerWidth || (doc.documentElement && doc.documentElement.clientWidth) || 0;
+      const vh = global.innerHeight || (doc.documentElement && doc.documentElement.clientHeight) || 0;
+      if (vw <= 0 || vh <= 0) {
+        return [];
+      }
+      const nodes = doc.querySelectorAll('.a-enter-vr-button, .a-enter-ar-button');
+      const matches = [];
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        if (!node || typeof node.getBoundingClientRect !== 'function') {
+          continue;
+        }
+        let hidden = false;
+        let cur = node;
+        while (cur && cur.nodeType === 1) {
+          if (cur.classList && cur.classList.contains('a-hidden')) {
+            hidden = true;
+            break;
+          }
+          if (typeof global.getComputedStyle === 'function') {
+            const cs = global.getComputedStyle(cur);
+            if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0)) {
+              hidden = true;
+              break;
+            }
+          }
+          cur = cur.parentElement;
+        }
+        if (hidden) {
+          continue;
+        }
+        const rect = node.getBoundingClientRect();
+        if (!rect || rect.width <= 0 || rect.height <= 0) {
+          continue;
+        }
+        if (rect.bottom >= vh - 140 && rect.right >= vw - 260) {
+          matches.push(rect);
+        }
+      }
+      return matches;
+    },
+
+    _positionHudButton: function () {
+      if (!this._hudButton) {
+        return;
+      }
+      const doc = global.document;
+      const vw = global.innerWidth || (doc && doc.documentElement && doc.documentElement.clientWidth) || 0;
+      const vh = global.innerHeight || (doc && doc.documentElement && doc.documentElement.clientHeight) || 0;
+      const vrRects = this._findVisibleBottomRightVrButtons();
+
+      this._hudButton.style.top = 'auto';
+      this._hudButton.style.left = 'auto';
+
+      if (vrRects.length > 0 && vw > 0 && vh > 0) {
+        let minLeft = vrRects[0].left;
+        let refBottom = vrRects[0].bottom;
+        let refHeight = vrRects[0].height;
+        for (let i = 1; i < vrRects.length; i++) {
+          if (vrRects[i].left < minLeft) {
+            minLeft = vrRects[i].left;
+          }
+          if (vrRects[i].bottom > refBottom) {
+            refBottom = vrRects[i].bottom;
+          }
+          if (vrRects[i].height > refHeight) {
+            refHeight = vrRects[i].height;
+          }
+        }
+        const gap = 12;
+        const rightPx = Math.max(20, Math.ceil(vw - minLeft + gap));
+        const bottomPx = Math.max(12, Math.round(vh - refBottom));
+        const heightPx = Math.max(34, Math.min(48, Math.round(refHeight)));
+        this._hudButton.style.right = rightPx + 'px';
+        this._hudButton.style.bottom = bottomPx + 'px';
+        this._hudButton.style.height = heightPx + 'px';
+      } else {
+        this._hudButton.style.right = 'max(20px, env(safe-area-inset-right))';
+        this._hudButton.style.bottom = 'max(20px, env(safe-area-inset-bottom))';
+        this._hudButton.style.height = '36px';
+      }
     },
 
     _updateHudButtonState: function () {
       if (!this._hudButton) {
         return;
       }
-      this._hudButton.textContent = this.isOpen ? 'Close menu' : 'Menu';
+      const hidden = this._isInXr() || this.isOpen;
+      this._hudButton.textContent = 'Menu';
       this._hudButton.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
-      this._hudButton.style.display = this._inXr ? 'none' : '';
+      this._hudButton.style.display = hidden ? 'none' : 'inline-flex';
+      if (!hidden) {
+        this._positionHudButton();
+        this._scheduleHudReposition();
+      }
     },
 
     _removeHudButton: function () {
+      if (this._hudObserver) {
+        try {
+          this._hudObserver.disconnect();
+        } catch (_err) {}
+        this._hudObserver = null;
+      }
+      if (this._hudRepositionRaf && typeof global.cancelAnimationFrame === 'function') {
+        global.cancelAnimationFrame(this._hudRepositionRaf);
+        this._hudRepositionRaf = 0;
+      }
       if (!this._hudButton) {
         return;
       }
       this._hudButton.removeEventListener('click', this._onHudButtonClick);
+      this._hudButton.removeEventListener('pointerenter', this._onHudButtonEnter);
+      this._hudButton.removeEventListener('pointerleave', this._onHudButtonLeave);
       if (this._hudButton.parentNode) {
         this._hudButton.parentNode.removeChild(this._hudButton);
       }
@@ -1803,7 +2390,7 @@
         evt.preventDefault();
         evt.stopPropagation();
       }
-      this.toggle();
+      this.open();
     },
 
     _onMenuToggleEvent: function () {
@@ -1811,6 +2398,7 @@
     },
 
     _onResize: function () {
+      this._positionHudButton();
       if (this.isOpen) {
         this._syncLayoutForMode();
       }
@@ -1819,8 +2407,6 @@
     _onWindowBlur: function () {
       this._pointerDown = null;
       this._xrDrag = null;
-      this._sliderDrag = null;
-      this._sortableDrag = null;
       this._cancelWidgetDrags();
     },
 
@@ -1839,8 +2425,6 @@
       this._inXr = true;
       this._pointerDown = null;
       this._xrDrag = null;
-      this._sliderDrag = null;
-      this._sortableDrag = null;
       this._sliderDrag = null;
       this._sortableDrag = null;
       this._lastActivation = { time: 0, regionId: null, source: null };
@@ -1881,10 +2465,15 @@
       return Boolean(this.el && typeof this.el.is === 'function' && this.el.is('vr-mode'));
     },
 
+    _onSceneLoaded: function () {
+      this._scheduleHudReposition();
+    },
+
     _onRenderStart: function () {
       if (this.el && this.el.canvas) {
         this._attachCanvasListeners(this.el.canvas);
       }
+      this._scheduleHudReposition();
     },
 
     _attachCanvasListeners: function (canvas) {
@@ -1939,13 +2528,16 @@
     },
 
     _resetCanvasCursor: function () {
-      if (this._canvas && this._canvas.style && this._canvas.style.cursor === 'pointer') {
+      if (this._canvas && this._canvas.style) {
         this._canvas.style.cursor = '';
       }
     },
 
     _onCanvasInputBlock: function (evt) {
-      if (!this.isOpen || this._isInXr() || !evt) {
+      if (this._isInXr()) {
+        return;
+      }
+      if (!this.isOpen && Date.now() > this._suppressCanvasInputUntil) {
         return;
       }
       if (evt.stopImmediatePropagation) {
@@ -1953,13 +2545,13 @@
       } else if (evt.stopPropagation) {
         evt.stopPropagation();
       }
-      if (evt.preventDefault) {
+      if (evt.preventDefault && evt.cancelable !== false) {
         evt.preventDefault();
       }
     },
 
     _onWheel: function (evt) {
-      if (!this.isOpen || this._isInXr() || !evt) {
+      if (!this.isOpen || this._isInXr()) {
         return;
       }
       if (evt.stopImmediatePropagation) {
@@ -1967,17 +2559,17 @@
       } else if (evt.stopPropagation) {
         evt.stopPropagation();
       }
-      if (evt.preventDefault) {
+      if (evt.preventDefault && evt.cancelable !== false) {
         evt.preventDefault();
       }
-      let delta = typeof evt.deltaY === 'number' && isFinite(evt.deltaY) ? evt.deltaY : 0;
+      let dy = typeof evt.deltaY === 'number' ? evt.deltaY : 0;
       if (evt.deltaMode === 1) {
-        delta *= SCROLL_WHEEL_LINE_PX;
+        dy *= SCROLL_WHEEL_LINE_PX;
       } else if (evt.deltaMode === 2) {
-        delta *= CONTENT_HEIGHT;
+        dy *= CONTENT_HEIGHT * 0.85;
       }
-      if (delta !== 0) {
-        this._scrollBy(delta);
+      if (dy !== 0) {
+        this._scrollBy(dy);
       }
     },
 
@@ -2022,6 +2614,14 @@
       return { target, uv: hit.uv };
     },
 
+    _isPointInScrollableArea: function (pt) {
+      if (this._modal) {
+        const r = this._modalBodyRect;
+        return Boolean(r && pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h);
+      }
+      return pt.y >= CONTENT_TOP && pt.y <= CONTENT_BOTTOM;
+    },
+
     _onPointerDown: function (evt) {
       if (!this.isOpen || this._isInXr()) {
         return;
@@ -2037,7 +2637,13 @@
       }
       const hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
       if (!hit) {
-        this._pointerDown = null;
+        this._pointerDown = {
+          pointerId: evt.pointerId,
+          clientX: evt.clientX,
+          clientY: evt.clientY,
+          outside: true,
+          dragging: false
+        };
         return;
       }
       const pt = hit.target === 'main'
@@ -2085,6 +2691,8 @@
           currentCanvasY: pt.y,
           lastClientY: evt.clientY,
           pointerOffsetY: Math.max(0, Math.min(dp.cardH, pt.y - dp.cardY)),
+          cardX: dp.cardX,
+          cardW: dp.cardW,
           cardH: dp.cardH,
           title: dp.title,
           subtitle: dp.subtitle,
@@ -2111,7 +2719,8 @@
         target: hit.target,
         uv: { x: hit.uv.x, y: hit.uv.y },
         regionId: region ? region.id : null,
-        inContent: hit.target === 'main' && pt.y >= CONTENT_TOP && pt.y <= CONTENT_BOTTOM,
+        inContent: hit.target === 'main' && this._isPointInScrollableArea(pt),
+        outside: false,
         dragging: false
       };
       this._setHover(hit.target, region ? region.id : null);
@@ -2173,9 +2782,10 @@
             this._setHover('main', null);
           }
           if (dd.active) {
-            if (nextY < CONTENT_TOP + 34 && this._scrollY > 0) {
+            const scrollBounds = this._getActiveScrollBounds();
+            if (nextY < scrollBounds.top + 34 && scrollBounds.scrollY > 0) {
               this._scrollBy(-14);
-            } else if (nextY > CONTENT_BOTTOM - 34 && this._scrollY < this._maxScrollY) {
+            } else if (nextY > scrollBounds.bottom - 34 && scrollBounds.scrollY < scrollBounds.maxScrollY) {
               this._scrollBy(14);
             }
             const dragCenterY = nextY - dd.pointerOffsetY + dd.cardH / 2;
@@ -2198,6 +2808,9 @@
             this._setHover('main', null);
             this._setHover('keyboard', null);
             this._resetCanvasCursor();
+          }
+          if (down.outside) {
+            return;
           }
           if (down.dragging && down.inContent) {
             let deltaCanvasY = 0;
@@ -2234,12 +2847,14 @@
       const region = this._regionAtUv(hit.target, hit.uv);
       this._setHover(hit.target, region ? region.id : null);
       if (this._canvas && this._canvas.style) {
-        if (!region) {
+        if (!region || region.action === 'modal-card-eat') {
           this._canvas.style.cursor = '';
         } else if (region.action === 'custom-slider-track') {
           this._canvas.style.cursor = 'ew-resize';
         } else if (region.action === 'custom-sortable-drag') {
           this._canvas.style.cursor = 'grab';
+        } else if (region.action === 'custom-input-focus') {
+          this._canvas.style.cursor = 'text';
         } else {
           this._canvas.style.cursor = 'pointer';
         }
@@ -2304,6 +2919,20 @@
       }
 
       const hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
+      if (down.outside) {
+        if (!hit) {
+          this._suppressCanvasInputUntil = Date.now() + 260;
+          if (this._modal) {
+            if (this._modal.dismissible) {
+              this.closeModal('outside');
+            }
+          } else {
+            this.close();
+          }
+        }
+        return;
+      }
+
       const target = hit ? hit.target : down.target;
       const uv = hit ? hit.uv : down.uv;
       this._activateAtUv(target, uv, 'pointer');
@@ -2430,6 +3059,8 @@
           currentCanvasY: pt.y,
           lastClientY: 0,
           pointerOffsetY: Math.max(0, Math.min(dp.cardH, pt.y - dp.cardY)),
+          cardX: dp.cardX,
+          cardW: dp.cardW,
           cardH: dp.cardH,
           title: dp.title,
           subtitle: dp.subtitle,
@@ -2447,7 +3078,7 @@
         startCanvasX: pt.x,
         startCanvasY: pt.y,
         lastCanvasY: pt.y,
-        inContent: pt.y >= CONTENT_TOP && pt.y <= CONTENT_BOTTOM,
+        inContent: this._isPointInScrollableArea(pt),
         dragging: false
       };
     },
@@ -2503,12 +3134,12 @@
       }
       const rcEl = evt && evt.detail && (evt.detail.cursorEl || evt.detail.el);
       const uv = evt && evt.detail && evt.detail.intersection && evt.detail.intersection.uv;
-      this._startXrDrag(rcEl, uv);
+      this._startXrDrag(rcEl || null, uv || null);
     },
 
     _onMainXrMouseUp: function (evt) {
       const rcEl = evt && evt.detail && (evt.detail.cursorEl || evt.detail.el);
-      this._endXrDrag(rcEl);
+      this._endXrDrag(rcEl || null);
     },
 
     _makeRayEnterHandler: function (target) {
@@ -2532,7 +3163,13 @@
           self._activeRaycasters[target].delete(rcEl);
           if (target === 'main') {
             self._detachXrRayListener(rcEl);
-            if (self._xrDrag && (!self._xrDrag.rcEl || self._xrDrag.rcEl === rcEl)) {
+            if (self._sliderDrag && self._sliderDrag.source === 'xr' && self._sliderDrag.rcEl === rcEl) {
+              self._endXrDrag(rcEl);
+            }
+            if (self._sortableDrag && self._sortableDrag.source === 'xr' && self._sortableDrag.rcEl === rcEl) {
+              self._endXrDrag(rcEl);
+            }
+            if (self._xrDrag && self._xrDrag.rcEl === rcEl) {
               self._endXrDrag(rcEl);
             }
           }
@@ -2640,9 +3277,10 @@
           this._setHover('main', null);
         }
         if (dd.active) {
-          if (pt.y < CONTENT_TOP + 34 && this._scrollY > 0) {
+          const scrollBounds = this._getActiveScrollBounds();
+          if (pt.y < scrollBounds.top + 34 && scrollBounds.scrollY > 0) {
             this._scrollBy(-14);
-          } else if (pt.y > CONTENT_BOTTOM - 34 && this._scrollY < this._maxScrollY) {
+          } else if (pt.y > scrollBounds.bottom - 34 && scrollBounds.scrollY < scrollBounds.maxScrollY) {
             this._scrollBy(14);
           }
           const dragCenterY = pt.y - dd.pointerOffsetY + dd.cardH / 2;
@@ -2684,22 +3322,30 @@
       }
 
       const key = evt.key || '';
-      const isEditing = this.isOpen &&
-        this._activePanelId === 'saved-sites' &&
-        (this._mode === 'add');
+      const typing = this._isTypingActive();
 
-      if (isEditing) {
+      if (typing) {
         if (evt.ctrlKey || evt.metaKey || evt.altKey) {
           return;
         }
         if (key === 'Escape') {
           evt.preventDefault();
-          this._cancelForm();
+          if (this._modal) {
+            if (this._modal.dismissible) {
+              this.closeModal('escape');
+            } else {
+              this._blurInput();
+            }
+          } else if (this._activePanelId === 'saved-sites' && this._mode === 'add') {
+            this._cancelForm();
+          } else {
+            this._blurInput();
+          }
           return;
         }
         if (key === 'Enter') {
           evt.preventDefault();
-          this._submitForm();
+          this._submitActiveInput();
           return;
         }
         if (key === 'Backspace') {
@@ -2718,6 +3364,20 @@
         return;
       }
 
+      if (this.isOpen && key === 'Escape') {
+        evt.preventDefault();
+        if (this._modal) {
+          if (this._modal.dismissible) {
+            this.closeModal('escape');
+          }
+        } else if (this._activePanelId === 'saved-sites' && this._mode === 'add') {
+          this._cancelForm();
+        } else {
+          this.close();
+        }
+        return;
+      }
+
       const toggleKey = (this.data.toggleKey || 'm').toLowerCase();
       if (toggleKey && key.toLowerCase() === toggleKey) {
         evt.preventDefault();
@@ -2725,13 +3385,8 @@
         return;
       }
 
-      if (this.isOpen && key === 'Escape') {
-        evt.preventDefault();
-        this.close();
-        return;
-      }
-
       if (this.isOpen) {
+        const scrollBounds = this._getActiveScrollBounds();
         if (key === 'ArrowDown') {
           evt.preventDefault();
           this._scrollBy(SCROLL_KEY_STEP);
@@ -2744,12 +3399,12 @@
         }
         if (key === 'PageDown') {
           evt.preventDefault();
-          this._scrollBy(Math.floor(CONTENT_HEIGHT * 0.85));
+          this._scrollBy(Math.floor(scrollBounds.viewH * 0.85));
           return;
         }
         if (key === 'PageUp') {
           evt.preventDefault();
-          this._scrollBy(-Math.floor(CONTENT_HEIGHT * 0.85));
+          this._scrollBy(-Math.floor(scrollBounds.viewH * 0.85));
           return;
         }
         if (key === 'Home') {
@@ -2759,10 +3414,10 @@
         }
         if (key === 'End') {
           evt.preventDefault();
-          this._scrollTo(this._maxScrollY);
+          this._scrollTo(scrollBounds.maxScrollY);
           return;
         }
-        if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        if (!this._modal && (key === 'ArrowLeft' || key === 'ArrowRight')) {
           const panels = this.getPanels();
           if (panels.length > 1) {
             let curIdx = -1;
@@ -2784,8 +3439,7 @@
     },
 
     _onPaste: function (evt) {
-      if (!this.isOpen || this._activePanelId !== 'saved-sites' ||
-          (this._mode !== 'add')) {
+      if (!this._isTypingActive()) {
         return;
       }
       if (isEditableDomElement(evt.target)) {
@@ -2826,6 +3480,9 @@
     _activateAtUv: function (target, uv, source) {
       const region = this._regionAtUv(target, uv);
       if (!region) {
+        if (target === 'main' && this._focusedInput && this._focusedInput.scope !== 'add-site') {
+          this._blurInput();
+        }
         return false;
       }
       const now = Date.now();
@@ -2839,11 +3496,115 @@
       return true;
     },
 
+    _focusInputWidget: function (payload, openKeyboard) {
+      if (!payload || !payload.id) {
+        return;
+      }
+      const prevId = this._focusedInput ? this._focusedInput.id : null;
+      const value = typeof payload.value === 'string'
+        ? payload.value
+        : (payload.item && typeof payload.item.value === 'string' ? payload.item.value : '');
+      this._focusedInput = {
+        id: payload.id,
+        scope: payload.scope || (this._modal ? 'modal' : 'panel'),
+        item: payload.item || null,
+        value,
+        maxLength: typeof payload.maxLength === 'number' && payload.maxLength > 0 ? payload.maxLength : DEFAULT_MAX_INPUT_LENGTH
+      };
+      if (openKeyboard === true) {
+        this._keyboardVisible = true;
+      } else if (openKeyboard === 'toggle') {
+        this._keyboardVisible = (prevId === payload.id) ? !this._keyboardVisible : true;
+      } else if (this._isInXr()) {
+        this._keyboardVisible = true;
+      }
+      this._syncKeyboardVisibility();
+      this._syncLayoutForMode();
+      this._updateHitTargets();
+      this._markDirty(true, true);
+      if (this.isOpen) {
+        this._renderMain();
+        if (this._isKeyboardActive()) {
+          this._renderKeyboard();
+        }
+      }
+    },
+
+    _blurInput: function () {
+      if (!this._focusedInput && !this._keyboardVisible) {
+        return;
+      }
+      this._focusedInput = null;
+      this._keyboardVisible = false;
+      this._syncKeyboardVisibility();
+      this._syncLayoutForMode();
+      this._updateHitTargets();
+      this._markDirty(true, false);
+      if (this.isOpen) {
+        this._renderMain();
+      }
+    },
+
+    _blurNonFormInput: function () {
+      if (this._focusedInput && this._focusedInput.scope !== 'add-site') {
+        this._focusedInput = null;
+        this._keyboardVisible = false;
+        this._syncKeyboardVisibility();
+        this._syncLayoutForMode();
+        this._updateHitTargets();
+      }
+    },
+
     _handleRegionAction: function (region) {
       const action = region.action;
       const payload = region.payload;
+      if (action !== 'custom-input-focus' &&
+          action !== 'custom-input-kb' &&
+          action !== 'toggle-keyboard' &&
+          action !== 'kb-char' &&
+          action !== 'kb-backspace' &&
+          action !== 'kb-clear' &&
+          action !== 'kb-shift' &&
+          action !== 'kb-submit' &&
+          action !== 'modal-card-eat') {
+        this._blurNonFormInput();
+      }
 
+      if (action === 'modal-card-eat') {
+        if (this._focusedInput && this._focusedInput.scope === 'modal') {
+          this._blurInput();
+        }
+        return;
+      }
+      if (action === 'modal-backdrop') {
+        if (this._modal && this._modal.dismissible) {
+          this.closeModal('backdrop');
+        }
+        return;
+      }
+      if (action === 'modal-close') {
+        if (this._modal && this._modal.dismissible) {
+          this.closeModal('close-button');
+        }
+        return;
+      }
+      if (action === 'modal-action') {
+        if (payload && !payload.disabled) {
+          if (typeof payload.onClick === 'function') {
+            payload.onClick(this);
+          }
+          if (payload.closeOnClick && this._modal) {
+            this.closeModal('action');
+          }
+        }
+        this._markDirty(true, false);
+        if (this.isOpen) {
+          this._renderMain();
+        }
+        return;
+      }
       if (action === 'close') {
+        this._suppressCanvasInputUntil = Date.now() + 220;
         this.close();
         return;
       }
@@ -2860,18 +3621,22 @@
         return;
       }
       if (action === 'save-current') {
-        this._confirmForgetId = null;
         this.addCurrentPage();
         return;
       }
       if (action === 'open-add') {
-        this._confirmForgetId = null;
         this._mode = 'add';
         this._scrollY = 0;
         this._maxScrollY = 0;
         this._formUrl = '';
         this._formError = '';
-        this._focusedField = 'url';
+        this._focusedInput = {
+          id: 'field-url',
+          scope: 'add-site',
+          item: null,
+          value: '',
+          maxLength: MAX_URL_LENGTH
+        };
         this._keyboardVisible = true;
         this._syncKeyboardVisibility();
         this._syncLayoutForMode();
@@ -2882,31 +3647,56 @@
         return;
       }
       if (action === 'place-portal') {
-        this._confirmForgetId = null;
         this.placePortal(payload);
         return;
       }
       if (action === 'forget-site') {
-        if (this._confirmForgetId === payload) {
-          const targetSite = this._findSite(payload);
-          this.removeSite(payload);
-          if (targetSite) {
-            this._setStatus('Forgot ' + targetSite.title, 'info');
-          }
-          this._markDirty(true, false);
-          this._renderMain();
-        } else {
-          this._confirmForgetId = payload;
-          this._markDirty(true, false);
-          this._renderMain();
+        const targetSite = this._findSite(payload);
+        if (!targetSite) {
+          return;
         }
+        const self = this;
+        this.openModal({
+          id: 'confirm-forget-site',
+          title: 'Forget site?',
+          subtitle: targetSite.title,
+          width: 620,
+          items: [
+            {
+              type: 'text',
+              text: formatDisplayUrl(targetSite),
+              tone: 'muted'
+            }
+          ],
+          actions: [
+            {
+              id: 'modal-forget-cancel',
+              label: 'Cancel',
+              variant: 'secondary',
+              onClick: function () {
+                self.closeModal('cancel');
+              }
+            },
+            {
+              id: 'modal-forget-confirm',
+              label: 'Forget',
+              variant: 'danger',
+              onClick: function () {
+                self.removeSite(targetSite.id);
+                self._setStatus('Forgot ' + targetSite.title, 'info');
+                self.closeModal('confirm');
+              }
+            }
+          ]
+        });
         return;
       }
-
-      if (action === 'focus-field') {
-        this._focusedField = payload;
-        this._markDirty(true, false);
-        this._renderMain();
+      if (action === 'custom-input-focus') {
+        this._focusInputWidget(payload, false);
+        return;
+      }
+      if (action === 'custom-input-kb') {
+        this._focusInputWidget(payload, 'toggle');
         return;
       }
       if (action === 'toggle-keyboard') {
@@ -2938,12 +3728,7 @@
         return;
       }
       if (action === 'kb-clear') {
-        if (this._focusedField === 'url') {
-          this._formUrl = '';
-        }
-        this._formError = '';
-        this._markDirty(true, false);
-        this._renderMain();
+        this._clearActiveField();
         return;
       }
       if (action === 'kb-shift') {
@@ -2953,7 +3738,7 @@
         return;
       }
       if (action === 'kb-submit') {
-        this._submitForm();
+        this._submitActiveInput();
         return;
       }
 
@@ -2971,6 +3756,73 @@
           item.value = next;
           if (typeof item.onChange === 'function') {
             item.onChange(next, this);
+          }
+        }
+        this._markDirty(true, false);
+        if (this.isOpen) {
+          this._renderMain();
+        }
+        return;
+      }
+      if (action === 'custom-stepper-step') {
+        if (payload && payload.item && !payload.item.disabled) {
+          const item = payload.item;
+          const min = typeof item.min === 'number' && isFinite(item.min) ? item.min : 0;
+          const max = typeof item.max === 'number' && isFinite(item.max) ? item.max : 100;
+          const step = typeof item.step === 'number' && isFinite(item.step) && item.step > 0 ? item.step : 1;
+          const cur = typeof item.value === 'number' && isFinite(item.value) ? item.value : min;
+          const next = clampSliderValue(cur + payload.delta, min, max, step);
+          if (next !== cur) {
+            item.value = next;
+            if (typeof item.onChange === 'function') {
+              item.onChange(next, this);
+            }
+          }
+        }
+        this._markDirty(true, false);
+        if (this.isOpen) {
+          this._renderMain();
+        }
+        return;
+      }
+      if (action === 'custom-checkbox') {
+        if (payload && !payload.disabled) {
+          const current = Boolean(payload.checked !== undefined ? payload.checked : payload.value);
+          const nextVal = !current;
+          payload.checked = nextVal;
+          payload.value = nextVal;
+          if (typeof payload.onChange === 'function') {
+            payload.onChange(nextVal, this);
+          }
+        }
+        this._markDirty(true, false);
+        if (this.isOpen) {
+          this._renderMain();
+        }
+        return;
+      }
+      if (action === 'custom-radio-select') {
+        if (payload && payload.item && !payload.item.disabled) {
+          if (payload.item.value !== payload.value) {
+            payload.item.value = payload.value;
+            if (typeof payload.item.onChange === 'function') {
+              payload.item.onChange(payload.value, this);
+            }
+          }
+        }
+        this._markDirty(true, false);
+        if (this.isOpen) {
+          this._renderMain();
+        }
+        return;
+      }
+      if (action === 'custom-segmented-select') {
+        if (payload && payload.item && !payload.item.disabled) {
+          if (payload.item.value !== payload.value || payload.item.allowReselect) {
+            payload.item.value = payload.value;
+            if (typeof payload.item.onChange === 'function') {
+              payload.item.onChange(payload.value, this);
+            }
           }
         }
         this._markDirty(true, false);
@@ -3010,7 +3862,7 @@
         return;
       }
       if (action === 'custom-toggle') {
-        if (payload) {
+        if (payload && !payload.disabled) {
           const nextVal = !payload.value;
           payload.value = nextVal;
           if (typeof payload.onChange === 'function') {
@@ -3043,15 +3895,36 @@
       }
     },
 
-    _appendToField: function (text) {
-      if (!text) {
+    _setActiveInputValue: function (nextValue) {
+      if (!this._focusedInput) {
         return;
       }
-      if (this._focusedField === 'url') {
-        if (this._formUrl.length + text.length <= MAX_URL_LENGTH) {
-          this._formUrl += text;
+      const fi = this._focusedInput;
+      const clamped = nextValue.length > fi.maxLength ? nextValue.slice(0, fi.maxLength) : nextValue;
+      fi.value = clamped;
+      if (fi.scope === 'add-site') {
+        this._formUrl = clamped;
+        this._formError = '';
+      } else if (fi.item) {
+        fi.item.value = clamped;
+        if (typeof fi.item.onChange === 'function') {
+          fi.item.onChange(clamped, this);
         }
       }
+      this._markDirty(true, false);
+      if (this.isOpen) {
+        this._renderMain();
+      }
+    },
+
+    _appendToField: function (text) {
+      if (!text || !this._focusedInput) {
+        return;
+      }
+      const cur = this._focusedInput.scope === 'add-site'
+        ? this._formUrl
+        : (typeof this._focusedInput.value === 'string' ? this._focusedInput.value : '');
+      this._setActiveInputValue(cur + text);
       if (this._kbShift) {
         this._kbShift = false;
         this._dirtyKeyboard = true;
@@ -3059,23 +3932,53 @@
           this._renderKeyboard();
         }
       }
-      this._formError = '';
-      this._markDirty(true, false);
-      this._renderMain();
     },
 
     _backspaceField: function () {
-      if (this._focusedField === 'url') {
-        this._formUrl = this._formUrl.slice(0, -1);
+      if (!this._focusedInput) {
+        return;
       }
-      this._formError = '';
+      const cur = this._focusedInput.scope === 'add-site'
+        ? this._formUrl
+        : (typeof this._focusedInput.value === 'string' ? this._focusedInput.value : '');
+      this._setActiveInputValue(cur.slice(0, -1));
+    },
+
+    _clearActiveField: function () {
+      if (!this._focusedInput) {
+        return;
+      }
+      this._setActiveInputValue('');
+    },
+
+    _submitActiveInput: function () {
+      if (!this._focusedInput) {
+        return;
+      }
+      if (this._focusedInput.scope === 'add-site') {
+        this._submitForm();
+        return;
+      }
+      const fi = this._focusedInput;
+      const val = typeof fi.value === 'string' ? fi.value : '';
+      if (fi.item && typeof fi.item.onSubmit === 'function') {
+        fi.item.onSubmit(val, this);
+      }
+      this._keyboardVisible = false;
+      this._syncKeyboardVisibility();
+      this._syncLayoutForMode();
+      this._updateHitTargets();
       this._markDirty(true, false);
-      this._renderMain();
+      if (this.isOpen) {
+        this._renderMain();
+      }
     },
 
     _cancelForm: function () {
       this._mode = 'list';
       this._formError = '';
+      this._focusedInput = null;
+      this._keyboardVisible = false;
       this._syncKeyboardVisibility();
       this._applyResponsiveFit();
       this._updateHitTargets();
@@ -3103,9 +4006,7 @@
           this._setStatus('Saved ' + added.title, 'success');
         }
         this._cancelForm();
-
       }
-
     },
 
     _ensureValidActivePanel: function () {
@@ -3183,35 +4084,67 @@
       }
     },
 
+    _getActiveScrollBounds: function () {
+      if (this._modal && this._modalBodyRect) {
+        return {
+          top: this._modalBodyRect.y,
+          bottom: this._modalBodyRect.y + this._modalBodyRect.h,
+          viewH: this._modalBodyRect.h,
+          scrollY: this._modalScrollY,
+          maxScrollY: this._modalMaxScrollY
+        };
+      }
+      return {
+        top: CONTENT_TOP,
+        bottom: CONTENT_BOTTOM,
+        viewH: CONTENT_HEIGHT,
+        scrollY: this._scrollY,
+        maxScrollY: this._maxScrollY
+      };
+    },
+
     _scrollBy: function (deltaPx) {
       if (typeof deltaPx !== 'number' || !isFinite(deltaPx) || deltaPx === 0) {
         return;
       }
-      this._scrollTo(this._scrollY + deltaPx);
+      const cur = this._modal ? this._modalScrollY : this._scrollY;
+      this._scrollTo(cur + deltaPx);
     },
 
     _scrollTo: function (nextY) {
-      const clamped = Math.max(0, Math.min(this._maxScrollY, nextY));
-      if (Math.abs(clamped - this._scrollY) < 0.01) {
-        return;
+      if (this._modal) {
+        const clampedModal = Math.max(0, Math.min(this._modalMaxScrollY, nextY));
+        if (Math.abs(clampedModal - this._modalScrollY) < 0.01) {
+          return;
+        }
+        this._modalScrollY = clampedModal;
+      } else {
+        const clamped = Math.max(0, Math.min(this._maxScrollY, nextY));
+        if (Math.abs(clamped - this._scrollY) < 0.01) {
+          return;
+        }
+        this._scrollY = clamped;
       }
-      this._scrollY = clamped;
       this._markDirty(true, false);
       if (this.isOpen) {
         this._renderMain();
       }
     },
 
-    _beginContentClip: function (ctx) {
-      this._activeClipRect = { top: CONTENT_TOP, bottom: CONTENT_BOTTOM };
+    _beginClipRect: function (ctx, x, y, w, h) {
+      this._activeClipRect = { left: x, right: x + w, top: y, bottom: y + h };
       if (typeof ctx.save === 'function') {
         ctx.save();
       }
       if (typeof ctx.beginPath === 'function' && typeof ctx.rect === 'function' && typeof ctx.clip === 'function') {
         ctx.beginPath();
-        ctx.rect(CONTENT_LEFT, CONTENT_TOP, CONTENT_WIDTH, CONTENT_HEIGHT);
+        ctx.rect(x, y, w, h);
         ctx.clip();
       }
+    },
+
+    _beginContentClip: function (ctx) {
+      this._beginClipRect(ctx, CONTENT_LEFT, CONTENT_TOP, CONTENT_WIDTH, CONTENT_HEIGHT);
     },
 
     _endContentClip: function (ctx) {
@@ -3219,6 +4152,20 @@
       if (typeof ctx.restore === 'function') {
         ctx.restore();
       }
+    },
+
+    _drawScrollbar: function (ctx, x, top, height, scrollY, maxScrollY) {
+      if (maxScrollY <= 1 || height <= 20) {
+        return;
+      }
+      const c = this._theme.colors;
+      const trackW = 5;
+      const totalH = height + maxScrollY;
+      const thumbH = Math.max(36, Math.round((height / totalH) * height));
+      const frac = scrollY / maxScrollY;
+      const thumbY = top + Math.round(frac * (height - thumbH));
+      fillRoundRect(ctx, x, top + 4, trackW, height - 8, 3, c.scrollbarTrack);
+      fillRoundRect(ctx, x, thumbY, trackW, thumbH, 3, c.scrollbarThumb);
     },
 
     _setStatus: function (msg, tone) {
@@ -3259,31 +4206,33 @@
     },
 
     _drawButton: function (ctx, target, opts) {
+      const c = this._theme.colors;
+      const r = this._theme.radii;
+      const b = this._theme.borders;
       const hovered = this._hoveredRegion[target] === opts.id && !opts.disabled;
-      let fill = opts.fill || COLORS.secondary;
-      let hoverFill = opts.hoverFill || COLORS.secondaryHover;
-      let textColor = opts.textColor || COLORS.text;
-      let stroke = opts.stroke || null;
+      let fill = opts.fill || c.secondary;
+      let hoverFill = opts.hoverFill || c.secondaryHover;
+      let textColor = opts.textColor || c.text;
+      let stroke = opts.stroke || c.surfaceBorder;
 
-      if (opts.variant === 'primary') {
-        fill = COLORS.accent;
-        hoverFill = COLORS.accentHover;
+      if (opts.variant === 'primary' || opts.variant === 'active') {
+        fill = c.accent;
+        hoverFill = c.accentHover;
+        stroke = c.accentBorder;
       } else if (opts.variant === 'danger') {
-        fill = COLORS.danger;
-        hoverFill = COLORS.dangerHover;
+        fill = c.danger;
+        hoverFill = c.dangerHover;
+        stroke = c.dangerBorder;
       } else if (opts.variant === 'ghost') {
-        fill = 'rgba(30, 41, 59, 0.72)';
-        hoverFill = '#334155';
-        stroke = COLORS.cardBorder;
-      } else if (opts.variant === 'active') {
-        fill = COLORS.accent;
-        hoverFill = COLORS.accentHover;
+        fill = c.ghostBg;
+        hoverFill = c.ghostHover;
+        stroke = opts.stroke !== undefined ? opts.stroke : c.surfaceBorder;
       }
 
       if (opts.disabled) {
-        fill = 'rgba(15, 23, 42, 0.42)';
-        textColor = 'rgba(100, 116, 139, 0.45)';
-        stroke = 'rgba(148, 163, 184, 0.12)';
+        fill = c.disabledBg;
+        textColor = c.disabledText;
+        stroke = c.disabledBorder;
       }
 
       fillRoundRect(
@@ -3292,18 +4241,27 @@
         opts.y,
         opts.w,
         opts.h,
-        opts.radius || 12,
+        opts.radius !== undefined ? opts.radius : r.control,
         hovered ? hoverFill : fill,
-        hovered ? '#7dd3fc' : stroke,
-        hovered ? 2 : 1.5
+        hovered ? c.focusRing : stroke,
+        hovered ? b.focus : b.normal
       );
 
-      ctx.fillStyle = textColor;
-      ctx.font = (opts.fontWeight || '600') + ' ' + (opts.fontSize || 22) + 'px ' + (opts.fontFamily || FONT_SANS);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const label = truncateText(ctx, opts.label, opts.w - 18);
-      ctx.fillText(label, opts.x + opts.w / 2, opts.y + opts.h / 2 + 1);
+      if (opts.icon === 'close') {
+        drawCloseIcon(ctx, opts.x + opts.w / 2, opts.y + opts.h / 2, opts.iconSize || 16, textColor);
+      } else if (opts.icon === 'chevron-left' || opts.icon === 'chevron-right' || opts.icon === 'chevron-up' || opts.icon === 'chevron-down') {
+        const dir = opts.icon.slice('chevron-'.length);
+        drawChevronIcon(ctx, opts.x + opts.w / 2, opts.y + opts.h / 2, dir, opts.iconSize || 14, textColor);
+      } else if (opts.icon === 'keyboard') {
+        drawKeyboardIcon(ctx, opts.x + opts.w / 2, opts.y + opts.h / 2, textColor);
+      } else {
+        ctx.fillStyle = textColor;
+        ctx.font = (opts.fontWeight || '600') + ' ' + (opts.fontSize || 21) + 'px ' + (opts.fontFamily || this._theme.fonts.sans);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const label = truncateText(ctx, opts.label, opts.w - 18);
+        ctx.fillText(label, opts.x + opts.w / 2, opts.y + opts.h / 2 + 1);
+      }
 
       if (opts.action) {
         this._addRegion(target, {
@@ -3325,16 +4283,26 @@
       if (!ctx) {
         return;
       }
-      this._regions.main = [];
+      const c = this._theme.colors;
+      const r = this._theme.radii;
+      const b = this._theme.borders;
 
+      ctx.setTransform(CANVAS_DPR, 0, 0, CANVAS_DPR, 0, 0);
       ctx.clearRect(0, 0, MAIN_CANVAS_W, MAIN_CANVAS_H);
 
-      fillRoundRect(ctx, 2, 2, MAIN_CANVAS_W - 4, MAIN_CANVAS_H - 4, 28, COLORS.bg, COLORS.panelBorder, 2.5);
+      const modalOpen = Boolean(this._modal);
+      const savedHover = this._hoveredRegion.main;
+      if (modalOpen) {
+        this._hoveredRegion.main = null;
+      }
+      this._regions.main = [];
+
+      fillRoundRect(ctx, 2, 2, MAIN_CANVAS_W - 4, MAIN_CANVAS_H - 4, r.panel, c.bg, c.panelBorder, b.panel);
 
       this._renderHeader(ctx);
 
-      ctx.strokeStyle = COLORS.divider;
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = c.divider;
+      ctx.lineWidth = b.normal;
       ctx.beginPath();
       ctx.moveTo(24, 88);
       ctx.lineTo(MAIN_CANVAS_W - 24, 88);
@@ -3348,6 +4316,12 @@
         }
       } else {
         this._renderCustomPanel(ctx);
+      }
+
+      if (modalOpen) {
+        this._hoveredRegion.main = savedHover;
+        this._regions.main = [];
+        this._renderModalOverlay(ctx);
       }
 
       if (this._mainMeshBundle && this._mainMeshBundle.texture) {
@@ -3380,12 +4354,9 @@
           y: 20,
           w: 46,
           h: 48,
-          radius: 12,
-          label: '<',
-          fontSize: 24,
-          fontWeight: '700',
+          icon: 'chevron-left',
+          iconSize: 15,
           variant: 'ghost',
-          stroke: atStart ? null : 'rgba(148, 163, 184, 0.45)',
           disabled: atStart,
           action: 'tabs-prev'
         });
@@ -3395,12 +4366,9 @@
           y: 20,
           w: 46,
           h: 48,
-          radius: 12,
-          label: '>',
-          fontSize: 24,
-          fontWeight: '700',
+          icon: 'chevron-right',
+          iconSize: 15,
           variant: 'ghost',
-          stroke: atEnd ? null : 'rgba(148, 163, 184, 0.45)',
           disabled: atEnd,
           action: 'tabs-next'
         });
@@ -3415,9 +4383,8 @@
           y: 20,
           w: tabW,
           h: 48,
-          radius: 12,
           label: panel.title,
-          fontSize: overflow ? 20 : 21,
+          fontSize: overflow ? 19 : 20,
           variant: isActive ? 'active' : 'ghost',
           action: 'select-panel',
           payload: panel.id
@@ -3431,21 +4398,23 @@
         y: 20,
         w: 56,
         h: 48,
-        radius: 12,
-        label: 'X',
-        fontSize: 22,
+        icon: 'close',
+        iconSize: 16,
         variant: 'ghost',
         action: 'close'
       });
     },
 
     _renderSavedSitesList: function (ctx) {
-      const topPad = 14;
+      const c = this._theme.colors;
+      const r = this._theme.radii;
+      const sp = this._theme.spacing;
+      const topPad = sp.padY;
       const actionH = 52;
       let bannerText = (this._statusTone === 'error' || this._statusTone === 'warn') ? this._statusMessage : '';
       let bannerTone = this._statusTone;
       if (!bannerText && !this.storageAvailable) {
-        bannerText = 'Session only - storage unavailable.';
+        bannerText = 'Session only — storage unavailable.';
         bannerTone = 'warn';
       }
 
@@ -3454,11 +4423,11 @@
         listOffset += 46;
       }
 
-      const cardH = 104;
+      const cardH = 100;
       const cardGap = 12;
       const bottomPad = 16;
       const totalContentH = this._sites.length === 0
-        ? (listOffset + 140)
+        ? (listOffset + 136)
         : (listOffset + this._sites.length * cardH + Math.max(0, this._sites.length - 1) * cardGap + bottomPad);
 
       this._maxScrollY = Math.max(0, totalContentH - CONTENT_HEIGHT);
@@ -3475,54 +4444,64 @@
       if (actionY + actionH > CONTENT_TOP && actionY < CONTENT_BOTTOM) {
         this._drawButton(ctx, 'main', {
           id: 'btn-save-current',
-          x: 28,
+          x: sp.padX,
           y: actionY,
           w: 248,
           h: actionH,
           label: '+ Save this site',
-          fontSize: 21,
+          fontSize: 20,
           variant: 'primary',
           action: 'save-current'
         });
 
         this._drawButton(ctx, 'main', {
           id: 'btn-open-add',
-          x: 290,
+          x: sp.padX + 260,
           y: actionY,
-          w: 186,
+          w: 204,
           h: actionH,
-          label: '+ Add URL',
-          fontSize: 21,
+          label: '+ Add site',
+          fontSize: 20,
           variant: 'secondary',
           action: 'open-add'
         });
       }
 
       if (bannerText) {
-        const bannerY = CONTENT_TOP + topPad + actionH + 12 - this._scrollY;
-        if (bannerY + 38 > CONTENT_TOP && bannerY < CONTENT_BOTTOM) {
-          const bFill = bannerTone === 'error' ? COLORS.dangerSoft : COLORS.warnSoft;
-          const bColor = bannerTone === 'error' ? COLORS.dangerText : COLORS.warnText;
-          fillRoundRect(ctx, 28, bannerY, 968, 38, 10, bFill);
-          ctx.fillStyle = bColor;
-          ctx.font = '500 19px ' + FONT_SANS;
+        const bannerY = actionY + actionH + 12;
+        if (bannerY + 34 > CONTENT_TOP && bannerY < CONTENT_BOTTOM) {
+          const tc = resolveToneColors(this._theme, bannerTone);
+          fillRoundRect(ctx, sp.padX, bannerY, MAIN_CANVAS_W - sp.padX * 2, 34, r.small, tc.bg, tc.border, 1);
+          ctx.fillStyle = tc.text;
+          ctx.font = '500 18px ' + this._theme.fonts.sans;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, bannerText, 936), 44, bannerY + 19);
+          ctx.fillText(truncateText(ctx, bannerText, MAIN_CANVAS_W - sp.padX * 2 - 28), sp.padX + 14, bannerY + 18);
         }
       }
 
+      const contentW = MAIN_CANVAS_W - sp.padX * 2 - (this._maxScrollY > 0 ? 12 : 0);
+
       if (this._sites.length === 0) {
         const emptyY = CONTENT_TOP + listOffset - this._scrollY;
-        fillRoundRect(ctx, 28, emptyY, 968, 124, 16, COLORS.card, COLORS.cardBorder, 1.5);
-        ctx.fillStyle = COLORS.muted;
-        ctx.font = '600 24px ' + FONT_SANS;
+        fillRoundRect(ctx, sp.padX, emptyY, contentW, 120, r.card, c.surface, c.surfaceBorder, this._theme.borders.normal);
+        ctx.fillStyle = c.muted;
+        ctx.font = '600 22px ' + this._theme.fonts.sans;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('No saved sites', MAIN_CANVAS_W / 2, emptyY + 62);
+        ctx.fillText('No saved sites', sp.padX + contentW / 2, emptyY + 60);
         this._endContentClip(ctx);
         return;
       }
+
+      const hasPortals = Boolean(this.el.components['aw-portals']);
+      const forgetW = 114;
+      const placeW = 180;
+      const rightPad = 18;
+      const btnGap = 12;
+      const textMaxW = hasPortals
+        ? (contentW - 20 - placeW - forgetW - btnGap - rightPad - 18)
+        : (contentW - 20 - forgetW - rightPad - 18);
 
       for (let i = 0; i < this._sites.length; i++) {
         const site = this._sites[i];
@@ -3531,148 +4510,305 @@
           continue;
         }
 
-        fillRoundRect(ctx, 28, y, 968, cardH, 16, COLORS.card, COLORS.cardBorder, 1.5);
+        fillRoundRect(ctx, sp.padX, y, contentW, cardH, r.card, c.surface, c.surfaceBorder, this._theme.borders.normal);
 
-        ctx.fillStyle = COLORS.text;
-        ctx.font = '700 26px ' + FONT_SANS;
+        ctx.fillStyle = c.text;
+        ctx.font = '700 24px ' + this._theme.fonts.sans;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, site.title, 600), 48, y + 35);
+        ctx.fillText(truncateText(ctx, site.title, textMaxW), sp.padX + 20, y + 34);
 
-        ctx.fillStyle = COLORS.muted;
-        ctx.font = '500 20px ' + FONT_MONO;
-        ctx.fillText(truncateText(ctx, formatDisplayUrl(site), 600), 48, y + 72);
+        ctx.fillStyle = c.muted;
+        ctx.font = '500 18px ' + this._theme.fonts.mono;
+        ctx.fillText(truncateText(ctx, formatDisplayUrl(site), textMaxW), sp.padX + 20, y + 69);
 
-        if (this.el.components['aw-portals']) {this._drawButton(ctx, 'main', {
-          id: 'place-' + site.id,
-          x: 662,
-          y: y + 23,
-          w: 186,
-          h: 58,
-          label: 'Place portal',
-          fontSize: 21,
-          variant: 'primary',
-          action: 'place-portal',
-          payload: site.id
-        });}
+        const forgetX = sp.padX + contentW - rightPad - forgetW;
+        if (hasPortals) {
+          this._drawButton(ctx, 'main', {
+            id: 'place-' + site.id,
+            x: forgetX - btnGap - placeW,
+            y: y + 22,
+            w: placeW,
+            h: 56,
+            label: 'Place portal',
+            fontSize: 20,
+            variant: 'primary',
+            action: 'place-portal',
+            payload: site.id
+          });
+        }
 
-        const confirming = this._confirmForgetId === site.id;
         this._drawButton(ctx, 'main', {
           id: 'forget-' + site.id,
-          x: 864,
-          y: y + 23,
-          w: 116,
-          h: 58,
-          label: confirming ? 'Confirm?' : 'Forget',
-          fontSize: 20,
-          variant: confirming ? 'danger' : 'ghost',
-          textColor: confirming ? COLORS.text : COLORS.dangerText,
+          x: forgetX,
+          y: y + 22,
+          w: forgetW,
+          h: 56,
+          label: 'Forget',
+          fontSize: 19,
+          variant: 'ghost',
+          textColor: c.dangerText,
           action: 'forget-site',
           payload: site.id
         });
       }
 
       this._endContentClip(ctx);
+      this._drawScrollbar(ctx, MAIN_CANVAS_W - 16, CONTENT_TOP + 6, CONTENT_HEIGHT - 12, this._scrollY, this._maxScrollY);
     },
 
     _renderSiteForm: function (ctx) {
       this._maxScrollY = 0;
       this._scrollY = 0;
+      const c = this._theme.colors;
+      const sp = this._theme.spacing;
+      const contentW = MAIN_CANVAS_W - sp.padX * 2;
       this._beginContentClip(ctx);
 
-      ctx.fillStyle = COLORS.text;
-      ctx.font = '700 28px ' + FONT_SANS;
+      ctx.fillStyle = c.text;
+      ctx.font = '700 26px ' + this._theme.fonts.sans;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Add site', 28, 126);
+      ctx.fillText('Add site', sp.padX, 124);
 
-      let y = 166;
-      {
-        this._renderInputBox(ctx, {
-          id: 'field-url',
-          label: 'Destination URL (https://)',
-          value: this._formUrl,
-          placeholder: 'https://greenhouse.arteeh.com/',
-          focused: this._focusedField === 'url',
-          x: 28,
-          y,
-          w: 968,
-          h: 66,
-          field: 'url',
-          mono: true
-        });
-        y += 116;
-      }
-      let nextY = y;
+      const inputY = 156;
+      const inputH = this._theme.heights.input;
+      this._drawInputWidget(ctx, {
+        id: 'field-url',
+        scope: 'add-site',
+        label: 'Site address (https://)',
+        value: this._formUrl,
+        placeholder: 'https://greenhouse.arteeh.com/',
+        mono: true,
+        error: this._formError,
+        maxLength: MAX_URL_LENGTH,
+        showKeyboardToggle: true
+      }, sp.padX, inputY, contentW, inputH);
+
+      let nextY = inputY + inputH + 18;
       if (this._formError) {
-        fillRoundRect(ctx, 28, nextY - 6, 968, 42, 10, COLORS.dangerSoft);
-        ctx.fillStyle = COLORS.dangerText;
-        ctx.font = '500 20px ' + FONT_SANS;
+        const tc = resolveToneColors(this._theme, 'danger');
+        fillRoundRect(ctx, sp.padX, nextY - 6, contentW, 40, this._theme.radii.small, tc.bg, tc.border, 1);
+        ctx.fillStyle = tc.text;
+        ctx.font = '500 19px ' + this._theme.fonts.sans;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, this._formError, 936), 44, nextY + 15);
-        nextY += 54;
+        ctx.fillText(truncateText(ctx, this._formError, contentW - 32), sp.padX + 16, nextY + 14);
+        nextY += 50;
       }
 
       this._drawButton(ctx, 'main', {
         id: 'btn-form-save',
-        x: 28,
+        x: sp.padX,
         y: nextY,
         w: 186,
-        h: 58,
+        h: 56,
         label: 'Save site',
-        fontSize: 22,
+        fontSize: 21,
         variant: 'primary',
         action: 'form-save'
       });
 
       this._drawButton(ctx, 'main', {
         id: 'btn-form-cancel',
-        x: 230,
+        x: sp.padX + 200,
         y: nextY,
         w: 154,
-        h: 58,
+        h: 56,
         label: 'Cancel',
-        fontSize: 22,
+        fontSize: 21,
         variant: 'secondary',
         action: 'form-cancel'
-      });
-
-      this._drawButton(ctx, 'main', {
-        id: 'btn-toggle-kb',
-        x: 400,
-        y: nextY,
-        w: 236,
-        h: 58,
-        label: this._keyboardVisible ? 'Hide keyboard' : 'Show keyboard',
-        fontSize: 20,
-        variant: 'ghost',
-        action: 'toggle-keyboard'
       });
 
       this._endContentClip(ctx);
     },
 
-    _renderInputBox: function (ctx, opts) {
-      ctx.fillStyle = COLORS.muted;
-      ctx.font = '600 19px ' + FONT_SANS;
+    _computeSegmentedLayout: function (ctx, item, containerW) {
+      const options = Array.isArray(item.options) ? item.options : [];
+      const hasLabel = Boolean(item.label);
+      const hasSubtitle = Boolean(item.subtitle || item.description);
+      const innerPad = 20;
+      const trackPad = 4;
+      const segMinW = 86;
+
+      ctx.font = '600 19px ' + this._theme.fonts.sans;
+      let maxOptW = segMinW;
+      for (let i = 0; i < options.length; i++) {
+        const lbl = options[i] && options[i].label !== undefined ? String(options[i].label) : '';
+        const w = Math.ceil(measureTextWidth(ctx, lbl)) + 34;
+        if (w > maxOptW) {
+          maxOptW = w;
+        }
+      }
+      const naturalTrackW = Math.max(240, maxOptW * Math.max(1, options.length) + trackPad * 2);
+
+      if (!hasLabel) {
+        return {
+          mode: 'full',
+          trackW: containerW,
+          rowH: this._theme.heights.segmented - 12
+        };
+      }
+
+      ctx.font = '600 21px ' + this._theme.fonts.sans;
+      const labelNeedW = Math.min(340, Math.max(170, Math.ceil(measureTextWidth(ctx, String(item.label))) + 32));
+      const maxInlineTrackW = containerW - innerPad * 2 - labelNeedW - 18;
+      const stacked = Boolean(item.stacked) || maxInlineTrackW < Math.min(naturalTrackW, Math.max(220, options.length * 88));
+
+      if (stacked) {
+        return {
+          mode: 'stacked',
+          trackW: containerW - innerPad * 2,
+          rowH: hasSubtitle ? this._theme.heights.segmentedStackedSub : this._theme.heights.segmentedStacked
+        };
+      }
+
+      const trackW = Math.min(maxInlineTrackW, Math.max(Math.min(naturalTrackW, maxInlineTrackW), Math.min(maxInlineTrackW, 320)));
+      return {
+        mode: 'inline',
+        trackW,
+        rowH: hasSubtitle ? this._theme.heights.segmentedSub : this._theme.heights.segmented
+      };
+    },
+
+    _measureWidgetRows: function (ctx, rawItems, opts) {
+      const list = Array.isArray(rawItems) ? rawItems : [];
+      const containerW = opts.containerW;
+      const skipTitle = opts.skipTitleLower || '';
+      const h = this._theme.heights;
+      const sp = this._theme.spacing;
+      const rows = [];
+      let cursorY = typeof opts.topPad === 'number' ? opts.topPad : sp.padY;
+
+      for (let idx = 0; idx < list.length; idx++) {
+        const raw = list[idx];
+        if (!raw || typeof raw !== 'object') {
+          continue;
+        }
+        const type = normalizeWidgetType(raw.type);
+        if (rows.length === 0 && skipTitle && type === 'heading') {
+          const headingText = String(raw.text || raw.label || '').trim().toLowerCase();
+          if (headingText && headingText === skipTitle) {
+            continue;
+          }
+        }
+
+        let rowH = 64;
+        let gap = sp.rowGap;
+        let meta = null;
+
+        if (type === 'heading') {
+          rowH = h.heading;
+          gap = 6;
+        } else if (type === 'text') {
+          ctx.font = '400 20px ' + this._theme.fonts.sans;
+          const lines = wrapTextLines(ctx, raw.text || raw.label || '', containerW - 40, 3);
+          rowH = Math.max(h.text, lines.length * 26 + 26);
+          meta = { lines };
+        } else if (type === 'button' || type === 'button-row') {
+          rowH = h.button;
+        } else if (type === 'toggle') {
+          rowH = (raw.description || raw.subtitle) ? h.toggleDesc : h.toggle;
+        } else if (type === 'checkbox') {
+          rowH = (raw.subtitle || raw.description) ? h.checkboxSub : h.checkbox;
+        } else if (type === 'radio') {
+          const options = Array.isArray(raw.options) ? raw.options : [];
+          let totalH = raw.label ? (h.radioHeader + 8) : 0;
+          const optHeights = [];
+          for (let oi = 0; oi < options.length; oi++) {
+            const oh = options[oi] && (options[oi].subtitle || options[oi].description) ? h.radioOptionSub : h.radioOption;
+            optHeights.push(oh);
+            totalH += oh;
+          }
+          if (options.length === 0) {
+            totalH += h.radioOption;
+          }
+          rowH = totalH;
+          meta = { optHeights };
+        } else if (type === 'segmented') {
+          const segLayout = this._computeSegmentedLayout(ctx, raw, containerW);
+          rowH = segLayout.rowH;
+          meta = segLayout;
+        } else if (type === 'slider') {
+          rowH = h.slider;
+        } else if (type === 'stepper') {
+          rowH = (raw.subtitle || raw.description) ? h.stepperSub : h.stepper;
+        } else if (type === 'input') {
+          const hasLabel = Boolean(raw.label);
+          const hasErr = Boolean(raw.error);
+          rowH = (hasLabel ? h.input : h.inputNoLabel) + (hasErr ? 28 : 0);
+        } else if (type === 'sortable') {
+          rowH = h.sortable;
+        } else if (type === 'link') {
+          rowH = h.link;
+        }
+
+        rows.push({ index: idx, item: raw, type, offsetY: cursorY, h: rowH, meta });
+        cursorY += rowH + gap;
+      }
+
+      const bottomPad = typeof opts.bottomPad === 'number' ? opts.bottomPad : 14;
+      const totalHeight = rows.length > 0 ? (cursorY - sp.rowGap + bottomPad) : 0;
+      return { rows, totalHeight };
+    },
+
+    _drawInputWidget: function (ctx, opts, x, y, w, _h) {
+      const c = this._theme.colors;
+      const r = this._theme.radii;
+      const b = this._theme.borders;
+      const inputId = opts.id;
+      const focused = Boolean(this._focusedInput && this._focusedInput.id === inputId);
+      const disabled = Boolean(opts.disabled);
+      const hasLabel = Boolean(opts.label);
+      const boxY = hasLabel ? (y + 26) : y;
+      const boxH = 62;
+      const showKbBtn = opts.showKeyboardToggle !== false && !disabled;
+      const kbBtnW = showKbBtn ? 54 : 0;
+      const kbGap = showKbBtn ? 8 : 0;
+      const fieldW = w - kbBtnW - kbGap;
+
+      if (focused && opts.item) {
+        this._focusedInput.item = opts.item;
+        if (typeof opts.value === 'string') {
+          this._focusedInput.value = opts.value;
+        }
+      }
+
+      if (hasLabel) {
+        ctx.fillStyle = c.muted;
+        ctx.font = '600 18px ' + this._theme.fonts.sans;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(truncateText(ctx, opts.label, w), x, y + 10);
+      }
+
+      const hovered = this._hoveredRegion.main === inputId && !disabled;
+      const border = opts.error
+        ? c.dangerHover
+        : (focused ? c.inputFocus : (hovered ? c.inputHover : c.inputBorder));
+      fillRoundRect(
+        ctx,
+        x,
+        boxY,
+        fieldW,
+        boxH,
+        r.control,
+        disabled ? c.disabledBg : c.inputBg,
+        border,
+        focused ? b.focus : b.normal
+      );
+
+      const rawVal = typeof opts.value === 'string' ? opts.value : '';
+      const hasValue = rawVal.length > 0;
+      const placeholder = typeof opts.placeholder === 'string' ? opts.placeholder : '';
+      const display = hasValue ? rawVal : placeholder;
+      ctx.fillStyle = disabled ? c.disabledText : (hasValue ? c.text : c.dim);
+      ctx.font = '500 22px ' + (opts.mono ? this._theme.fonts.mono : this._theme.fonts.sans);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(opts.label, opts.x, opts.y);
 
-      const boxY = opts.y + 20;
-      const hovered = this._hoveredRegion.main === opts.id;
-      const border = opts.focused ? COLORS.inputFocus : (hovered ? '#64748b' : COLORS.cardBorder);
-      fillRoundRect(ctx, opts.x, boxY, opts.w, opts.h, 14, COLORS.inputBg, border, opts.focused ? 2.5 : 1.5);
-
-      const hasValue = Boolean(opts.value);
-      const display = hasValue ? opts.value : opts.placeholder;
-      ctx.fillStyle = hasValue ? COLORS.text : COLORS.dim;
-      ctx.font = '500 24px ' + (opts.mono ? FONT_MONO : FONT_SANS);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-
-      const maxTextW = opts.w - 36;
+      const maxTextW = Math.max(40, fieldW - 34);
       let shown = display;
       if (hasValue && measureTextWidth(ctx, shown + '|') > maxTextW) {
         let cut = shown.length;
@@ -3681,23 +4817,933 @@
         }
         shown = '...' + shown.slice(shown.length - cut);
       }
-      if (opts.focused) {
-        shown = hasValue ? shown + '|' : '|';
+      if (focused) {
+        shown = hasValue ? (shown + '|') : '|';
         if (!hasValue) {
-          ctx.fillStyle = COLORS.inputFocus;
+          ctx.fillStyle = c.inputFocus;
         }
       }
-      ctx.fillText(shown, opts.x + 18, boxY + opts.h / 2 + 1);
+      ctx.fillText(shown, x + 16, boxY + boxH / 2 + 1);
 
       this._addRegion('main', {
-        id: opts.id,
-        x: opts.x,
+        id: inputId,
+        x,
         y: boxY,
-        w: opts.w,
-        h: opts.h,
-        action: 'focus-field',
-        payload: opts.field
+        w: fieldW,
+        h: boxH,
+        action: 'custom-input-focus',
+        payload: {
+          id: inputId,
+          scope: opts.scope || (this._modal ? 'modal' : 'panel'),
+          item: opts.item || null,
+          value: rawVal,
+          maxLength: opts.maxLength
+        },
+        disabled
       });
+
+      if (showKbBtn) {
+        const kbActive = focused && this._keyboardVisible;
+        this._drawButton(ctx, 'main', {
+          id: inputId + '-kb',
+          x: x + fieldW + kbGap,
+          y: boxY,
+          w: kbBtnW,
+          h: boxH,
+          icon: 'keyboard',
+          variant: kbActive ? 'active' : 'ghost',
+          action: 'custom-input-kb',
+          payload: {
+            id: inputId,
+            scope: opts.scope || (this._modal ? 'modal' : 'panel'),
+            item: opts.item || null,
+            value: rawVal,
+            maxLength: opts.maxLength
+          },
+          disabled
+        });
+      }
+
+      if (opts.error && opts.scope !== 'add-site') {
+        ctx.fillStyle = c.dangerText;
+        ctx.font = '500 17px ' + this._theme.fonts.sans;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(truncateText(ctx, opts.error, w), x + 4, boxY + boxH + 16);
+      }
+    },
+
+    _renderWidgetRows: function (ctx, rows, opts) {
+      const c = this._theme.colors;
+      const r = this._theme.radii;
+      const b = this._theme.borders;
+      const sp = this._theme.spacing;
+      const el = this._theme.elevation;
+      const containerX = opts.containerX;
+      const containerW = opts.containerW;
+      const originY = opts.originY;
+      const scrollY = opts.scrollY;
+      const clipTop = opts.clipTop;
+      const clipBottom = opts.clipBottom;
+      const idPrefix = opts.idPrefix || 'custom';
+      const scope = opts.scope || 'panel';
+
+      this._sortableSlots = Object.create(null);
+      for (let sr = 0; sr < rows.length; sr++) {
+        const sEntry = rows[sr];
+        if (sEntry.type === 'sortable') {
+          const listId = sEntry.item.listId || 'default';
+          if (!this._sortableSlots[listId]) {
+            this._sortableSlots[listId] = [];
+          }
+          this._sortableSlots[listId].push({
+            index: typeof sEntry.item.index === 'number' ? sEntry.item.index : sr,
+            y: originY + sEntry.offsetY - scrollY,
+            h: sEntry.h
+          });
+        }
+      }
+
+      for (let ri = 0; ri < rows.length; ri++) {
+        const entry = rows[ri];
+        const item = entry.item;
+        const j = entry.index;
+        const type = entry.type;
+        const rowH = entry.h;
+        const rowY = originY + entry.offsetY - scrollY;
+
+        if (rowY + rowH <= clipTop || rowY >= clipBottom) {
+          continue;
+        }
+
+        if (type === 'heading') {
+          ctx.fillStyle = c.accentText;
+          ctx.font = '700 20px ' + this._theme.fonts.sans;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, item.text || item.label || '', containerW - 8), containerX + 2, rowY + rowH * 0.6);
+        } else if (type === 'text') {
+          const tc = resolveToneColors(this._theme, item.tone);
+          fillRoundRect(ctx, containerX, rowY, containerW, rowH, r.card, tc.bg, tc.border, b.normal);
+          ctx.fillStyle = tc.text;
+          ctx.font = '400 20px ' + this._theme.fonts.sans;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          const lines = (entry.meta && entry.meta.lines) || [truncateText(ctx, item.text || item.label || '', containerW - 40)];
+          const lineH = 26;
+          const startTextY = rowY + rowH / 2 - ((lines.length - 1) * lineH) / 2;
+          for (let li = 0; li < lines.length; li++) {
+            ctx.fillText(lines[li], containerX + 20, startTextY + li * lineH);
+          }
+        } else if (type === 'button') {
+          this._drawButton(ctx, 'main', {
+            id: idPrefix + '-btn-' + (item.id || j),
+            x: containerX,
+            y: rowY,
+            w: containerW,
+            h: rowH,
+            label: item.label || 'Action',
+            fontSize: 21,
+            variant: item.primary ? 'primary' : (item.variant || 'secondary'),
+            disabled: Boolean(item.disabled),
+            action: 'custom-button',
+            payload: item
+          });
+        } else if (type === 'button-row') {
+          const btns = Array.isArray(item.buttons) ? item.buttons : [];
+          if (btns.length > 0) {
+            const btnGap = sp.buttonGap;
+            let totalWeight = 0;
+            for (let bi = 0; bi < btns.length; bi++) {
+              totalWeight += (typeof btns[bi].weight === 'number' && btns[bi].weight > 0) ? btns[bi].weight : 1;
+            }
+            const availW = containerW - btnGap * (btns.length - 1);
+            let bx = containerX;
+            for (let bi = 0; bi < btns.length; bi++) {
+              const btn = btns[bi];
+              const wgt = (typeof btn.weight === 'number' && btn.weight > 0) ? btn.weight : 1;
+              const bw = bi === btns.length - 1 ? (containerX + containerW - bx) : Math.floor(availW * (wgt / totalWeight));
+              this._drawButton(ctx, 'main', {
+                id: idPrefix + '-btn-' + (btn.id || (j + '-' + bi)),
+                x: bx,
+                y: rowY,
+                w: bw,
+                h: rowH,
+                label: btn.label || 'Action',
+                fontSize: 20,
+                variant: btn.primary ? 'primary' : (btn.variant || 'secondary'),
+                disabled: Boolean(btn.disabled),
+                action: 'custom-button',
+                payload: btn
+              });
+              bx += bw + btnGap;
+            }
+          }
+        } else if (type === 'toggle') {
+          const toggleId = idPrefix + '-toggle-' + (item.id || j);
+          const disabled = Boolean(item.disabled);
+          const hovered = this._hoveredRegion.main === toggleId && !disabled;
+          const isOn = Boolean(item.value);
+          const desc = item.description || item.subtitle || '';
+
+          fillRoundRect(
+            ctx,
+            containerX,
+            rowY,
+            containerW,
+            rowH,
+            r.card,
+            disabled ? c.disabledBg : (hovered ? c.surfaceHover : c.surface),
+            hovered ? c.focusRing : (disabled ? c.disabledBorder : c.surfaceBorder),
+            hovered ? b.focus : b.normal
+          );
+
+          const trackW = 68;
+          const trackH = 36;
+          const trackX = containerX + containerW - 20 - trackW;
+          const trackY = rowY + (rowH - trackH) / 2;
+          const textMaxW = Math.max(100, trackX - containerX - 36);
+
+          ctx.fillStyle = disabled ? c.disabledText : c.text;
+          ctx.font = '600 21px ' + this._theme.fonts.sans;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, item.label || 'Setting', textMaxW), containerX + 20, desc ? (rowY + 29) : (rowY + rowH / 2 + 1));
+
+          if (desc) {
+            ctx.fillStyle = disabled ? c.disabledText : c.muted;
+            ctx.font = '400 17px ' + this._theme.fonts.sans;
+            ctx.fillText(truncateText(ctx, desc, textMaxW), containerX + 20, rowY + 58);
+          }
+
+          const onColor = item.variant === 'danger' ? c.switchTrackDanger : c.switchTrackOn;
+          const trackFill = disabled ? c.disabledBg : (isOn ? onColor : c.switchTrackOff);
+          const trackBorder = isOn
+            ? (item.variant === 'danger' ? c.dangerBorder : c.accentBorder)
+            : (hovered ? c.inputHover : c.segmentTrackBorder);
+          fillRoundRect(ctx, trackX, trackY, trackW, trackH, trackH / 2, trackFill, trackBorder, b.normal);
+
+          const thumbR = 13.5;
+          const thumbCx = isOn ? (trackX + trackW - trackH / 2) : (trackX + trackH / 2);
+          const thumbCy = trackY + trackH / 2;
+          ctx.save();
+          ctx.shadowColor = el.pillShadowColor;
+          ctx.shadowBlur = 5;
+          ctx.shadowOffsetY = 1;
+          ctx.beginPath();
+          ctx.arc(thumbCx, thumbCy, thumbR, 0, Math.PI * 2);
+          ctx.fillStyle = disabled ? c.dim : (isOn ? c.switchThumb : c.muted);
+          ctx.fill();
+          ctx.restore();
+
+          this._addRegion('main', {
+            id: toggleId,
+            x: containerX,
+            y: rowY,
+            w: containerW,
+            h: rowH,
+            action: 'custom-toggle',
+            payload: item,
+            disabled
+          });
+        } else if (type === 'checkbox') {
+          const checkId = idPrefix + '-checkbox-' + (item.id || j);
+          const disabled = Boolean(item.disabled);
+          const hovered = this._hoveredRegion.main === checkId && !disabled;
+          const checked = Boolean(item.checked !== undefined ? item.checked : item.value);
+          const subtitle = item.subtitle || item.description || '';
+
+          fillRoundRect(
+            ctx,
+            containerX,
+            rowY,
+            containerW,
+            rowH,
+            r.card,
+            disabled ? c.disabledBg : (hovered ? c.surfaceHover : c.surface),
+            hovered ? c.focusRing : (disabled ? c.disabledBorder : c.surfaceBorder),
+            hovered ? b.focus : b.normal
+          );
+
+          const boxSize = 28;
+          const boxX = containerX + 20;
+          const boxY = rowY + (rowH - boxSize) / 2;
+          const boxFill = disabled
+            ? c.disabledBg
+            : (checked ? (hovered ? c.accentHover : c.accent) : c.inputBg);
+          const boxStroke = disabled
+            ? c.disabledBorder
+            : (checked ? c.accentBorder : (hovered ? c.focusRing : c.inputBorder));
+          fillRoundRect(ctx, boxX, boxY, boxSize, boxSize, r.checkbox, boxFill, boxStroke, checked ? b.thin : b.normal);
+          if (checked) {
+            drawCheckmark(ctx, boxX, boxY, boxSize, disabled ? c.disabledText : c.text);
+          }
+
+          const textX = boxX + boxSize + 16;
+          const textMaxW = Math.max(80, containerX + containerW - textX - 20);
+          ctx.fillStyle = disabled ? c.disabledText : c.text;
+          ctx.font = '600 21px ' + this._theme.fonts.sans;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, item.label || 'Option', textMaxW), textX, subtitle ? (rowY + 27) : (rowY + rowH / 2 + 1));
+
+          if (subtitle) {
+            ctx.fillStyle = disabled ? c.disabledText : c.muted;
+            ctx.font = '400 17px ' + this._theme.fonts.sans;
+            ctx.fillText(truncateText(ctx, subtitle, textMaxW), textX, rowY + 55);
+          }
+
+          this._addRegion('main', {
+            id: checkId,
+            x: containerX,
+            y: rowY,
+            w: containerW,
+            h: rowH,
+            action: 'custom-checkbox',
+            payload: item,
+            disabled
+          });
+        } else if (type === 'radio') {
+          const options = Array.isArray(item.options) ? item.options : [];
+          const groupDisabled = Boolean(item.disabled);
+          let optStartY = rowY;
+          if (item.label) {
+            ctx.fillStyle = c.muted;
+            ctx.font = '600 18px ' + this._theme.fonts.sans;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(truncateText(ctx, item.label, containerW - 8), containerX + 4, rowY + 14);
+            optStartY += this._theme.heights.radioHeader + 8;
+          }
+          const cardH = rowY + rowH - optStartY;
+          fillRoundRect(ctx, containerX, optStartY, containerW, cardH, r.card, c.surface, c.surfaceBorder, b.normal);
+
+          const optHeights = (entry.meta && entry.meta.optHeights) || [];
+          let curOptY = optStartY;
+          for (let oi = 0; oi < options.length; oi++) {
+            const opt = options[oi];
+            const oh = optHeights[oi] || this._theme.heights.radioOption;
+            const optDisabled = groupDisabled || Boolean(opt && opt.disabled);
+            const optId = idPrefix + '-radio-' + (item.id || j) + '-' + oi;
+            const selected = opt && item.value === opt.value;
+            const hovered = this._hoveredRegion.main === optId && !optDisabled;
+            const optSub = opt && (opt.subtitle || opt.description) ? String(opt.subtitle || opt.description) : '';
+
+            if (hovered) {
+              const inset = 3;
+              fillRoundRect(ctx, containerX + inset, curOptY + inset, containerW - inset * 2, oh - inset * 2, r.small, c.surfaceHover);
+            }
+            if (oi > 0) {
+              ctx.strokeStyle = c.divider;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(containerX + 18, curOptY);
+              ctx.lineTo(containerX + containerW - 18, curOptY);
+              ctx.stroke();
+            }
+
+            const ringCx = containerX + 34;
+            const ringCy = curOptY + oh / 2;
+            const ringR = 13;
+            ctx.beginPath();
+            ctx.arc(ringCx, ringCy, ringR, 0, Math.PI * 2);
+            ctx.fillStyle = optDisabled ? c.disabledBg : (selected ? c.accentSoft : c.inputBg);
+            ctx.fill();
+            ctx.lineWidth = selected ? 2.5 : 2;
+            ctx.strokeStyle = optDisabled
+              ? c.disabledBorder
+              : (selected ? c.accentHover : (hovered ? c.focusRing : c.inputBorder));
+            ctx.stroke();
+
+            if (selected) {
+              ctx.beginPath();
+              ctx.arc(ringCx, ringCy, 6.2, 0, Math.PI * 2);
+              ctx.fillStyle = optDisabled ? c.disabledText : c.accentHover;
+              ctx.fill();
+            }
+
+            const textX = containerX + 62;
+            const textMaxW = Math.max(80, containerX + containerW - textX - 20);
+            ctx.fillStyle = optDisabled ? c.disabledText : (selected ? c.text : c.muted);
+            ctx.font = (selected ? '600 ' : '500 ') + '20px ' + this._theme.fonts.sans;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(truncateText(ctx, (opt && opt.label) || '', textMaxW), textX, optSub ? (curOptY + 24) : (curOptY + oh / 2 + 1));
+
+            if (optSub) {
+              ctx.fillStyle = optDisabled ? c.disabledText : c.dim;
+              ctx.font = '400 16px ' + this._theme.fonts.sans;
+              ctx.fillText(truncateText(ctx, optSub, textMaxW), textX, curOptY + 49);
+            }
+
+            this._addRegion('main', {
+              id: optId,
+              x: containerX,
+              y: curOptY,
+              w: containerW,
+              h: oh,
+              action: 'custom-radio-select',
+              payload: { item, value: opt ? opt.value : undefined },
+              disabled: optDisabled
+            });
+
+            curOptY += oh;
+          }
+        } else if (type === 'segmented') {
+          const options = Array.isArray(item.options) ? item.options : [];
+          const segLayout = entry.meta || this._computeSegmentedLayout(ctx, item, containerW);
+          const groupDisabled = Boolean(item.disabled);
+          const subtitle = item.subtitle || item.description || '';
+          const trackH = 46;
+          let trackX = containerX;
+          let trackY = rowY + (rowH - trackH) / 2;
+          let trackW = segLayout.trackW;
+
+          if (segLayout.mode === 'inline' || segLayout.mode === 'stacked') {
+            fillRoundRect(ctx, containerX, rowY, containerW, rowH, r.card, c.surface, c.surfaceBorder, b.normal);
+            const labelMaxW = segLayout.mode === 'inline'
+              ? Math.max(100, containerW - trackW - 56)
+              : (containerW - 40);
+            ctx.fillStyle = groupDisabled ? c.disabledText : c.text;
+            ctx.font = '600 21px ' + this._theme.fonts.sans;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            if (segLayout.mode === 'inline') {
+              ctx.fillText(truncateText(ctx, item.label || '', labelMaxW), containerX + 20, subtitle ? (rowY + 28) : (rowY + rowH / 2 + 1));
+              if (subtitle) {
+                const subTone = item.subtitleTone ? resolveToneColors(this._theme, item.subtitleTone).text : c.muted;
+                ctx.fillStyle = groupDisabled ? c.disabledText : subTone;
+                ctx.font = '500 16px ' + this._theme.fonts.sans;
+                ctx.fillText(truncateText(ctx, subtitle, labelMaxW), containerX + 20, rowY + 56);
+              }
+              trackX = containerX + containerW - 18 - trackW;
+              trackY = rowY + (rowH - trackH) / 2;
+            } else {
+              ctx.fillText(truncateText(ctx, item.label || '', labelMaxW), containerX + 20, rowY + 25);
+              if (subtitle) {
+                const subTone = item.subtitleTone ? resolveToneColors(this._theme, item.subtitleTone).text : c.muted;
+                ctx.fillStyle = groupDisabled ? c.disabledText : subTone;
+                ctx.font = '500 16px ' + this._theme.fonts.sans;
+                ctx.fillText(truncateText(ctx, subtitle, labelMaxW), containerX + 20, rowY + 48);
+              }
+              trackX = containerX + 20;
+              trackW = containerW - 40;
+              trackY = rowY + rowH - trackH - 14;
+            }
+          }
+
+          const outerRadius = Math.min(23, trackH / 2);
+          fillRoundRect(ctx, trackX, trackY, trackW, trackH, outerRadius, c.segmentTrackBg, c.segmentTrackBorder, b.thin);
+
+          if (options.length > 0) {
+            const pad = 4;
+            const innerW = trackW - pad * 2;
+            const segH = trackH - pad * 2;
+            const innerRadius = Math.max(8, outerRadius - pad);
+            const segW = innerW / options.length;
+
+            for (let si = 0; si < options.length; si++) {
+              const opt = options[si];
+              const optDisabled = groupDisabled || Boolean(opt && opt.disabled);
+              const segId = idPrefix + '-seg-' + (item.id || j) + '-' + si;
+              const sx = trackX + pad + si * segW;
+              const sw = si === options.length - 1 ? (trackX + trackW - pad - sx) : segW;
+              const sy = trackY + pad;
+              const isSelected = opt && item.value === opt.value;
+              const isHovered = this._hoveredRegion.main === segId && !optDisabled;
+
+              if (isSelected) {
+                ctx.save();
+                ctx.shadowColor = el.pillShadowColor;
+                ctx.shadowBlur = el.pillShadowBlur;
+                ctx.shadowOffsetY = el.pillShadowOffsetY;
+                fillRoundRect(ctx, sx, sy, sw, segH, innerRadius, c.segmentActiveBg, isHovered ? c.focusRing : c.segmentActiveBorder, b.thin);
+                ctx.restore();
+
+                ctx.save();
+                roundRectPath(ctx, sx + 0.5, sy + 0.5, sw - 1, segH - 1, Math.max(6, innerRadius - 0.5));
+                ctx.clip();
+                ctx.strokeStyle = c.segmentActiveSheen;
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(sx + innerRadius * 0.6, sy + 1);
+                ctx.lineTo(sx + sw - innerRadius * 0.6, sy + 1);
+                ctx.stroke();
+                ctx.restore();
+              } else if (isHovered) {
+                fillRoundRect(ctx, sx, sy, sw, segH, innerRadius, c.segmentHoverBg);
+              }
+
+              ctx.fillStyle = optDisabled
+                ? c.disabledText
+                : (isSelected ? c.text : (isHovered ? c.muted : c.segmentInactiveText));
+              ctx.font = (isSelected ? '600 ' : '500 ') + '18px ' + this._theme.fonts.sans;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              const optLabel = truncateText(ctx, (opt && opt.label) || '', Math.max(24, sw - 16));
+              ctx.fillText(optLabel, sx + sw / 2, sy + segH / 2 + 1);
+
+              this._addRegion('main', {
+                id: segId,
+                x: sx,
+                y: trackY,
+                w: sw,
+                h: trackH,
+                action: 'custom-segmented-select',
+                payload: { item, value: opt ? opt.value : undefined },
+                disabled: optDisabled
+              });
+            }
+          }
+        } else if (type === 'slider') {
+          const sliderId = idPrefix + '-slider-' + (item.id || j);
+          const min = typeof item.min === 'number' && isFinite(item.min) ? item.min : 0;
+          const max = typeof item.max === 'number' && isFinite(item.max) ? item.max : 100;
+          const step = typeof item.step === 'number' && isFinite(item.step) && item.step > 0 ? item.step : 1;
+          const isDraggingThis = Boolean(this._sliderDrag && this._sliderDrag.id === sliderId);
+          const activeVal = isDraggingThis
+            ? this._sliderDrag.value
+            : clampSliderValue(typeof item.value === 'number' ? item.value : min, min, max, step);
+          const frac = max > min ? Math.max(0, Math.min(1, (activeVal - min) / (max - min))) : 0;
+          const valLabel = typeof item.formatValue === 'function'
+            ? String(item.formatValue(activeVal))
+            : (isDraggingThis ? String(activeVal) : String(item.valueText !== undefined ? item.valueText : activeVal));
+          const showButtons = item.showButtons !== false;
+
+          fillRoundRect(
+            ctx,
+            containerX,
+            rowY,
+            containerW,
+            rowH,
+            r.card,
+            c.surface,
+            isDraggingThis ? c.inputFocus : c.surfaceBorder,
+            isDraggingThis ? b.focus : b.normal
+          );
+
+          ctx.font = '700 19px ' + this._theme.fonts.sans;
+          const pillW = Math.min(260, Math.max(96, measureTextWidth(ctx, valLabel) + 30));
+          const pillX = containerX + containerW - 20 - pillW;
+          fillRoundRect(ctx, pillX, rowY + 12, pillW, 34, r.small, c.accentSoft, c.accentBorder, b.thin);
+          ctx.fillStyle = c.accentText;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, valLabel, pillW - 14), pillX + pillW / 2, rowY + 30);
+
+          const labelMaxW = Math.max(80, pillX - containerX - 34);
+          ctx.fillStyle = item.disabled ? c.disabledText : c.text;
+          ctx.font = '600 21px ' + this._theme.fonts.sans;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, item.label || 'Setting', labelMaxW), containerX + 20, rowY + 30);
+
+          let trackX = containerX + 24;
+          let trackW = containerW - 48;
+          if (showButtons) {
+            const btnW = 48;
+            const btnH = 40;
+            this._drawButton(ctx, 'main', {
+              id: sliderId + '-dec',
+              x: containerX + 20,
+              y: rowY + 58,
+              w: btnW,
+              h: btnH,
+              radius: r.small,
+              label: '-',
+              fontSize: 24,
+              variant: 'secondary',
+              disabled: Boolean(item.disabled) || activeVal <= min + 1e-6,
+              action: 'custom-slider-step',
+              payload: { item, delta: -step }
+            });
+            this._drawButton(ctx, 'main', {
+              id: sliderId + '-inc',
+              x: containerX + containerW - 20 - btnW,
+              y: rowY + 58,
+              w: btnW,
+              h: btnH,
+              radius: r.small,
+              label: '+',
+              fontSize: 24,
+              variant: 'secondary',
+              disabled: Boolean(item.disabled) || activeVal >= max - 1e-6,
+              action: 'custom-slider-step',
+              payload: { item, delta: step }
+            });
+            trackX = containerX + 20 + btnW + 22;
+            trackW = containerW - (20 + btnW + 22) * 2;
+          }
+
+          const trackCenterY = rowY + 78;
+          const trackHovered = this._hoveredRegion.main === sliderId && !item.disabled;
+
+          fillRoundRect(ctx, trackX, trackCenterY - 6, trackW, 12, 6, c.inputBg, c.surfaceBorder, b.thin);
+          const fillW = Math.max(0, Math.round(trackW * frac));
+          if (fillW > 0) {
+            fillRoundRect(
+              ctx,
+              trackX,
+              trackCenterY - 6,
+              Math.max(12, fillW),
+              12,
+              6,
+              isDraggingThis || trackHovered ? c.accentHover : c.accent
+            );
+          }
+
+          const stepCount = step > 0 ? Math.round((max - min) / step) : 0;
+          if (stepCount > 1 && stepCount <= 12) {
+            for (let ti = 0; ti <= stepCount; ti++) {
+              const tx = trackX + (trackW * ti) / stepCount;
+              ctx.beginPath();
+              ctx.arc(tx, trackCenterY, 2.8, 0, Math.PI * 2);
+              ctx.fillStyle = (ti / stepCount) <= frac + 1e-6 ? 'rgba(248, 250, 252, 0.72)' : 'rgba(148, 163, 184, 0.35)';
+              ctx.fill();
+            }
+          }
+
+          const thumbX = trackX + trackW * frac;
+          const thumbR = isDraggingThis || trackHovered ? 15.5 : 13.5;
+          ctx.save();
+          ctx.shadowColor = el.pillShadowColor;
+          ctx.shadowBlur = 6;
+          ctx.shadowOffsetY = 1;
+          ctx.beginPath();
+          ctx.arc(thumbX, trackCenterY, thumbR, 0, Math.PI * 2);
+          ctx.fillStyle = item.disabled ? c.dim : c.text;
+          ctx.fill();
+          ctx.restore();
+          ctx.lineWidth = isDraggingThis ? 3.2 : 2.4;
+          ctx.strokeStyle = isDraggingThis || trackHovered ? c.inputFocus : c.accent;
+          ctx.stroke();
+
+          this._addRegion('main', {
+            id: sliderId,
+            x: trackX - 14,
+            y: rowY + 52,
+            w: trackW + 28,
+            h: 52,
+            action: 'custom-slider-track',
+            payload: { id: sliderId, item, trackX, trackW, min, max, step },
+            disabled: Boolean(item.disabled)
+          });
+        } else if (type === 'stepper') {
+          const stepperId = idPrefix + '-stepper-' + (item.id || j);
+          const disabled = Boolean(item.disabled);
+          const min = typeof item.min === 'number' && isFinite(item.min) ? item.min : 0;
+          const max = typeof item.max === 'number' && isFinite(item.max) ? item.max : 100;
+          const step = typeof item.step === 'number' && isFinite(item.step) && item.step > 0 ? item.step : 1;
+          const curVal = clampSliderValue(typeof item.value === 'number' ? item.value : min, min, max, step);
+          const valText = typeof item.formatValue === 'function' ? String(item.formatValue(curVal)) : String(curVal);
+          const subtitle = item.subtitle || item.description || '';
+
+          fillRoundRect(ctx, containerX, rowY, containerW, rowH, r.card, c.surface, c.surfaceBorder, b.normal);
+
+          ctx.font = '600 19px ' + this._theme.fonts.sans;
+          const readoutW = Math.min(160, Math.max(78, Math.ceil(measureTextWidth(ctx, valText)) + 28));
+          const btnW = 44;
+          const groupW = btnW * 2 + readoutW + 12;
+          const groupH = 44;
+          const groupX = containerX + containerW - 18 - groupW;
+          const groupY = rowY + (rowH - groupH) / 2;
+
+          const labelMaxW = Math.max(100, groupX - containerX - 34);
+          ctx.fillStyle = disabled ? c.disabledText : c.text;
+          ctx.font = '600 21px ' + this._theme.fonts.sans;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, item.label || 'Value', labelMaxW), containerX + 20, subtitle ? (rowY + 28) : (rowY + rowH / 2 + 1));
+
+          if (subtitle) {
+            ctx.fillStyle = disabled ? c.disabledText : c.muted;
+            ctx.font = '400 16px ' + this._theme.fonts.sans;
+            ctx.fillText(truncateText(ctx, subtitle, labelMaxW), containerX + 20, rowY + 56);
+          }
+
+          fillRoundRect(ctx, groupX, groupY, groupW, groupH, r.control, c.segmentTrackBg, c.segmentTrackBorder, b.thin);
+
+          this._drawButton(ctx, 'main', {
+            id: stepperId + '-dec',
+            x: groupX + 4,
+            y: groupY + 4,
+            w: btnW,
+            h: groupH - 8,
+            radius: r.small - 1,
+            label: '-',
+            fontSize: 24,
+            variant: 'secondary',
+            disabled: disabled || curVal <= min + 1e-6,
+            action: 'custom-stepper-step',
+            payload: { item, delta: -step }
+          });
+
+          ctx.fillStyle = disabled ? c.disabledText : c.text;
+          ctx.font = '600 19px ' + this._theme.fonts.sans;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, valText, readoutW - 8), groupX + 6 + btnW + readoutW / 2, groupY + groupH / 2 + 1);
+
+          this._drawButton(ctx, 'main', {
+            id: stepperId + '-inc',
+            x: groupX + groupW - 4 - btnW,
+            y: groupY + 4,
+            w: btnW,
+            h: groupH - 8,
+            radius: r.small - 1,
+            label: '+',
+            fontSize: 24,
+            variant: 'secondary',
+            disabled: disabled || curVal >= max - 1e-6,
+            action: 'custom-stepper-step',
+            payload: { item, delta: step }
+          });
+        } else if (type === 'input') {
+          const inputId = idPrefix + '-input-' + (item.id || j);
+          this._drawInputWidget(ctx, {
+            id: inputId,
+            scope,
+            item,
+            label: item.label || '',
+            value: typeof item.value === 'string' ? item.value : '',
+            placeholder: item.placeholder || '',
+            mono: Boolean(item.mono),
+            disabled: Boolean(item.disabled),
+            error: item.error || '',
+            maxLength: item.maxLength,
+            showKeyboardToggle: item.showKeyboardToggle
+          }, containerX, rowY, containerW, rowH);
+        } else if (type === 'sortable') {
+          const listId = item.listId || 'default';
+          const itemIdx = typeof item.index === 'number' ? item.index : j;
+          const totalCount = typeof item.count === 'number' ? item.count : 1;
+          const isBeingDragged = Boolean(
+            this._sortableDrag &&
+            this._sortableDrag.active &&
+            this._sortableDrag.listId === listId &&
+            this._sortableDrag.fromIndex === itemIdx
+          );
+          const dragRegionId = idPrefix + '-sort-drag-' + (item.id || j);
+          const dragHovered = this._hoveredRegion.main === dragRegionId && !item.disabled && totalCount > 1;
+
+          if (isBeingDragged) {
+            fillRoundRect(ctx, containerX, rowY, containerW, rowH, r.card, c.accentSoft, c.accentBorder, b.focus);
+          } else {
+            fillRoundRect(
+              ctx,
+              containerX,
+              rowY,
+              containerW,
+              rowH,
+              r.card,
+              dragHovered ? c.surfaceHover : c.surface,
+              dragHovered ? c.focusRing : c.surfaceBorder,
+              dragHovered ? b.focus : b.normal
+            );
+
+            const gripColor = totalCount > 1 ? (dragHovered ? c.focusRing : c.muted) : c.dim;
+            for (let gy = 0; gy < 3; gy++) {
+              fillRoundRect(ctx, containerX + 18, rowY + 29 + gy * 12, 22, 3.5, 2, gripColor);
+            }
+
+            const actW = 132;
+            const moveW = 46;
+            const rightEdge = containerX + containerW - 18;
+            const actX = rightEdge - actW;
+            const dnX = actX - 10 - moveW;
+            const upX = dnX - 8 - moveW;
+            const dragZoneW = Math.max(120, upX - containerX - 10);
+
+            const badgeText = item.badge || ('#' + (itemIdx + 1));
+            const isPrimary = itemIdx === 0;
+            ctx.font = '700 15px ' + this._theme.fonts.sans;
+            const bW = Math.min(128, Math.max(76, measureTextWidth(ctx, badgeText) + 20));
+            const badgeX = containerX + 56;
+            fillRoundRect(
+              ctx,
+              badgeX,
+              rowY + 14,
+              bW,
+              28,
+              8,
+              isPrimary ? c.accentSoft : 'rgba(148, 163, 184, 0.14)',
+              isPrimary ? c.accentBorder : c.surfaceBorder,
+              b.thin
+            );
+            ctx.fillStyle = isPrimary ? c.accentText : c.muted;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(badgeText, badgeX + bW / 2, rowY + 29);
+
+            const titleX = badgeX + bW + 12;
+            const titleMaxW = Math.max(80, upX - titleX - 14);
+            ctx.fillStyle = c.text;
+            ctx.font = '600 20px ' + this._theme.fonts.sans;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(truncateText(ctx, item.title || item.label || 'Item', titleMaxW), titleX, rowY + 29);
+
+            if (item.subtitle) {
+              ctx.fillStyle = c.muted;
+              ctx.font = '500 16px ' + this._theme.fonts.mono;
+              ctx.fillText(truncateText(ctx, item.subtitle, Math.max(100, upX - badgeX - 14)), badgeX, rowY + 62);
+            }
+
+            if (totalCount > 1) {
+              this._addRegion('main', {
+                id: dragRegionId,
+                x: containerX,
+                y: rowY,
+                w: dragZoneW,
+                h: rowH,
+                action: 'custom-sortable-drag',
+                payload: {
+                  listId,
+                  index: itemIdx,
+                  count: totalCount,
+                  cardX: containerX,
+                  cardW: containerW,
+                  cardY: rowY,
+                  cardH: rowH,
+                  title: item.title || item.label || 'Item',
+                  subtitle: item.subtitle || '',
+                  badge: badgeText,
+                  onReorder: item.onReorder
+                },
+                disabled: Boolean(item.disabled)
+              });
+            }
+
+            this._drawButton(ctx, 'main', {
+              id: idPrefix + '-sort-up-' + (item.id || j),
+              x: upX,
+              y: rowY + 18,
+              w: moveW,
+              h: 50,
+              radius: r.small,
+              icon: 'chevron-up',
+              iconSize: 13,
+              variant: 'ghost',
+              disabled: Boolean(item.disabled) || itemIdx <= 0,
+              action: 'custom-sortable-move',
+              payload: { fromIndex: itemIdx, toIndex: itemIdx - 1, onReorder: item.onReorder }
+            });
+
+            this._drawButton(ctx, 'main', {
+              id: idPrefix + '-sort-dn-' + (item.id || j),
+              x: dnX,
+              y: rowY + 18,
+              w: moveW,
+              h: 50,
+              radius: r.small,
+              icon: 'chevron-down',
+              iconSize: 13,
+              variant: 'ghost',
+              disabled: Boolean(item.disabled) || itemIdx >= totalCount - 1,
+              action: 'custom-sortable-move',
+              payload: { fromIndex: itemIdx, toIndex: itemIdx + 1, onReorder: item.onReorder }
+            });
+
+            this._drawButton(ctx, 'main', {
+              id: idPrefix + '-sort-act-' + (item.id || j),
+              x: actX,
+              y: rowY + 18,
+              w: actW,
+              h: 50,
+              radius: r.small,
+              label: item.actionLabel || 'Remove',
+              fontSize: 19,
+              variant: item.actionVariant || 'danger',
+              disabled: Boolean(item.disabled),
+              action: 'custom-sortable-action',
+              payload: item
+            });
+          }
+        } else if (type === 'link') {
+          fillRoundRect(ctx, containerX, rowY, containerW, rowH, r.card, c.surface, c.surfaceBorder, b.normal);
+          const hasPortals = Boolean(this.el.components['aw-portals']);
+          const saveW = 124;
+          const placeW = 172;
+          const saveX = containerX + containerW - 18 - saveW;
+          const textMaxW = hasPortals
+            ? Math.max(100, saveX - 12 - placeW - containerX - 36)
+            : Math.max(100, saveX - containerX - 36);
+
+          ctx.fillStyle = c.text;
+          ctx.font = '600 21px ' + this._theme.fonts.sans;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, item.label || item.url || 'Link', textMaxW), containerX + 20, rowY + 26);
+
+          ctx.fillStyle = c.muted;
+          ctx.font = '500 16px ' + this._theme.fonts.mono;
+          ctx.fillText(truncateText(ctx, item.url || '', textMaxW), containerX + 20, rowY + 54);
+
+          if (hasPortals) {
+            this._drawButton(ctx, 'main', {
+              id: idPrefix + '-link-place-' + (item.id || j),
+              x: saveX - 12 - placeW,
+              y: rowY + 13,
+              w: placeW,
+              h: 50,
+              label: 'Place portal',
+              fontSize: 19,
+              variant: 'primary',
+              action: 'custom-link-place',
+              payload: item
+            });
+          }
+
+          this._drawButton(ctx, 'main', {
+            id: idPrefix + '-link-save-' + (item.id || j),
+            x: saveX,
+            y: rowY + 13,
+            w: saveW,
+            h: 50,
+            label: 'Save',
+            fontSize: 19,
+            variant: 'secondary',
+            action: 'custom-link-save',
+            payload: item
+          });
+        }
+      }
+
+      if (this._sortableDrag && this._sortableDrag.active) {
+        const dd = this._sortableDrag;
+        const slots = this._sortableSlots[dd.listId] || [];
+        const sorted = slots.slice().sort(function (a, b2) { return a.index - b2.index; });
+        let lineY = null;
+        for (let si = 0; si < sorted.length; si++) {
+          if (sorted[si].index === dd.toIndex) {
+            lineY = dd.toIndex > dd.fromIndex ? (sorted[si].y + sorted[si].h + 5) : (sorted[si].y - 5);
+            break;
+          }
+        }
+        if (lineY !== null) {
+          fillRoundRect(ctx, containerX, lineY - 2.5, containerW, 5, 3, c.inputFocus);
+          ctx.beginPath();
+          ctx.arc(containerX + 4, lineY, 6, 0, Math.PI * 2);
+          ctx.arc(containerX + containerW - 4, lineY, 6, 0, Math.PI * 2);
+          ctx.fillStyle = c.inputFocus;
+          ctx.fill();
+        }
+        const floatY = Math.max(clipTop + 4, Math.min(clipBottom - dd.cardH - 4, dd.currentCanvasY - dd.pointerOffsetY));
+        fillRoundRect(ctx, containerX + 8, floatY, containerW - 16, dd.cardH, r.card, c.surfaceElevated, c.inputFocus, b.focus);
+        for (let gy = 0; gy < 3; gy++) {
+          fillRoundRect(ctx, containerX + 26, floatY + 29 + gy * 12, 22, 3.5, 2, c.accentText);
+        }
+        ctx.fillStyle = c.text;
+        ctx.font = '700 20px ' + this._theme.fonts.sans;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(truncateText(ctx, dd.title, containerW - 110), containerX + 66, floatY + 29);
+        if (dd.subtitle) {
+          ctx.fillStyle = c.accentText;
+          ctx.font = '500 16px ' + this._theme.fonts.mono;
+          ctx.fillText(truncateText(ctx, dd.subtitle, containerW - 110), containerX + 66, floatY + 62);
+        }
+      }
     },
 
     _renderCustomPanel: function (ctx) {
@@ -3719,44 +5765,28 @@
         rawItems = [];
       }
 
+      const sp = this._theme.spacing;
+      const baseW = MAIN_CANVAS_W - sp.padX * 2;
       const titleLower = String(panel.title || '').trim().toLowerCase();
-      const rows = [];
-      let cursorY = 14;
-      for (let idx = 0; idx < rawItems.length; idx++) {
-        const raw = rawItems[idx];
-        if (!raw || typeof raw !== 'object') {
-          continue;
-        }
-        const itemType = raw.type || 'text';
+      let measured = this._measureWidgetRows(ctx, rawItems, {
+        containerW: baseW,
+        skipTitleLower: titleLower,
+        topPad: sp.padY,
+        bottomPad: 16
+      });
 
-        if (rows.length === 0 && itemType === 'heading') {
-          const headingText = String(raw.text || raw.label || '').trim().toLowerCase();
-          if (headingText && headingText === titleLower) {
-            continue;
-          }
-        }
-        let rowH = 68;
-        let gap = 10;
-        if (itemType === 'heading') {
-          rowH = 42;
-          gap = 8;
-        } else if (itemType === 'text') {
-          rowH = 62;
-        } else if (itemType === 'button' || itemType === 'button-row') {
-          rowH = 62;
-        } else if (itemType === 'slider') {
-          rowH = 114;
-        } else if (itemType === 'sortable') {
-          rowH = 86;
-        } else if (itemType === 'link') {
-          rowH = 74;
-        }
-        rows.push({ index: idx, item: raw, type: itemType, offsetY: cursorY, h: rowH });
-        cursorY += rowH + gap;
+      const needsScroll = measured.totalHeight > CONTENT_HEIGHT;
+      const containerW = needsScroll ? (baseW - 12) : baseW;
+      if (needsScroll) {
+        measured = this._measureWidgetRows(ctx, rawItems, {
+          containerW,
+          skipTitleLower: titleLower,
+          topPad: sp.padY,
+          bottomPad: 16
+        });
       }
 
-      const totalContentH = rows.length > 0 ? (cursorY - 10 + 16) : 0;
-      this._maxScrollY = Math.max(0, totalContentH - CONTENT_HEIGHT);
+      this._maxScrollY = Math.max(0, measured.totalHeight - CONTENT_HEIGHT);
       if (this._scrollY > this._maxScrollY) {
         this._scrollY = this._maxScrollY;
       }
@@ -3764,429 +5794,202 @@
         this._scrollY = 0;
       }
 
-      this._sortableSlots = Object.create(null);
-      for (let sr = 0; sr < rows.length; sr++) {
-        const sEntry = rows[sr];
-        if (sEntry.type === 'sortable') {
-          const listId = sEntry.item.listId || 'default';
-          if (!this._sortableSlots[listId]) {
-            this._sortableSlots[listId] = [];
-          }
-          this._sortableSlots[listId].push({
-            index: typeof sEntry.item.index === 'number' ? sEntry.item.index : sr,
-            y: CONTENT_TOP + sEntry.offsetY - this._scrollY,
-            h: sEntry.h
-          });
-        }
-      }
-
       this._beginContentClip(ctx);
-
-      for (let r = 0; r < rows.length; r++) {
-        const entry = rows[r];
-        const item = entry.item;
-        const j = entry.index;
-        const type = entry.type;
-        const rowH = entry.h;
-        const rowY = CONTENT_TOP + entry.offsetY - this._scrollY;
-
-        if (rowY + rowH <= CONTENT_TOP || rowY >= CONTENT_BOTTOM) {
-          continue;
-        }
-
-        if (type === 'heading') {
-          ctx.fillStyle = '#7dd3fc';
-          ctx.font = '700 22px ' + FONT_SANS;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, item.text || item.label || '', 960), 28, rowY + rowH / 2);
-        } else if (type === 'text') {
-          fillRoundRect(ctx, 28, rowY, 968, rowH, 14, COLORS.card, COLORS.cardBorder, 1.5);
-          ctx.fillStyle = COLORS.muted;
-          ctx.font = '400 21px ' + FONT_SANS;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, item.text || item.label || '', 928), 48, rowY + rowH / 2);
-        } else if (type === 'button') {
-          this._drawButton(ctx, 'main', {
-            id: 'custom-btn-' + (item.id || j),
-            x: 28,
-            y: rowY + 2,
-            w: 968,
-            h: 58,
-            label: item.label || 'Action',
-            fontSize: 22,
-            variant: item.primary ? 'primary' : (item.variant || 'secondary'),
-            disabled: Boolean(item.disabled),
-            action: 'custom-button',
-            payload: item
-          });
-        } else if (type === 'button-row') {
-          const btns = Array.isArray(item.buttons) ? item.buttons : [];
-          if (btns.length > 0) {
-            const btnGap = 12;
-            let totalWeight = 0;
-            for (let bi = 0; bi < btns.length; bi++) {
-              totalWeight += (typeof btns[bi].weight === 'number' && btns[bi].weight > 0) ? btns[bi].weight : 1;
-            }
-            const availW = 968 - btnGap * (btns.length - 1);
-            let bx = 28;
-            for (let bi = 0; bi < btns.length; bi++) {
-              const b = btns[bi];
-              const wgt = (typeof b.weight === 'number' && b.weight > 0) ? b.weight : 1;
-              const bw = bi === btns.length - 1 ? (28 + 968 - bx) : Math.floor(availW * (wgt / totalWeight));
-              this._drawButton(ctx, 'main', {
-                id: 'custom-btn-' + (b.id || (j + '-' + bi)),
-                x: bx,
-                y: rowY + 2,
-                w: bw,
-                h: 58,
-                label: b.label || 'Action',
-                fontSize: 21,
-                variant: b.primary ? 'primary' : (b.variant || 'secondary'),
-                disabled: Boolean(b.disabled),
-                action: 'custom-button',
-                payload: b
-              });
-              bx += bw + btnGap;
-            }
-          }
-        } else if (type === 'slider') {
-          const sliderId = 'custom-slider-' + (item.id || j);
-          const min = typeof item.min === 'number' && isFinite(item.min) ? item.min : 0;
-          const max = typeof item.max === 'number' && isFinite(item.max) ? item.max : 100;
-          const step = typeof item.step === 'number' && isFinite(item.step) && item.step > 0 ? item.step : 1;
-          const isDraggingThis = Boolean(this._sliderDrag && this._sliderDrag.id === sliderId);
-          const activeVal = isDraggingThis
-            ? this._sliderDrag.value
-            : clampSliderValue(typeof item.value === 'number' ? item.value : min, min, max, step);
-          const frac = max > min ? Math.max(0, Math.min(1, (activeVal - min) / (max - min))) : 0;
-          const valLabel = typeof item.formatValue === 'function'
-            ? String(item.formatValue(activeVal))
-            : (isDraggingThis ? String(activeVal) : String(item.valueText !== undefined ? item.valueText : activeVal));
-
-          fillRoundRect(ctx, 28, rowY, 968, rowH, 14, COLORS.card, isDraggingThis ? COLORS.inputFocus : COLORS.cardBorder, isDraggingThis ? 2 : 1.5);
-
-          ctx.fillStyle = COLORS.text;
-          ctx.font = '600 22px ' + FONT_SANS;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, item.label || 'Setting', 650), 48, rowY + 30);
-
-          ctx.font = '700 20px ' + FONT_SANS;
-          const pillW = Math.min(260, Math.max(104, measureTextWidth(ctx, valLabel) + 32));
-          const pillX = 976 - pillW;
-          fillRoundRect(ctx, pillX, rowY + 12, pillW, 36, 10, COLORS.accentSoft, 'rgba(56, 189, 248, 0.35)', 1);
-          ctx.fillStyle = '#7dd3fc';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, valLabel, pillW - 16), pillX + pillW / 2, rowY + 31);
-
-          this._drawButton(ctx, 'main', {
-            id: sliderId + '-dec',
-            x: 48,
-            y: rowY + 58,
-            w: 52,
-            h: 42,
-            radius: 10,
-            label: '-',
-            fontSize: 26,
-            variant: 'secondary',
-            disabled: Boolean(item.disabled) || activeVal <= min + 1e-6,
-            action: 'custom-slider-step',
-            payload: { item, delta: -step }
-          });
-
-          this._drawButton(ctx, 'main', {
-            id: sliderId + '-inc',
-            x: 924,
-            y: rowY + 58,
-            w: 52,
-            h: 42,
-            radius: 10,
-            label: '+',
-            fontSize: 26,
-            variant: 'secondary',
-            disabled: Boolean(item.disabled) || activeVal >= max - 1e-6,
-            action: 'custom-slider-step',
-            payload: { item, delta: step }
-          });
-
-          const trackX = 122;
-          const trackW = 780;
-          const trackCenterY = rowY + 79;
-          const trackHovered = this._hoveredRegion.main === sliderId && !item.disabled;
-
-          fillRoundRect(ctx, trackX, trackCenterY - 6, trackW, 12, 6, COLORS.inputBg, COLORS.cardBorder, 1);
-          const fillW = Math.max(0, Math.round(trackW * frac));
-          if (fillW > 0) {
-            fillRoundRect(ctx, trackX, trackCenterY - 6, Math.max(12, fillW), 12, 6, isDraggingThis || trackHovered ? COLORS.accentHover : COLORS.accent);
-          }
-
-          const stepCount = step > 0 ? Math.round((max - min) / step) : 0;
-          if (stepCount > 1 && stepCount <= 12) {
-            for (let ti = 0; ti <= stepCount; ti++) {
-              const tx = trackX + (trackW * ti) / stepCount;
-              ctx.beginPath();
-              ctx.arc(tx, trackCenterY, 3, 0, Math.PI * 2);
-              ctx.fillStyle = (ti / stepCount) <= frac + 1e-6 ? 'rgba(248, 250, 252, 0.7)' : 'rgba(148, 163, 184, 0.35)';
-              ctx.fill();
-            }
-          }
-
-          const thumbX = trackX + trackW * frac;
-          const thumbR = isDraggingThis || trackHovered ? 16 : 14;
-          ctx.beginPath();
-          ctx.arc(thumbX, trackCenterY, thumbR, 0, Math.PI * 2);
-          ctx.fillStyle = item.disabled ? COLORS.dim : '#f8fafc';
-          ctx.fill();
-          ctx.lineWidth = isDraggingThis ? 3.5 : 2.5;
-          ctx.strokeStyle = isDraggingThis || trackHovered ? '#38bdf8' : COLORS.accent;
-          ctx.stroke();
-
-          this._addRegion('main', {
-            id: sliderId,
-            x: trackX - 14,
-            y: rowY + 52,
-            w: trackW + 28,
-            h: 54,
-            action: 'custom-slider-track',
-            payload: { id: sliderId, item, trackX, trackW, min, max, step },
-            disabled: Boolean(item.disabled)
-          });
-        } else if (type === 'sortable') {
-          const listId = item.listId || 'default';
-          const itemIdx = typeof item.index === 'number' ? item.index : j;
-          const totalCount = typeof item.count === 'number' ? item.count : 1;
-          const isBeingDragged = Boolean(
-            this._sortableDrag &&
-            this._sortableDrag.active &&
-            this._sortableDrag.listId === listId &&
-            this._sortableDrag.fromIndex === itemIdx
-          );
-          const dragRegionId = 'custom-sort-drag-' + (item.id || j);
-          const dragHovered = this._hoveredRegion.main === dragRegionId && !item.disabled && totalCount > 1;
-
-          if (isBeingDragged) {
-            fillRoundRect(ctx, 28, rowY, 968, rowH, 14, 'rgba(14, 165, 233, 0.1)', 'rgba(56, 189, 248, 0.5)', 2);
-          } else {
-            fillRoundRect(
-              ctx,
-              28,
-              rowY,
-              968,
-              rowH,
-              14,
-              dragHovered ? COLORS.cardHover : COLORS.card,
-              dragHovered ? '#7dd3fc' : COLORS.cardBorder,
-              dragHovered ? 2 : 1.5
-            );
-
-            const gripColor = totalCount > 1 ? (dragHovered ? '#7dd3fc' : COLORS.muted) : COLORS.dim;
-            ctx.fillStyle = gripColor;
-            for (let gy = 0; gy < 3; gy++) {
-              fillRoundRect(ctx, 48, rowY + 29 + gy * 12, 24, 4, 2, gripColor);
-            }
-
-            const badgeText = item.badge || ('#' + (itemIdx + 1));
-            const isPrimary = itemIdx === 0;
-            ctx.font = '700 16px ' + FONT_SANS;
-            const bW = Math.min(130, Math.max(78, measureTextWidth(ctx, badgeText) + 22));
-            fillRoundRect(
-              ctx,
-              90,
-              rowY + 14,
-              bW,
-              28,
-              8,
-              isPrimary ? COLORS.accentSoft : 'rgba(148, 163, 184, 0.16)',
-              isPrimary ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.25)',
-              1
-            );
-            ctx.fillStyle = isPrimary ? '#7dd3fc' : COLORS.muted;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(badgeText, 90 + bW / 2, rowY + 29);
-
-            const titleX = 90 + bW + 14;
-            const titleMaxW = Math.max(120, 686 - titleX);
-            ctx.fillStyle = COLORS.text;
-            ctx.font = '600 21px ' + FONT_SANS;
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(truncateText(ctx, item.title || item.label || 'Item', titleMaxW), titleX, rowY + 29);
-
-            if (item.subtitle) {
-              ctx.fillStyle = COLORS.muted;
-              ctx.font = '500 17px ' + FONT_MONO;
-              ctx.fillText(truncateText(ctx, item.subtitle, 594), 90, rowY + 62);
-            }
-
-            if (totalCount > 1) {
-              this._addRegion('main', {
-                id: dragRegionId,
-                x: 28,
-                y: rowY,
-                w: 662,
-                h: rowH,
-                action: 'custom-sortable-drag',
-                payload: {
-                  listId,
-                  index: itemIdx,
-                  count: totalCount,
-                  cardY: rowY,
-                  cardH: rowH,
-                  title: item.title || item.label || 'Item',
-                  subtitle: item.subtitle || '',
-                  badge: badgeText,
-                  onReorder: item.onReorder
-                },
-                disabled: Boolean(item.disabled)
-              });
-            }
-
-            this._drawButton(ctx, 'main', {
-              id: 'custom-sort-up-' + (item.id || j),
-              x: 702,
-              y: rowY + 18,
-              w: 50,
-              h: 50,
-              radius: 10,
-              label: '^',
-              fontSize: 22,
-              variant: 'ghost',
-              disabled: Boolean(item.disabled) || itemIdx <= 0,
-              action: 'custom-sortable-move',
-              payload: { fromIndex: itemIdx, toIndex: itemIdx - 1, onReorder: item.onReorder }
-            });
-
-            this._drawButton(ctx, 'main', {
-              id: 'custom-sort-dn-' + (item.id || j),
-              x: 760,
-              y: rowY + 18,
-              w: 50,
-              h: 50,
-              radius: 10,
-              label: 'v',
-              fontSize: 20,
-              variant: 'ghost',
-              disabled: Boolean(item.disabled) || itemIdx >= totalCount - 1,
-              action: 'custom-sortable-move',
-              payload: { fromIndex: itemIdx, toIndex: itemIdx + 1, onReorder: item.onReorder }
-            });
-
-            this._drawButton(ctx, 'main', {
-              id: 'custom-sort-act-' + (item.id || j),
-              x: 820,
-              y: rowY + 18,
-              w: 156,
-              h: 50,
-              radius: 10,
-              label: item.actionLabel || 'Remove',
-              fontSize: 20,
-              variant: item.actionVariant || 'danger',
-              disabled: Boolean(item.disabled),
-              action: 'custom-sortable-action',
-              payload: item
-            });
-          }
-        } else if (type === 'toggle') {
-          fillRoundRect(ctx, 28, rowY, 968, rowH, 14, COLORS.card, COLORS.cardBorder, 1.5);
-          ctx.fillStyle = COLORS.text;
-          ctx.font = '600 22px ' + FONT_SANS;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, item.label || 'Setting', 740), 48, rowY + rowH / 2);
-
-          this._drawButton(ctx, 'main', {
-            id: 'custom-toggle-' + (item.id || j),
-            x: 840,
-            y: rowY + 9,
-            w: 136,
-            h: 50,
-            label: item.value ? 'On' : 'Off',
-            fontSize: 21,
-            variant: item.value ? 'active' : 'ghost',
-            action: 'custom-toggle',
-            payload: item
-          });
-        } else if (type === 'link') {
-          fillRoundRect(ctx, 28, rowY, 968, rowH, 14, COLORS.card, COLORS.cardBorder, 1.5);
-          ctx.fillStyle = COLORS.text;
-          ctx.font = '600 22px ' + FONT_SANS;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, item.label || item.url || 'Link', 560), 48, rowY + 25);
-
-          ctx.fillStyle = COLORS.muted;
-          ctx.font = '500 17px ' + FONT_MONO;
-          ctx.fillText(truncateText(ctx, item.url || '', 560), 48, rowY + 53);
-
-          if (this.el.components['aw-portals']) {this._drawButton(ctx, 'main', {
-            id: 'custom-link-place-' + (item.id || j),
-            x: 650,
-            y: rowY + 12,
-            w: 178,
-            h: 50,
-            label: 'Place portal',
-            fontSize: 20,
-            variant: 'primary',
-            action: 'custom-link-place',
-            payload: item
-          });}
-
-          this._drawButton(ctx, 'main', {
-            id: 'custom-link-save-' + (item.id || j),
-            x: 840,
-            y: rowY + 12,
-            w: 136,
-            h: 50,
-            label: 'Save',
-            fontSize: 20,
-            variant: 'secondary',
-            action: 'custom-link-save',
-            payload: item
-          });
-        }
-      }
-
-      if (this._sortableDrag && this._sortableDrag.active) {
-        const dd = this._sortableDrag;
-        const slots = this._sortableSlots[dd.listId] || [];
-        const sorted = slots.slice().sort(function (a, b) { return a.index - b.index; });
-        let lineY = null;
-        for (let si = 0; si < sorted.length; si++) {
-          if (sorted[si].index === dd.toIndex) {
-            lineY = dd.toIndex > dd.fromIndex ? (sorted[si].y + sorted[si].h + 5) : (sorted[si].y - 5);
-            break;
-          }
-        }
-        if (lineY !== null) {
-          fillRoundRect(ctx, 28, lineY - 3, 968, 6, 3, '#38bdf8');
-          ctx.beginPath();
-          ctx.arc(32, lineY, 7, 0, Math.PI * 2);
-          ctx.arc(992, lineY, 7, 0, Math.PI * 2);
-          ctx.fillStyle = '#38bdf8';
-          ctx.fill();
-        }
-        const floatY = Math.max(CONTENT_TOP + 4, Math.min(CONTENT_BOTTOM - dd.cardH - 4, dd.currentCanvasY - dd.pointerOffsetY));
-        fillRoundRect(ctx, 36, floatY, 952, dd.cardH, 14, 'rgba(30, 41, 59, 0.96)', '#38bdf8', 2.5);
-        for (let gy = 0; gy < 3; gy++) {
-          fillRoundRect(ctx, 56, floatY + 29 + gy * 12, 24, 4, 2, '#7dd3fc');
-        }
-        ctx.fillStyle = COLORS.text;
-        ctx.font = '700 21px ' + FONT_SANS;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(truncateText(ctx, dd.title, 760), 100, floatY + 29);
-        if (dd.subtitle) {
-          ctx.fillStyle = '#7dd3fc';
-          ctx.font = '500 17px ' + FONT_MONO;
-          ctx.fillText(truncateText(ctx, dd.subtitle, 760), 100, floatY + 62);
-        }
-      }
-
+      this._renderWidgetRows(ctx, measured.rows, {
+        containerX: sp.padX,
+        containerW,
+        originY: CONTENT_TOP,
+        scrollY: this._scrollY,
+        clipTop: CONTENT_TOP,
+        clipBottom: CONTENT_BOTTOM,
+        idPrefix: 'custom',
+        scope: 'panel'
+      });
       this._endContentClip(ctx);
+
+      this._drawScrollbar(ctx, MAIN_CANVAS_W - 16, CONTENT_TOP + 6, CONTENT_HEIGHT - 12, this._scrollY, this._maxScrollY);
+    },
+
+    _renderModalOverlay: function (ctx) {
+      const modal = this._modal;
+      if (!modal) {
+        return;
+      }
+      const c = this._theme.colors;
+      const r = this._theme.radii;
+      const b = this._theme.borders;
+      const sp = this._theme.spacing;
+      const el = this._theme.elevation;
+
+      ctx.save();
+      roundRectPath(ctx, 2, 2, MAIN_CANVAS_W - 4, MAIN_CANVAS_H - 4, r.panel);
+      ctx.clip();
+      ctx.fillStyle = c.backdrop;
+      ctx.fillRect(0, 0, MAIN_CANVAS_W, MAIN_CANVAS_H);
+      ctx.restore();
+
+      this._addRegion('main', {
+        id: 'modal-backdrop',
+        x: 0,
+        y: 0,
+        w: MAIN_CANVAS_W,
+        h: MAIN_CANVAS_H,
+        action: 'modal-backdrop',
+        payload: null,
+        disabled: false
+      });
+
+      const modalW = Math.max(440, Math.min(MAIN_CANVAS_W - 72, Math.round(modal.width)));
+      const padX = 28;
+      const innerW = modalW - padX * 2;
+      const rawItems = modal.getItems ? modal.getItems(this) : modal.items;
+      const rawActions = modal.getActions ? modal.getActions(this) : modal.actions;
+      const actions = Array.isArray(rawActions) ? rawActions : [];
+
+      const headerH = modal.subtitle ? 92 : 68;
+      const footerH = actions.length > 0 ? 84 : 18;
+      const maxModalH = MAIN_CANVAS_H - 64;
+      const maxBodyH = Math.max(120, maxModalH - headerH - footerH);
+
+      let measured = this._measureWidgetRows(ctx, rawItems, {
+        containerW: innerW,
+        topPad: 12,
+        bottomPad: 14
+      });
+      const needsScroll = measured.totalHeight > maxBodyH;
+      const bodyWidgetW = needsScroll ? (innerW - 12) : innerW;
+      if (needsScroll) {
+        measured = this._measureWidgetRows(ctx, rawItems, {
+          containerW: bodyWidgetW,
+          topPad: 12,
+          bottomPad: 14
+        });
+      }
+
+      const bodyH = Math.min(maxBodyH, Math.max(measured.rows.length > 0 ? 64 : 12, measured.totalHeight));
+      const modalH = headerH + bodyH + footerH;
+      const modalX = Math.round((MAIN_CANVAS_W - modalW) / 2);
+      const modalY = Math.round((MAIN_CANVAS_H - modalH) / 2);
+
+      this._modalMaxScrollY = Math.max(0, measured.totalHeight - bodyH);
+      if (this._modalScrollY > this._modalMaxScrollY) {
+        this._modalScrollY = this._modalMaxScrollY;
+      }
+      if (this._modalScrollY < 0) {
+        this._modalScrollY = 0;
+      }
+
+      ctx.save();
+      ctx.shadowColor = el.modalShadowColor;
+      ctx.shadowBlur = el.modalShadowBlur;
+      ctx.shadowOffsetY = el.modalShadowOffsetY;
+      fillRoundRect(ctx, modalX, modalY, modalW, modalH, r.modal, c.modalBg, c.modalBorder, b.normal);
+      ctx.restore();
+
+      this._addRegion('main', {
+        id: 'modal-card-eat',
+        x: modalX,
+        y: modalY,
+        w: modalW,
+        h: modalH,
+        action: 'modal-card-eat',
+        payload: null,
+        disabled: false
+      });
+
+      const titleMaxW = modalW - padX * 2 - (modal.dismissible ? 56 : 0);
+      ctx.fillStyle = c.text;
+      ctx.font = '700 25px ' + this._theme.fonts.sans;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(truncateText(ctx, modal.title || '', titleMaxW), modalX + padX, modalY + (modal.subtitle ? 34 : 36));
+
+      if (modal.subtitle) {
+        ctx.fillStyle = c.muted;
+        ctx.font = '500 18px ' + this._theme.fonts.sans;
+        ctx.fillText(truncateText(ctx, modal.subtitle, titleMaxW), modalX + padX, modalY + 66);
+      }
+
+      if (modal.dismissible) {
+        this._drawButton(ctx, 'main', {
+          id: 'modal-btn-close',
+          x: modalX + modalW - padX - 42,
+          y: modalY + 15,
+          w: 42,
+          h: 42,
+          radius: r.small,
+          icon: 'close',
+          iconSize: 14,
+          variant: 'ghost',
+          action: 'modal-close'
+        });
+      }
+
+      const bodyY = modalY + headerH;
+      this._modalBodyRect = { x: modalX + padX - 8, y: bodyY, w: innerW + 16, h: bodyH };
+
+      ctx.strokeStyle = c.divider;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(modalX + padX, bodyY);
+      ctx.lineTo(modalX + modalW - padX, bodyY);
+      ctx.stroke();
+
+      if (measured.rows.length > 0) {
+        this._beginClipRect(ctx, modalX + padX - 4, bodyY, innerW + 8, bodyH);
+        this._renderWidgetRows(ctx, measured.rows, {
+          containerX: modalX + padX,
+          containerW: bodyWidgetW,
+          originY: bodyY,
+          scrollY: this._modalScrollY,
+          clipTop: bodyY,
+          clipBottom: bodyY + bodyH,
+          idPrefix: 'modal',
+          scope: 'modal'
+        });
+        this._endContentClip(ctx);
+        this._drawScrollbar(ctx, modalX + modalW - 16, bodyY + 4, bodyH - 8, this._modalScrollY, this._modalMaxScrollY);
+      }
+
+      if (actions.length > 0) {
+        const footerY = bodyY + bodyH;
+        ctx.strokeStyle = c.divider;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(modalX + padX, footerY);
+        ctx.lineTo(modalX + modalW - padX, footerY);
+        ctx.stroke();
+
+        const btnGap = sp.buttonGap;
+        let totalWeight = 0;
+        for (let ai = 0; ai < actions.length; ai++) {
+          totalWeight += (typeof actions[ai].weight === 'number' && actions[ai].weight > 0) ? actions[ai].weight : 1;
+        }
+        const availW = innerW - btnGap * (actions.length - 1);
+        let ax = modalX + padX;
+        const btnH = 52;
+        const btnY = footerY + Math.round((footerH - btnH) / 2);
+
+        for (let ai = 0; ai < actions.length; ai++) {
+          const act = actions[ai];
+          const wgt = (typeof act.weight === 'number' && act.weight > 0) ? act.weight : 1;
+          const aw = ai === actions.length - 1 ? (modalX + padX + innerW - ax) : Math.floor(availW * (wgt / totalWeight));
+          this._drawButton(ctx, 'main', {
+            id: 'modal-act-' + (act.id || ai),
+            x: ax,
+            y: btnY,
+            w: aw,
+            h: btnH,
+            label: act.label || 'OK',
+            fontSize: 20,
+            variant: act.primary ? 'primary' : (act.variant || 'secondary'),
+            disabled: Boolean(act.disabled),
+            action: 'modal-action',
+            payload: act
+          });
+          ax += aw + btnGap;
+        }
+      }
     },
 
     _renderKeyboard: function () {
@@ -4195,10 +5998,15 @@
       if (!ctx) {
         return;
       }
+      const c = this._theme.colors;
+      const r = this._theme.radii;
+      const b = this._theme.borders;
+
+      ctx.setTransform(CANVAS_DPR, 0, 0, CANVAS_DPR, 0, 0);
       this._regions.keyboard = [];
       ctx.clearRect(0, 0, KB_CANVAS_W, KB_CANVAS_H);
 
-      fillRoundRect(ctx, 2, 2, KB_CANVAS_W - 4, KB_CANVAS_H - 4, 24, COLORS.bg, COLORS.panelBorder, 2.5);
+      fillRoundRect(ctx, 2, 2, KB_CANVAS_W - 4, KB_CANVAS_H - 4, r.panel - 2, c.bg, c.panelBorder, b.panel);
 
       const padX = 18;
       const padY = 16;
@@ -4208,15 +6016,15 @@
       const rowH = Math.floor((KB_CANVAS_H - padY * 2 - rowGap * (rowCount - 1)) / rowCount);
       const innerW = KB_CANVAS_W - padX * 2;
 
-      for (let r = 0; r < rowCount; r++) {
-        const row = KEYBOARD_ROWS[r];
+      for (let rowIdx = 0; rowIdx < rowCount; rowIdx++) {
+        const row = KEYBOARD_ROWS[rowIdx];
         let totalUnits = 0;
         for (let k = 0; k < row.length; k++) {
           totalUnits += row[k].w || 1;
         }
         const availW = innerW - keyGap * (row.length - 1);
         let x = padX;
-        const y = padY + r * (rowH + rowGap);
+        const y = padY + rowIdx * (rowH + rowGap);
 
         for (let j = 0; j < row.length; j++) {
           const key = row[j];
@@ -4254,19 +6062,19 @@
           }
 
           this._drawButton(ctx, 'keyboard', {
-            id: 'kb-' + r + '-' + j,
+            id: 'kb-' + rowIdx + '-' + j,
             x,
             y,
             w: keyW,
             h: rowH,
-            radius: 10,
+            radius: r.small,
             label,
-            fontSize: label.length > 3 ? 20 : 25,
+            fontSize: label.length > 3 ? 19 : 24,
             fontWeight: '600',
             variant,
-            fill: key.special ? COLORS.keySpecial : COLORS.keyBg,
-            hoverFill: key.special ? COLORS.keySpecialHover : COLORS.keyHover,
-            stroke: COLORS.cardBorder,
+            fill: key.special ? c.keySpecial : c.keyBg,
+            hoverFill: key.special ? c.keySpecialHover : c.keyHover,
+            stroke: c.surfaceBorder,
             action,
             payload
           });

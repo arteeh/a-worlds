@@ -118,6 +118,9 @@ All fields in `selection` are optional (partial fields supported). Unknown top-l
 | `preferences.snapAngle` | Exact number `15`, `30`, or `45`. |
 | `preferences.listenEnabled` | Boolean. |
 | `preferences.portalAudience` | One of `'only-me'`, `'friends'`, `'anyone-here'`. |
+| `preferences.showPortals` | Boolean (default `true`). |
+| `preferences.personalSpaceEnabled` | Boolean (default `true`). |
+| `preferences.avatarFilter` | One of `'all'`, `'fallback'`, `'hidden'` (default `'all'`). |
 | `savedSites` | Array of up to 128 `{ id, name, url }` entries with valid `https://` URLs and no credentials. |
 | `destination.name` | Trimmed string, `1–48` chars, no ASCII control chars. |
 | `destination.url` | Valid `https://` URL, max 2048 chars, no credentials, no ASCII control chars. |
@@ -128,7 +131,8 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 
 - **`aw-avatar`**: converts the validated local binary avatar to a `blob:` URL and updates `src` on local `[aw-avatar]` entities via `el.setAttribute('aw-avatar', 'src', blobUrl)`. Deduplicates by `sha256` to avoid unnecessary reloads when other settings change, and revokes stale `blob:` URLs cleanly. Any `[aw-avatar]` on or inside `[aw-remote]` (remote visitors) is excluded and never modified.
 - **`aw-controls`**: updates `speed` and/or `snapAngle` on `[aw-controls]` without touching site bounds or other properties. Original values are snapshotted per field right before the client first overrides that field; untouched fields and subsequent site-driven changes are never overwritten when no client preference is active.
-- **`aw-voice`**: applies `listenEnabled` preferences via `applyClientPreferences`.
+- **`aw-voice`**: applies `listenEnabled`, `personalSpaceEnabled`, and `avatarFilter` preferences via `applyClientPreferences`.
+- **`aw-portals` / `aw-shared-portals`**: applies `showPortals` preference via `setShowPortals` / `setHideRemotePortals` / `setRemotePortalsHidden`.
 - **`aw-menu`**: syncs saved sites on trusted sites, registers the `Settings` tab, and adds an approved `destination` via `menu.addSite(url, name)` (idempotent by normalized URL). Never emits `aw-portal-place`.
 - **Late scenes & non-A-Frame pages**: watches `DOMContentLoaded`, `MutationObserver`, `loaded`, and `componentinitialized`, waiting until each component is initialized before applying queued selections. Pages without A-Frame or `<a-scene>` run cleanly with zero errors.
 

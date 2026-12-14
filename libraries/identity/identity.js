@@ -1703,34 +1703,109 @@
 
     let showDetails = false;
 
-    function buildMenuItems() {
-      let localStatusText = 'Guest · Create an account or sign in from the A-Worlds extension.';
+    function buildVerificationModalItems() {
+      const modalItems = [];
+      if (local.active) {
+        modalItems.push({
+          type: 'text',
+          text: 'Your verification code: ' + shortFingerprint(local.fingerprint),
+          tone: 'info'
+        });
+        if (local.profile && local.profile.npub) {
+          modalItems.push({
+            type: 'text',
+            text: 'Public profile ID: ' + local.profile.npub.slice(0, 24) + '…'
+          });
+        }
+      } else {
+        modalItems.push({
+          type: 'text',
+          text: 'Not signed in on this site.'
+        });
+      }
+
+      const verifiedPeers = [];
+      peers.forEach(function (rec) {
+        if (!isPeerBlocked(rec.id) && rec.verified) verifiedPeers.push(rec);
+      });
+      if (verifiedPeers.length > 0) {
+        const displayMap = computePeerDisplayMap();
+        modalItems.push({ type: 'heading', text: 'People here' });
+        for (let i = 0; i < verifiedPeers.length; i++) {
+          const rec = verifiedPeers[i];
+          const label = displayMap.get(rec.id) || rec.localNickname || ('Visitor ' + (i + 1));
+          modalItems.push({
+            type: 'text',
+            text: label + ' · ' + shortFingerprint(rec.fingerprint)
+          });
+        }
+      }
+      return modalItems;
+    }
+
+    function openVerificationModal(menu) {
+      if (!menu || typeof menu.openModal !== 'function') return;
+      menu.openModal({
+        id: 'identity-verification',
+        title: 'Verification details',
+        width: 680,
+        getItems: buildVerificationModalItems,
+        actions: [{
+          id: 'identity-verification-close',
+          label: 'Close',
+          variant: 'primary',
+          onClick: function () {
+            menu.closeModal('close');
+          }
+        }]
+      });
+    }
+
+    function buildMenuItems(menuArg) {
+      const menu = menuArg || (scene && scene.components && scene.components['aw-menu']) || null;
+      let localStatusText = 'Browsing as guest · Sign in with the A-Worlds extension.';
       if (local.active) {
         if (local.profile && local.profile.name) {
           const mono = profileMonogram(local.profile.name, local.keyId);
-          localStatusText = '[' + mono + '] ' + local.profile.name + ' · Signed in (Public profile)';
+          localStatusText = '[' + mono + '] ' + local.profile.name + ' · Signed in';
         } else {
-          localStatusText = 'Signed in on this site';
+          localStatusText = 'Signed in';
         }
       }
       const items = [{
         type: 'text',
         text: localStatusText
-      }, {
-        type: 'button',
-        id: 'account-details',
-        label: showDetails ? 'Hide verification details' : 'Verification details',
-        onClick() {
-          showDetails = !showDetails;
-          refreshMenu();
-        }
       }];
-      if (showDetails && local.active) {
-        items.push({ type: 'text', text: 'Your fingerprint: ' + shortFingerprint(local.fingerprint) });
-        if (local.profile && local.profile.npub) {
-          items.push({ type: 'text', text: 'Nostr npub: ' + local.profile.npub.slice(0, 20) + '…' });
+
+      if (menu && typeof menu.openModal === 'function') {
+        items.push({
+          type: 'button',
+          id: 'account-details',
+          label: 'Verification details',
+          variant: 'ghost',
+          onClick: function () {
+            openVerificationModal(menu);
+          }
+        });
+      } else {
+        items.push({
+          type: 'toggle',
+          id: 'account-details',
+          label: 'Show verification codes',
+          value: showDetails,
+          onChange: function (v) {
+            showDetails = Boolean(v);
+            refreshMenu();
+          }
+        });
+        if (showDetails && local.active) {
+          items.push({ type: 'text', text: 'Your verification code: ' + shortFingerprint(local.fingerprint), tone: 'info' });
+          if (local.profile && local.profile.npub) {
+            items.push({ type: 'text', text: 'Public profile ID: ' + local.profile.npub.slice(0, 24) + '…' });
+          }
         }
       }
+
       items.push({ type: 'heading', text: 'People here' });
 
       const list = [];
@@ -1739,7 +1814,7 @@
       });
 
       if (list.length === 0) {
-        items.push({ type: 'text', text: 'No other visitors connected.' });
+        items.push({ type: 'text', text: 'No one else here' });
         return items;
       }
 
@@ -1759,17 +1834,17 @@
           });
         } else if (rec.verified) {
           let desc = resolvedName
-            ? monogram + resolvedName + ' · Verified profile'
+            ? monogram + resolvedName + ' · Verified'
             : 'Visitor ' + (i + 1) + ' · Signed in';
           if (showDetails) desc += ' · ' + shortFingerprint(rec.fingerprint);
-          if (!resolvedName && rec.unverifiedLabel) desc += ' (unverified: ' + rec.unverifiedLabel + ')';
+          if (!resolvedName && rec.unverifiedLabel) desc += ' (' + rec.unverifiedLabel + ')';
           items.push({ type: 'text', text: desc });
           if (local.active && !rec.localFriend) {
             (function (targetId, buttonTarget) {
               items.push({
                 type: 'button',
                 id: 'id-req-' + targetId,
-                label: 'Add ' + buttonTarget + ' as a friend',
+                label: 'Add ' + buttonTarget + ' as friend',
                 onClick: function () {
                   api.requestFriend(targetId);
                 }
@@ -1778,7 +1853,7 @@
           }
         } else {
           let anonDesc = 'Guest ' + (i + 1);
-          if (rec.unverifiedLabel) anonDesc += ' (unverified: ' + rec.unverifiedLabel + ')';
+          if (rec.unverifiedLabel) anonDesc += ' (' + rec.unverifiedLabel + ')';
           items.push({ type: 'text', text: anonDesc });
         }
       }

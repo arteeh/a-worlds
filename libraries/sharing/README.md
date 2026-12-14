@@ -1,23 +1,29 @@
-# Avatar Sharing (`aw-sharing`) · [design task](https://github.com/arteeh/a-worlds/issues/16)
+# Local Avatar & Automatic Peer Sync (`aw-sharing`)
 
-Opt-in peer avatar sharing library for A-Worlds scenes using `window.AWorldsRoom` (`presence.js`), `aw-avatar`, and `aw-menu`.
+Local GLB/VRM avatar selection and automatic peer avatar synchronization for A-Worlds scenes using `aw-avatar`, `aw-menu`, optional `window.AWorldsClient` (`client.js`), and optional `window.AWorldsRoom` (`presence.js`).
 
-- **Off by default on load.** Others see the built-in guest robot until you explicitly opt in from the `aw-menu` **Avatars** panel (or via API).
-- **Two explicit sharing modes:**
-  1. **Public HTTPS URL (`public-url`)**: offers your public HTTPS GLB URL and its SHA-256 digest. Recipients must explicitly accept before any network request is made, with an upfront disclosure that fetching from that host reveals their IP address to the host. Fetches use `credentials: 'omit'` and `redirect: 'error'`, abort if the byte budget is exceeded, verify the SHA-256 hash, validate the binary GLB, and load from a memory-only `blob:` URL.
-  2. **Stripped nearby copy (`nearby`)**: conservatively reconstructs a fresh GLB binary in memory from a public HTTPS GLB source, stripping `asset.generator`/`copyright`, all `extras` recursively, embedded cameras, VRM `meta`/thumbnails, unreferenced images/accessors/bufferViews/gaps, and PNG/JPEG/WebP metadata chunks (`eXIf`, `tEXt`, `iTXt`, `zTXt`, `APP1–15`, `COM`, `EXIF`, `XMP `), while preserving sanitized humanoid bone node names for `aw-avatar`. Chunks are streamed over `room.send(id, 'avatar', msg)` only after explicit recipient consent and discarded on departure, block, or revoke. The UI explicitly warns senders that consenting recipients receive the bytes in memory and can copy them.
-- **Strict conservative GLB subset & budgets:** rejects embedded/external `uri` fields (`buffers[].uri`, `images[].uri`, or nested `uri` keys), unknown/unsupported extensions (such as Draco/Basis/Meshopt), malformed binary headers/chunks, trailing bytes, cyclic node graphs, cameras, fake image MIME types, decompression-bomb image dimensions, and exceeded byte/mesh/triangle/vertex/texture/light budgets. Unsupported or invalid models fall back cleanly to the robot.
-- **Voice-safe WebRTC pacing:** keeps wire JSON payloads well below the 16 KiB data-channel limit (`<= 12 KiB`, default 6 KiB raw chunk), paces sends (`25 ms` default), backs off on `room.send()` backpressure (`false`), bounds concurrent transfers and incoming memory, and rate-limits control messages.
+- **One local GLB or VRM file, no hosting required:** Visitors choose a local `.glb` or `.vrm` file in the `aw-menu` **Avatars** tab (**Choose GLB/VRM file**) or revert to the built-in floating robot head (**Use guest**). Only the sanitized filename label (never the local filesystem path) and byte size are shown.
+- **Notice at selection:** The Avatars tab clearly notes that others in a room can see and potentially copy the chosen rendered model.
+- **Validate and strip before replacing:** Every selected file is validated via `parseAndValidateGlb` and reconstructed via `stripAndReconstructGlb` (stripping `asset.generator`/`copyright`, all `extras`, embedded cameras, VRM `meta`/thumbnails, unreferenced images/accessors/bufferViews/gaps, and PNG/JPEG/WebP metadata chunks while preserving sanitized humanoid bone names) before replacing the active avatar. On validation failure, a short error is shown and the previous avatar remains unchanged.
+- **Local browser storage:**
+  - **Trusted sites with A-Worlds Helper:** Persists the single active validated+stripped binary in extension IndexedDB via `window.AWorldsClient.setAvatar` / `clearAvatar` and syncs automatically across open trusted tabs.
+  - **Guest / extension-free / solo sites:** Persists the single active validated+stripped binary in site-local IndexedDB (`aw-avatar-local-v1`), falling back cleanly to in-memory session storage on unavailable IndexedDB or `QuotaExceededError` with a short notice.
+  - **Solo sites (no `AWorldsRoom`):** Works cleanly for local avatar picking and mirror display with zero network transport.
+- **Automatic peer rendering (wire protocol v2, no sharing workflow):**
+  - No `public-url` mode, no remote asset fetches, and no manual offer/accept/decline/download UI.
+  - When wearing a validated local avatar in a room, automatically announces `{ v: 2, t: 'avatar', sha256, bytes, chunks, chunkSize }` (or `{ v: 2, t: 'guest' }` when wearing guest) to current peers, late joiners (`aw-peer-join` / `aw-peer-channel-open`), and on reconnect (`aw-room-ready`).
+  - Peers automatically send `{ v: 2, t: 'req', sha256 }` when they do not already have that digest loaded, receive voice-safe paced chunks (`{ v: 2, t: 'chunk', sha256, i, n, b64 }`), verify `sha256`, re-validate and strip via `stripAndReconstructGlb`, apply via `blob:` URL to the remote rig's `[aw-avatar]`, and revoke stale `blob:` URLs cleanly.
+  - Handles mid-transfer swaps, guest resets, reconnects, peer departure, and peer block/hide cleanly while enforcing strict budgets, backpressure retries, concurrency/memory limits, control rate limits, and safe guest fallback on malformed assets.
 
 ## Dependencies
 
-- **Runtime:** A-Frame `1.8.0`, `window.AWorldsRoom` (`presence.js`), `aw-avatar`, and optionally `aw-menu` (all loaded as classic scripts; zero npm dependencies).
+- **Runtime:** A-Frame `1.8.0`, `aw-avatar`, and optionally `aw-menu`, `window.AWorldsClient` (`client.js`), and `window.AWorldsRoom` (`presence.js`) — all loaded as classic scripts with zero npm dependencies.
 
 ## Minimal usage
 
 ```html
 <a-scene aw-menu aw-sharing>
-  <a-entity id="rig" aw-avatar="src: https://cdn.example.com/avatar.glb">
+  <a-entity id="rig" aw-avatar>
     <a-entity id="camera" camera></a-entity>
     <a-entity id="left"></a-entity>
     <a-entity id="right"></a-entity>
@@ -30,32 +36,41 @@ Opt-in peer avatar sharing library for A-Worlds scenes using `window.AWorldsRoom
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
 | `rig` | `string` | `#rig` | Selector for the local rig carrying `aw-avatar`. |
-| `allowLocalhost` | `boolean` | `false` | Permit `https://localhost` / `https://127.0.0.1` URLs for local testing only. |
-| `maxBytes` | `int` | `4194304` | Maximum allowed GLB byte size (4 MiB) for public URL avatars. |
-| `maxNearbyBytes` | `int` | `2621440` | Maximum allowed reconstructed GLB size (2.5 MiB) for nearby WebRTC sharing. |
+| `maxBytes` | `int` | `4194304` | Maximum allowed GLB/VRM byte size (4 MiB). |
+| `maxNearbyBytes` | `int` | `4194304` | Maximum allowed reconstructed GLB/VRM size (4 MiB) for local storage and peer transfer. |
 | `maxTriangles` | `int` | `50000` | Maximum triangle count across all primitives. |
 | `maxTextureDimension` | `int` | `2048` | Maximum width or height per embedded PNG/JPEG/WebP texture. |
 | `maxLights` | `int` | `4` | Maximum `KHR_lights_punctual` definitions and node light instances. |
-| `chunkIntervalMs` | `int` | `25` | Minimum delay between outgoing nearby chunks to avoid interfering with voice. |
+| `chunkIntervalMs` | `int` | `25` | Minimum delay between outgoing chunks to avoid interfering with voice. |
+
+## Wire Protocol (`v: 2`, `kind: 'avatar'`)
+
+- `{ v: 2, t: 'avatar', sha256, bytes, chunks, chunkSize }` — automatic announcement of the active stripped local GLB/VRM.
+- `{ v: 2, t: 'guest' }` — automatic announcement of guest robot fallback.
+- `{ v: 2, t: 'req', sha256 }` — automatic chunk request from a peer that does not already have `sha256` loaded.
+- `{ v: 2, t: 'chunk', sha256, i, n, b64 }` — paced base64 chunk (`<= 12 KiB` JSON payload, default 6 KiB raw chunk).
 
 ## API & Events
 
 **Component methods** (`sceneEl.components['aw-sharing']`):
-- `setShareMode('off' | 'public-url' | 'nearby', opts?)` — explicitly switch sharing mode (never auto-re-shares when local avatar changes).
-- `acceptOffer(peerId)` / `declineOffer(peerId)` — consent to or decline a pending peer avatar offer.
-- `resetPeerAvatar(peerId)` — revoke the peer's loaded blob URL and revert their remote rig to the robot fallback.
-- `getState()` — returns `{ shareMode, prepared, offers, loaded, incomingCount, outgoingCount, lastError }`.
+- `chooseFile()` — opens the native `.glb`/`.vrm` file chooser.
+- `selectLocalAvatarFile(file)` / `selectLocalAvatarBytes(bytes, name?)` — validates, strips, stores, applies, and announces a local GLB/VRM avatar.
+- `useGuest()` — clears stored local avatar, revokes `blob:` URL, resets local `[aw-avatar]` to guest robot, and announces `{ v: 2, t: 'guest' }`.
+- `getState()` — returns `{ localAvatar, loaded, incomingCount, incomingQueued, outgoingCount, outgoingQueued, isProcessing, storageNotice, lastError }`.
 
 **Scene events:**
-- `aw-avatar-share-mode` — `{ mode, sha256?, url?, bytes?, chunks? }`
-- `aw-avatar-share-offer` — `{ id, mode, host?, bytes, chunks?, sha256 }`
-- `aw-avatar-share-applied` — `{ id, mode, sha256, stats }`
-- `aw-avatar-share-rejected` — `{ id, code?, reason }`
-- `aw-avatar-share-sent` — `{ id, sha256, bytes }`
+- `aw-avatar-local-change` — `{ avatar: { sha256, bytes, name, source } | null }`
+- `aw-avatar-applied` — `{ id, sha256, bytes, stats }`
+- `aw-avatar-rejected` — `{ id?, local?, code?, reason }`
+- `aw-avatar-sent` — `{ id, sha256, bytes }`
 
 **Global helpers (`window.AWorldsSharing`):**
-- `validatePublicAvatarUrl(url, opts?)`
+- `WIRE_VERSION`, `DEFAULT_BUDGETS`, `ALLOWED_EXTENSIONS`, `MAX_WIRE_JSON_BYTES`
+- `parseAndValidateGlb(bytes, budgets?)`
 - `validateGlb(bytes, budgets?)`
 - `stripAndReconstructGlb(bytes, budgets?)`
+- `inspectImageBytes(bytes)` / `stripImageMetadata(bytes, mimeType)`
 - `sha256Hex(bytes)`
+- `sanitizeAvatarName(raw)`
+- `createLocalAvatarStore(opts?)`
 - `createSharingController(opts)`

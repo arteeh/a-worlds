@@ -1,11 +1,11 @@
 # A-Worlds Helper · Site Trust & Local Account
 
-Opt-in Chrome Manifest V3 extension that keeps your public avatar wardrobe, movement comfort settings, and saved sites in trusted browser storage and shares only what you approve with each exact HTTPS origin.
+Opt-in Chrome Manifest V3 extension that keeps your local GLB/VRM avatar, movement comfort settings, saved sites, and local account in trusted browser storage and shares only what you approve with each exact HTTPS origin.
 
 - **No global site access:** `manifest.json` declares zero static `content_scripts` and zero `host_permissions`. It uses `optional_host_permissions: ["https://*/*"]`, `storage`, `scripting`, and `activeTab`.
 - **Explicit per-origin approval:** host permission is requested only when you click **Trust this site** in the popup. Runtime content scripts (`content.js`) are registered per approved host and enforce exact-origin matching including port.
 - **No injected UI or DOM mutation:** `content.js` runs in the MV3 `ISOLATED` world, reuses the site's own `libraries/client/client.js` and `aw-menu`, guards against duplicate injection, and stays completely inert on non-A-Frame pages.
-- **No secrets and no automatic broadcasts:** saved sites stay local until you click **Send** for a single destination. Browsing history is opt-in (off by default) and is never exposed to any webpage.
+- **Local binary avatar storage:** Choosing a local `.glb` or `.vrm` file in the in-game `aw-menu` **Avatars** tab stores the single active validated+stripped binary (up to 4 MiB) in extension IndexedDB (`aw-avatar-store`), keeping `chrome.storage.local` small and fast (only lightweight `{ sha256, bytes, name, updatedAt }` metadata). Legacy v1/v2 `wardrobe` / `activeAvatarId` HTTPS URLs are never silently published or shared to peers and migrate cleanly to guest while preserving saved sites, contacts, preferences, and grants.
 
 **Identity privacy:** Enable only on sites you trust. Your fingerprint can link visits across approved sites. The site learns which verified visitors present are friends and their contact labels. It handles portal links, so it must also be trusted not to redistribute them. Compare fingerprints outside the site before accepting. Your key stays in this browser profile; deleting the extension can lose it.
 
@@ -14,19 +14,21 @@ Opt-in Chrome Manifest V3 extension that keeps your public avatar wardrobe, move
 | File | Purpose |
 | --- | --- |
 | `manifest.json` | MV3 manifest (`optional_host_permissions: ["https://*/*"]`, no global content scripts). |
-| `worker.js` | MV3 module service worker; sets `chrome.storage.local` to `TRUSTED_CONTEXTS` and reconciles scripts on startup and permission removal. |
-| `content.js` | Self-contained `ISOLATED`-world bridge for `window.postMessage` (`aw-client:*`), top window only, idempotent. |
-| `popup.html`, `popup.css`, `popup.js` | Trusted popup UI for per-site grants, wardrobe, comfort settings, explicit send-one saved sites, guest mode, opt-in history, and JSON export/import/delete. |
-| `lib/protocol.js` | Protocol constants, HTTPS/no-credentials URL validation, exact-origin & sender checks, selection sanitizer. |
-| `lib/state.js` | Pure local state model (wardrobe, comfort, saved sites, per-origin grants, guest mode, opt-in history, export/import/delete). |
-| `lib/controller.js` | Serialized worker orchestration with injected Chrome adapter for unit testing. |
+| `worker.js` | MV3 module service worker; sets `chrome.storage.local` to `TRUSTED_CONTEXTS`, wires `keystore.js` and `avatar-store.js`, and reconciles scripts on startup and permission removal. |
+| `content.js` | Self-contained `ISOLATED`-world bridge for `window.postMessage` (`aw-client:*` and `aw-identity:*`), top window only, idempotent, with trusted user-gesture guard for mutations. |
+| `popup.html`, `popup.css`, `popup.js` | Trusted popup UI for per-site trust grants, guest mode, account creation/friends, and JSON export/import/delete. |
+| `lib/avatar-store.js` | IndexedDB (`aw-avatar-store`) and in-memory store for the single active validated+stripped local GLB/VRM binary (enforcing the 4 MiB budget and clearing stale copies). |
+| `lib/protocol.js` | Protocol constants, HTTPS/no-credentials URL validation, binary avatar selection sanitizer, exact-origin & sender checks, mutation parsing. |
+| `lib/state.js` | Pure local state model (schema v3: lightweight avatar metadata, comfort preferences, saved sites, per-origin grants, guest mode, contacts, export/import/delete, and legacy migration). |
+| `lib/controller.js` | Serialized worker orchestration for page requests, gesture-guarded mutations (`update-preferences`, `add-saved-site`, `remove-saved-site`, `set-avatar`, `clear-avatar`), and cross-tab broadcasts. |
 
 ## Install unpacked in Chrome
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked** and select the `extension/` folder.
-3. Pin **A-Worlds Personal Client** in the toolbar.
-4. Open an `https://` A-Worlds site (e.g. `https://arteeh.com/`), click the toolbar icon, add a public HTTPS `.glb`/`.vrm` avatar URL in **Wardrobe**, choose which capabilities to share, and click **Trust this site**.
+3. Pin **A-Worlds Helper** in the toolbar.
+4. Open an `https://` A-Worlds site (e.g. `https://arteeh.com/`), click the toolbar icon, and click **Trust this site**.
+5. Open the in-game menu (**M**) → **Avatars** → **Choose GLB/VRM file** to select a local `.glb` or `.vrm` file (or **Use guest** to revert to the floating robot head).
 
 ## Site-to-client protocol (`version: 1`)
 
@@ -38,7 +40,7 @@ All messages use `window.postMessage(payload, window.location.origin)` on the **
     "type": "aw-client:request",
     "version": 1,
     "nonce": "0123456789abcdef0123456789abcdef",
-    "capabilities": ["avatar", "preferences", "destination"]
+    "capabilities": ["avatar", "preferences", "savedSites", "destination"]
   }
   ```
 - **Extension → Page (`aw-client:response`)**
@@ -48,16 +50,26 @@ All messages use `window.postMessage(payload, window.location.origin)` on the **
     "version": 1,
     "nonce": "0123456789abcdef0123456789abcdef",
     "status": "ok",
+    "revision": 3,
     "selection": {
-      "avatar": { "url": "https://example.org/eris.glb" },
+      "avatar": {
+        "sha256": "0123...cdef",
+        "bytes": 124800,
+        "name": "eris.vrm",
+        "updatedAt": "2026-12-14T00:00:00.000Z",
+        "b64": "Z2xURgIAA..."
+      },
       "preferences": { "speed": 3.2, "snapAngle": 30 },
-      "destination": { "name": "Greenhouse", "url": "https://greenhouse.arteeh.com/" }
+      "savedSites": [{ "id": "site_1", "name": "Greenhouse", "url": "https://greenhouse.arteeh.com/" }]
     }
   }
   ```
   - `status` is `'ok' | 'denied' | 'revoked' | 'incompatible'`.
-  - Every `'ok'` response is an authoritative snapshot of the site's approved, requested capabilities (e.g. clicking **Send** for a single saved site includes the site's approved `avatar` and `preferences` alongside that one `destination`).
-  - Field bounds: `nonce` 32 lowercase hex chars; `speed` in `[1, 5]`; `snapAngle` in `{15, 30, 45}`; `name` 1–48 chars; `url` `https://` only, max 2048 chars, no credentials.
+  - Every `'ok'` response is an authoritative snapshot of the site's approved, requested capabilities.
+  - Field bounds: `nonce` 32 lowercase hex chars; `avatar` binary GLB/VRM `<= 4 MiB` with 64-hex `sha256` and path-stripped `name` (`<= 48` chars); `speed` in `[1, 5]`; `snapAngle` in `{15, 30, 45}`; `name` 1–48 chars; `url` `https://` only, max 2048 chars, no credentials.
+- **Page → Extension gesture-guarded mutation (`aw-client:mutate`)**
+  - Supported actions: `update-preferences`, `add-saved-site`, `remove-saved-site`, `set-avatar`, `clear-avatar`.
+  - `content.js` requires a recent trusted user interaction (`pointerdown`, `mousedown`, `keydown`, `touchstart`, `click`, or `change`).
 - **Extension → Page late-load signal (`aw-client:ready`)**
   ```json
   { "type": "aw-client:ready", "version": 1 }
@@ -68,10 +80,9 @@ All messages use `window.postMessage(payload, window.location.origin)` on the **
 
 - Webpages cannot trigger `chrome.permissions.request` or modify grants.
 - Exact origin **including port** is enforced in both the worker (`sender.frameId === 0`, `sender.url`, `sender.origin`) and `content.js` (`window.location.origin`), even when Chrome's host match pattern spans ports on the same hostname.
-- **Revoke** or external removal in `chrome://extensions` pushes `status: 'revoked'` to live tabs (triggering guest fallback) and removes unused scripts and host permissions.
-- **Guest mode** pauses sharing across all origins, pushes `status: 'revoked'` to connected tabs, replies `'denied'` to new requests, and pauses opt-in visit history.
-- **Export / Import / Delete:** JSON backups exclude your account key and importing a backup never grants browser host permissions silently. **Delete all local data** revokes connected tabs, unregisters all scripts, removes optional host permissions, and clears storage.
-
+- **Revoke** or external removal in `chrome://extensions` pushes `status: 'revoked'` to live tabs (immediately revoking avatar `blob:` URLs and triggering guest robot fallback) and removes unused scripts and host permissions.
+- **Guest mode** pauses sharing across all origins, pushes `status: 'revoked'` to connected tabs, and replies `'denied'` to new requests.
+- **Export / Import / Delete:** JSON backups exclude your account key and binary avatar file, and importing a backup never grants browser host permissions or imports legacy HTTPS avatar URLs. **Delete all local data** revokes connected tabs, unregisters all scripts, removes optional host permissions, and clears `chrome.storage.local`, the identity keystore, and the avatar IndexedDB store.
 
 ## Account and friends (opt-in)
 
@@ -80,16 +91,13 @@ Choose **Account → Create account** in the toolbar popup. This account lives o
 **Sign out** switches all tabs to Guest without deleting your friends or settings. **Sign in** resumes access only for approved sites. Revoke a single site on its own. **Privacy → Permanent deletion** is separate and requires confirmation.
 
 - **Non-extractable ECDSA P-256 key:** Generated on demand from the popup **Account** tab and persisted in extension `IndexedDB` (`aw-identity-keys`). Private keys are created with `extractable: false` and never exported.
-- **Explicit per-origin opt-in:** Each approved HTTPS site has a separate **Account** checkbox (unchecked by default). Only origins with `identity` granted—while Guest mode is off and a local key exists—can request signed proofs.
 - **Typed signing only (no arbitrary signing):** The worker constructs a domain-separated, newline-delimited payload binding the **verified Chrome sender origin**, both peer IDs (`signerPeerId`, `challengerPeerId`), a 32-hex random `nonce`, `issuedAt`, `expiresAt` (max 120 s), and `keyId`. Signer-side replay protection and rate limiting are enforced.
 - **Trusted popup contact approval & zero contacts enumeration:** Accepted friend public keys stay inside extension storage and are never sent as a list to webpages. The worker only checks contact membership after independently verifying a peer's fresh, origin-bound ECDSA proof, and only pushes contact add/remove updates to tabs that already verified that peer.
-- **Immediate teardown:** Enabling **Guest**, revoking a site, turning off **Account**, deleting the local key, or clicking **Delete all local data** immediately disables signing and pushes `active: false` to connected tabs.
+- **Immediate teardown:** Enabling **Guest**, revoking a site, deleting the local key, or clicking **Delete all local data** immediately disables signing and pushes `active: false` to connected tabs.
 
 ## Two-site check
 
 1. Load the unpacked extension in a clean Chrome profile. Open Hub and Greenhouse and verify guest robots and unchanged controls.
-2. In Hub's toolbar popup add a trusted, CORS-accessible public humanoid GLB or VRM. Allow avatar and comfort and set snap turn to 45°. Reload. Check the model in the mirror. Greenhouse should still use the guest robot.
-3. Save Hub from **M → Saved sites**. Trust Greenhouse once in the toolbar popup. Verify **M → Saved sites** syncs Hub across both trusted sites automatically without a manual send step.
-4. Toggle **Guest** and verify both sites revert. Turn it off, revoke Greenhouse only and reload Hub. Hub should retain the selected model. Site-local saved sites remain after revocation.
-
-Bedrock Chromium passed this flow using unrelated HTTPS test origins and Eris v6. The test fixture pre-granted Chrome host access only for those two test origins; the actual extension has no required host access. The native optional-permission dialog and physical headset still need device checks. Restrict permission to sites you trust: every page on an approved origin can request the granted data.
+2. Trust Hub in the toolbar popup. Open **M → Avatars → Choose GLB/VRM file** and pick a local `.glb` or `.vrm`. Check the model in the mirror. Greenhouse should still use the guest robot until trusted.
+3. Save Hub from **M → Saved sites**. Trust Greenhouse once in the toolbar popup. Verify the selected local avatar and **M → Saved sites** sync across both trusted sites automatically.
+4. Toggle **Guest** and verify both sites revert to the floating robot head. Turn it off, revoke Greenhouse only, and reload Hub. Hub should retain the selected local avatar. Click **Use guest** in Hub and verify it reverts everywhere.

@@ -1,3 +1,15 @@
+import {
+  isValidSha256,
+  MAX_AVATAR_BYTES,
+  sanitizeAvatarName
+} from './avatar-store.js';
+
+export {
+  isValidSha256,
+  MAX_AVATAR_BYTES,
+  sanitizeAvatarName
+};
+
 export const PROTOCOL_VERSION = 1;
 export const MSG_REQUEST = 'aw-client:request';
 export const MSG_RESPONSE = 'aw-client:response';
@@ -19,7 +31,9 @@ export const VALID_STATUSES = Object.freeze(['ok', 'denied', 'revoked', 'incompa
 export const ALLOWED_MUTATION_ACTIONS = Object.freeze([
   'update-preferences',
   'add-saved-site',
-  'remove-saved-site'
+  'remove-saved-site',
+  'set-avatar',
+  'clear-avatar'
 ]);
 
 export const MIN_SPEED = 1;
@@ -37,6 +51,7 @@ export const MAX_NAME_LENGTH = 48;
 export const MAX_SYNCED_SITES = 128;
 
 const NONCE_RE = /^[0-9a-f]{32}$/;
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 const CONTROL_CHARS_RE = /[\p{Cc}]/u;
 
 export function isPlainObject(value) {
@@ -187,6 +202,34 @@ export function sanitizeRevision(value) {
   return value;
 }
 
+export function sanitizeAvatarSelection(raw) {
+  if (!isPlainObject(raw)) return null;
+  if (!isValidSha256(raw.sha256)) return null;
+  if (typeof raw.bytes !== 'number' || !Number.isInteger(raw.bytes) || raw.bytes < 20 || raw.bytes > MAX_AVATAR_BYTES) {
+    return null;
+  }
+  if (typeof raw.b64 !== 'string' || raw.b64.length === 0 || (raw.b64.length % 4) !== 0) {
+    return null;
+  }
+  if (!BASE64_RE.test(raw.b64)) return null;
+  const pad = raw.b64.endsWith('==') ? 2 : (raw.b64.endsWith('=') ? 1 : 0);
+  const decodedBytes = (raw.b64.length / 4) * 3 - pad;
+  if (decodedBytes !== raw.bytes || decodedBytes > MAX_AVATAR_BYTES) {
+    return null;
+  }
+  const name = sanitizeAvatarName(raw.name) || 'Custom avatar';
+  const out = {
+    sha256: raw.sha256,
+    bytes: raw.bytes,
+    name,
+    b64: raw.b64
+  };
+  if (typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 && raw.updatedAt.length <= 64 && !CONTROL_CHARS_RE.test(raw.updatedAt)) {
+    out.updatedAt = raw.updatedAt;
+  }
+  return out;
+}
+
 export function sanitizeSavedSitesList(raw) {
   if (!Array.isArray(raw)) return [];
   const out = [];
@@ -265,9 +308,9 @@ export function sanitizeSelection(raw) {
   if (!isPlainObject(raw)) return out;
 
   if (isPlainObject(raw.avatar)) {
-    const urlCheck = validateHttpsUrl(raw.avatar.url);
-    if (urlCheck.ok) {
-      out.avatar = { url: urlCheck.url };
+    const cleanAvatar = sanitizeAvatarSelection(raw.avatar);
+    if (cleanAvatar) {
+      out.avatar = cleanAvatar;
     }
   }
 

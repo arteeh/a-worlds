@@ -22,6 +22,15 @@ import {
   signFriendAttest,
   verifyChallengeProof
 } from './identity.js';
+import {
+  base64ToBytes,
+  bytesToBase64,
+  computeSha256Hex,
+  createMemoryAvatarStore,
+  MAX_AVATAR_BYTES,
+  sanitizeAvatarName,
+  validateGlbHeader
+} from './avatar-store.js';
 import { createMemoryKeyStore } from './keystore.js';
 import {
   fetchAndVerifyTrustedList,
@@ -33,6 +42,7 @@ import {
 import {
   addOrUpdateContact,
   addSavedSite,
+  clearActiveAvatar,
   deleteAllState,
   effectiveTrustForOrigin,
   exportState,
@@ -47,6 +57,7 @@ import {
   removeTrustedList,
   resolveSelectionForOrigin,
   revokeSiteGrant,
+  setActiveAvatar,
   setGuestMode,
   setSiteGrant,
   STORAGE_KEY,
@@ -63,6 +74,7 @@ export function createController(env) {
   const signRateMap = new Map();
   const mutateRateMap = new Map();
   const keyStore = env.keyStore || createMemoryKeyStore();
+  const avatarStore = env.avatarStore || createMemoryAvatarStore();
 
   const MAX_PENDING_REQUESTS = 64;
   const MAX_SIGNED_CHALLENGES = 512;
@@ -76,6 +88,28 @@ export function createController(env) {
 
   function nowIso() {
     return typeof env.clock === 'function' ? env.clock() : new Date(nowMs()).toISOString();
+  }
+
+  async function loadAvatarPayloadForState(state) {
+    if (!state || state.guestMode || !state.avatar) return null;
+    try {
+      const rec = await avatarStore.get();
+      if (!rec || !(rec.data instanceof Uint8Array) || rec.data.byteLength === 0 || rec.data.byteLength > MAX_AVATAR_BYTES) {
+        return null;
+      }
+      if (rec.sha256 !== state.avatar.sha256) {
+        return null;
+      }
+      return {
+        sha256: rec.sha256,
+        bytes: rec.bytes,
+        name: rec.name,
+        updatedAt: rec.updatedAt,
+        b64: bytesToBase64(rec.data)
+      };
+    } catch {
+      return null;
+    }
   }
 
   async function loadKeyRecord() {
@@ -426,9 +460,13 @@ export function createController(env) {
     }
   }
 
-  async function pushStateToOrigin(state, exactOrigin) {
+  async function pushStateToOrigin(state, exactOrigin, preloadedAvatar = undefined) {
     const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
     const tabs = await queryExactOriginTabs(exactOrigin);
+    if (tabs.length === 0) return 0;
+    const avatarPayload = state.guestMode
+      ? null
+      : (preloadedAvatar !== undefined ? preloadedAvatar : await loadAvatarPayloadForState(state));
     let delivered = 0;
     for (const tab of tabs) {
       if (state.guestMode || !isApproved) {
@@ -445,7 +483,7 @@ export function createController(env) {
       const known = tabRequests.get(tab.id);
       const requestedCaps =
         known && known.origin === exactOrigin ? known.capabilities : CAPABILITIES;
-      const resolved = resolveSelectionForOrigin(state, exactOrigin, requestedCaps, nowMs());
+      const resolved = resolveSelectionForOrigin(state, exactOrigin, requestedCaps, avatarPayload, nowMs());
       const res = await safeSendToTab(tab.id, {
         type: 'aw-ext:push-response',
         expectedOrigin: exactOrigin,
@@ -460,10 +498,12 @@ export function createController(env) {
 
   async function pushStateToAllGrantedOrigins(state, filterFn = null) {
     const origins = listAllTrustedOrigins(state, nowMs());
+    if (origins.length === 0) return;
+    const avatarPayload = state.guestMode ? null : await loadAvatarPayloadForState(state);
     for (const origin of origins) {
       if (filterFn && !filterFn(state.grants[origin])) continue;
       if (!(await hasHostPermission(origin))) continue;
-      await pushStateToOrigin(state, origin);
+      await pushStateToOrigin(state, origin, avatarPayload);
     }
   }
 
@@ -829,7 +869,9 @@ export function createController(env) {
 
         tabRequests.set(tabId, { origin: exactOrigin, capabilities: parsed.capabilities });
 
-        const resolved = resolveSelectionForOrigin(state, exactOrigin, parsed.capabilities, nowMs());
+        const wantsAvatar = parsed.capabilities.includes('avatar');
+        const avatarPayload = wantsAvatar ? await loadAvatarPayloadForState(state) : null;
+        const resolved = resolveSelectionForOrigin(state, exactOrigin, parsed.capabilities, avatarPayload, nowMs());
         return {
           response: buildClientResponse({
             nonce: parsed.nonce,
@@ -869,6 +911,51 @@ export function createController(env) {
           res = addSavedSite(state, { url: parsed.payload.url, name: parsed.payload.name }, env.clock);
         } else if (parsed.action === 'remove-saved-site') {
           res = removeSavedSite(state, parsed.payload);
+        } else if (parsed.action === 'set-avatar') {
+          const decoded = base64ToBytes(parsed.payload.b64, MAX_AVATAR_BYTES);
+          if (!decoded) {
+            return { reply: { nonce: parsed.nonce, ok: false, error: 'Invalid or oversized avatar binary.' } };
+          }
+          const headerCheck = validateGlbHeader(decoded, MAX_AVATAR_BYTES);
+          if (!headerCheck.ok) {
+            return { reply: { nonce: parsed.nonce, ok: false, error: headerCheck.error } };
+          }
+          let sha256;
+          try {
+            sha256 = await computeSha256Hex(decoded, env.crypto || globalThis.crypto);
+          } catch {
+            return { reply: { nonce: parsed.nonce, ok: false, error: 'Could not verify avatar checksum.' } };
+          }
+          if (typeof parsed.payload.sha256 === 'string' && parsed.payload.sha256 !== sha256) {
+            return { reply: { nonce: parsed.nonce, ok: false, error: 'Avatar checksum mismatch.' } };
+          }
+          const name = sanitizeAvatarName(parsed.payload.name) || 'Custom avatar';
+          const updatedAt = nowIso();
+          try {
+            await avatarStore.set({
+              data: decoded,
+              sha256,
+              bytes: decoded.byteLength,
+              name,
+              updatedAt
+            });
+          } catch (err) {
+            return {
+              reply: {
+                nonce: parsed.nonce,
+                ok: false,
+                error: err && err.message ? err.message : 'Could not save avatar.'
+              }
+            };
+          }
+          res = setActiveAvatar(state, { sha256, bytes: decoded.byteLength, name, updatedAt }, env.clock);
+        } else if (parsed.action === 'clear-avatar') {
+          try {
+            await avatarStore.delete();
+          } catch {
+
+          }
+          res = clearActiveAvatar(state);
         } else {
           return { reply: { nonce: parsed.nonce, ok: false, error: 'Unsupported setting action.' } };
         }
@@ -1378,6 +1465,7 @@ export function createController(env) {
           const empty = deleteAllState();
           await saveStateUnlocked(empty);
           await keyStore.delete();
+          await avatarStore.delete();
           return { origins: list, hostnames: hosts, fresh: empty };
         });
 

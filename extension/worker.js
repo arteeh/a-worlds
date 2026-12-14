@@ -1,4 +1,5 @@
 import { createController } from './lib/controller.js';
+import { createIndexedDbAvatarStore } from './lib/avatar-store.js';
 import { createIndexedDbKeyStore } from './lib/keystore.js';
 
 if (chrome.storage && chrome.storage.local && typeof chrome.storage.local.setAccessLevel === 'function') {
@@ -12,7 +13,8 @@ const controller = createController({
   scripting: chrome.scripting,
   tabs: chrome.tabs,
   keyStore: createIndexedDbKeyStore(),
-  fetch: typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined
+  fetch: typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined,
+  avatarStore: createIndexedDbAvatarStore()
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

@@ -5,7 +5,10 @@ import {
   DEFAULT_SPEED,
   extractHostname,
   isPlainObject,
+  isValidSha256,
+  MAX_AVATAR_BYTES,
   parseExactOrigin,
+  sanitizeAvatarName,
   sanitizeListenEnabled,
   sanitizeName,
   sanitizePortalAudience,
@@ -30,9 +33,8 @@ import {
 } from './trusted-lists.js';
 
 export const STORAGE_KEY = 'awClientStateV1';
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const EXPORT_FORMAT = 'a-worlds-client-export';
-export const MAX_WARDROBE_ITEMS = 64;
 export const MAX_SAVED_SITES = 128;
 export const MAX_HISTORY_ITEMS = 50;
 export const MAX_CONTACTS = 256;
@@ -109,14 +111,31 @@ function normalizeTrustedListEntry(keyUrl, entry) {
   };
 }
 
+function sanitizeAvatarMeta(raw, clock) {
+  if (!isPlainObject(raw)) return null;
+  if (!isValidSha256(raw.sha256)) return null;
+  if (typeof raw.bytes !== 'number' || !Number.isInteger(raw.bytes) || raw.bytes < 20 || raw.bytes > MAX_AVATAR_BYTES) {
+    return null;
+  }
+  const name = sanitizeAvatarName(raw.name) || 'Custom avatar';
+  const updatedAt = typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 && raw.updatedAt.length <= 64
+    ? raw.updatedAt
+    : nowIso(clock);
+  return {
+    sha256: raw.sha256,
+    bytes: raw.bytes,
+    name,
+    updatedAt
+  };
+}
+
 export function createDefaultState() {
   return {
     schemaVersion: SCHEMA_VERSION,
     revision: 0,
     guestMode: false,
     historyEnabled: false,
-    activeAvatarId: null,
-    wardrobe: [],
+    avatar: null,
     preferences: {
       speed: DEFAULT_SPEED,
       snapAngle: DEFAULT_SNAP_ANGLE,
@@ -152,6 +171,10 @@ export function normalizeState(raw) {
   base.guestMode = Boolean(raw.guestMode);
   base.historyEnabled = Boolean(raw.historyEnabled);
 
+  if (isPlainObject(raw.avatar)) {
+    base.avatar = sanitizeAvatarMeta(raw.avatar);
+  }
+
   if (isPlainObject(raw.preferences)) {
     const speed = sanitizeSpeed(raw.preferences.speed);
     const snapAngle = sanitizeSnapAngle(raw.preferences.snapAngle);
@@ -161,30 +184,6 @@ export function normalizeState(raw) {
     if (snapAngle !== null) base.preferences.snapAngle = snapAngle;
     if (listenEnabled !== null) base.preferences.listenEnabled = listenEnabled;
     if (portalAudience !== null) base.preferences.portalAudience = portalAudience;
-  }
-
-  const seenAvatarIds = new Set();
-  if (Array.isArray(raw.wardrobe)) {
-    for (const item of raw.wardrobe) {
-      if (base.wardrobe.length >= MAX_WARDROBE_ITEMS) break;
-      if (!isPlainObject(item)) continue;
-      const name = sanitizeName(item.name);
-      const urlCheck = validateHttpsUrl(item.url);
-      if (!name || !urlCheck.ok) continue;
-      const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : makeId('av');
-      if (seenAvatarIds.has(id)) continue;
-      seenAvatarIds.add(id);
-      base.wardrobe.push({
-        id,
-        name,
-        url: urlCheck.url,
-        addedAt: typeof item.addedAt === 'string' ? item.addedAt : nowIso()
-      });
-    }
-  }
-
-  if (typeof raw.activeAvatarId === 'string' && seenAvatarIds.has(raw.activeAvatarId)) {
-    base.activeAvatarId = raw.activeAvatarId;
   }
 
   const seenSiteIds = new Set();
@@ -385,6 +384,35 @@ export function listAllTrustedOrigins(state, nowMs = Date.now()) {
   }
 
   return out;
+}
+
+export function setActiveAvatar(state, rawMeta, clock) {
+  const avatar = sanitizeAvatarMeta(rawMeta, clock);
+  if (!avatar) {
+    return { ok: false, error: 'Invalid avatar metadata.' };
+  }
+  return {
+    ok: true,
+    avatar,
+    state: {
+      ...state,
+      revision: nextRevision(state),
+      avatar
+    }
+  };
+}
+
+export function clearActiveAvatar(state) {
+  const changed = state.avatar !== null;
+  return {
+    ok: true,
+    changed,
+    state: {
+      ...state,
+      revision: changed ? nextRevision(state) : state.revision,
+      avatar: null
+    }
+  };
 }
 
 export function updatePreferences(state, patch) {
@@ -687,7 +715,7 @@ export function setGuestMode(state, enabled) {
   };
 }
 
-export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilities, nowMs = Date.now()) {
+export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilities, avatarPayload = null, nowMs = Date.now()) {
   const exactOrigin = parseExactOrigin(rawOrigin);
   if (!exactOrigin || state.guestMode || !isOriginTrusted(state, exactOrigin, nowMs)) {
     return { status: 'denied', revision: sanitizeRevision(state && state.revision), selection: {} };
@@ -699,11 +727,14 @@ export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilitie
 
   const rawSelection = {};
 
-  if (req.includes('avatar') && state.activeAvatarId) {
-    const avatar = state.wardrobe.find((item) => item.id === state.activeAvatarId);
-    if (avatar) {
-      rawSelection.avatar = { url: avatar.url };
-    }
+  if (req.includes('avatar') && state.avatar && isPlainObject(avatarPayload) && avatarPayload.sha256 === state.avatar.sha256) {
+    rawSelection.avatar = {
+      sha256: avatarPayload.sha256,
+      bytes: avatarPayload.bytes,
+      name: avatarPayload.name || state.avatar.name,
+      updatedAt: avatarPayload.updatedAt || state.avatar.updatedAt,
+      b64: avatarPayload.b64
+    };
   }
 
   if (req.includes('preferences')) {
@@ -785,8 +816,6 @@ export function exportState(state, clock) {
     format: EXPORT_FORMAT,
     schemaVersion: SCHEMA_VERSION,
     exportedAt: nowIso(clock),
-    wardrobe: state.wardrobe.map(({ id, name, url, addedAt }) => ({ id, name, url, addedAt })),
-    activeAvatarId: state.activeAvatarId,
     preferences: {
       speed: state.preferences.speed,
       snapAngle: state.preferences.snapAngle,
@@ -813,12 +842,13 @@ export function importState(currentState, rawPayload) {
   if (!isPlainObject(rawPayload) || rawPayload.format !== EXPORT_FORMAT) {
     return { ok: false, error: 'Unsupported backup file format.' };
   }
-  if (rawPayload.schemaVersion !== 1 && rawPayload.schemaVersion !== SCHEMA_VERSION) {
+  if (rawPayload.schemaVersion !== 1 && rawPayload.schemaVersion !== 2 && rawPayload.schemaVersion !== SCHEMA_VERSION) {
     return { ok: false, error: 'Unsupported backup schema version.' };
   }
 
   const imported = normalizeState({
     ...rawPayload,
+    avatar: currentState.avatar,
     revision: nextRevision(currentState),
     guestMode: currentState.guestMode,
     grants: currentState.grants,
@@ -830,6 +860,7 @@ export function importState(currentState, rawPayload) {
     ok: true,
     state: {
       ...imported,
+      avatar: currentState.avatar,
       guestMode: currentState.guestMode,
       grants: currentState.grants,
       deniedOrigins: currentState.deniedOrigins,

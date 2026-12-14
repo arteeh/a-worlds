@@ -42,7 +42,7 @@
     }
   }
 
-  for (const evtName of ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'click']) {
+  for (const evtName of ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'click', 'change']) {
     window.addEventListener(evtName, onTrustedGesture, true);
   }
 

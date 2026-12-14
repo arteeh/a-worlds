@@ -6,14 +6,13 @@
   const CHUNK_JSON = 0x4e4f534a;
   const CHUNK_BIN = 0x004e4942;
 
-  const WIRE_VERSION = 1;
+  const WIRE_VERSION = 2;
   const MAX_WIRE_JSON_BYTES = 12288;
   const DEFAULT_CHUNK_BYTES = 6144;
-  const MAX_URL_LENGTH = 2048;
 
   const DEFAULT_BUDGETS = Object.freeze({
     maxBytes: 4 * 1024 * 1024,
-    maxNearbyBytes: 2.5 * 1024 * 1024,
+    maxNearbyBytes: 4 * 1024 * 1024,
     maxJsonBytes: 512 * 1024,
     maxNodes: 256,
     maxMeshes: 64,
@@ -111,12 +110,6 @@
     return (n / (1024 * 1024)).toFixed(2) + ' MiB';
   }
 
-  function shortPeerId(id) {
-    const s = String(id || '').replace(/[^\x20-\x7e]/g, '').trim();
-    if (!s) return 'peer';
-    return s.length > 10 ? s.slice(0, 10) : s;
-  }
-
   function isSafeInt(v) {
     return typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 0 && v <= 0x7fffffff;
   }
@@ -171,77 +164,6 @@
       }
       return hex;
     });
-  }
-
-  function isPrivateOrLocalHost(hostname) {
-    const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
-    if (!h) return true;
-    if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) {
-      return true;
-    }
-
-    if (h.startsWith('[') && h.endsWith(']')) {
-      const v6 = h.slice(1, -1).toLowerCase();
-      if (v6 === '::1' || v6 === '::' || v6.startsWith('fe80:') || v6.startsWith('fc') || v6.startsWith('fd')) {
-        return true;
-      }
-      if (v6.startsWith('::ffff:')) {
-        const mapped = v6.slice(7);
-        if (isPrivateOrLocalHost(mapped)) return true;
-      }
-      return false;
-    }
-
-    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
-    if (m) {
-      const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
-      if (a > 255 || b > 255 || c > 255 || d > 255) return true;
-      if (a === 0 || a === 10 || a === 127) return true;
-      if (a === 169 && b === 254) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-      if (a === 192 && b === 168) return true;
-      if (a === 100 && b >= 64 && b <= 127) return true;
-      if (a >= 224) return true;
-      return false;
-    }
-
-    if (h.indexOf('.') === -1) return true;
-    if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/i.test(h)) return true;
-    return false;
-  }
-
-  function validatePublicAvatarUrl(rawUrl, options) {
-    const allowLocalhost = !!(options && options.allowLocalhost);
-    if (typeof rawUrl !== 'string') return { ok: false, reason: 'URL must be a string' };
-    const trimmed = rawUrl.trim();
-    if (!trimmed || trimmed.length > MAX_URL_LENGTH || /[\p{Cc}\s]/u.test(trimmed)) {
-      return { ok: false, reason: 'Invalid URL characters or length' };
-    }
-    let parsed;
-    try {
-      parsed = new URL(trimmed);
-    } catch (_err) {
-      return { ok: false, reason: 'Malformed URL' };
-    }
-    if (parsed.protocol !== 'https:') {
-      return { ok: false, reason: 'Only HTTPS avatar URLs are allowed' };
-    }
-    if (parsed.username || parsed.password) {
-      return { ok: false, reason: 'Embedded URL credentials are not allowed' };
-    }
-    if (isPrivateOrLocalHost(parsed.hostname)) {
-      const hostLower = parsed.hostname.toLowerCase();
-      const isLoopback = hostLower === 'localhost' || hostLower === '127.0.0.1' || hostLower === '[::1]';
-      if (!(allowLocalhost && isLoopback)) {
-        return { ok: false, reason: 'Avatar URL must use a public HTTPS host' };
-      }
-    }
-    return {
-      ok: true,
-      url: parsed.href,
-      origin: parsed.origin,
-      host: parsed.host
-    };
   }
 
   function inspectPng(bytes) {
@@ -1493,70 +1415,168 @@
     };
   }
 
-  function fetchBoundedGlb(fetchImpl, url, maxBytes, signal) {
-    if (typeof fetchImpl !== 'function') {
-      return Promise.reject(new Error('Fetch API unavailable'));
+  const LOCAL_DB_NAME = 'aw-avatar-local-v1';
+  const LOCAL_STORE_NAME = 'avatars';
+  const LOCAL_RECORD_KEY = 'active';
+  const MAX_AVATAR_NAME_LENGTH = 48;
+  const CONTROL_CHARS_RE = /[\p{Cc}]/u;
+
+  function sanitizeAvatarName(raw) {
+    if (typeof raw !== 'string') return null;
+    const base = raw.replace(/^.*[\\/]/, '');
+    const cleaned = base.replace(CONTROL_CHARS_RE, '').trim();
+    if (!cleaned) return null;
+    return cleaned.slice(0, MAX_AVATAR_NAME_LENGTH);
+  }
+
+  function isQuotaError(err) {
+    return Boolean(err && (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014));
+  }
+
+  function createLocalAvatarStore(options) {
+    const opts = options || {};
+    const dbName = opts.dbName || LOCAL_DB_NAME;
+    const storeName = opts.storeName || LOCAL_STORE_NAME;
+    const recordKey = opts.recordKey || LOCAL_RECORD_KEY;
+    const idb = opts.indexedDB !== undefined
+      ? opts.indexedDB
+      : (typeof global.indexedDB !== 'undefined' ? global.indexedDB : null);
+
+    let dbPromise = null;
+    let memoryRecord = null;
+
+    function openDb() {
+      if (!idb || typeof idb.open !== 'function') {
+        return Promise.reject(new Error('IndexedDB unavailable'));
+      }
+      if (!dbPromise) {
+        dbPromise = new Promise(function (resolve, reject) {
+          let req;
+          try {
+            req = idb.open(dbName, 1);
+          } catch (err) {
+            dbPromise = null;
+            reject(err);
+            return;
+          }
+          req.onupgradeneeded = function () {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(storeName)) {
+              db.createObjectStore(storeName);
+            }
+          };
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () {
+            dbPromise = null;
+            reject(req.error || new Error('Failed to open local avatar store'));
+          };
+        });
+      }
+      return dbPromise;
     }
-    return fetchImpl(url, {
-      method: 'GET',
-      mode: 'cors',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      cache: 'no-store',
-      redirect: 'error',
-      signal
-    }).then(function (resp) {
-      if (!resp || !resp.ok) {
-        throw new Error('HTTP ' + (resp ? resp.status : 'error') + ' loading avatar');
-      }
-      if (resp.redirected) {
-        throw new Error('Redirects are not allowed for avatar fetches');
-      }
-      const cl = resp.headers && typeof resp.headers.get === 'function' ? resp.headers.get('content-length') : null;
-      if (cl !== null && /^\d+$/.test(cl.trim()) && Number(cl.trim()) > maxBytes) {
-        throw new Error('Avatar response Content-Length exceeds byte budget');
-      }
-      if (resp.body && typeof resp.body.getReader === 'function') {
-        const reader = resp.body.getReader();
-        const chunks = [];
-        let total = 0;
-        function pump() {
-          return reader.read().then(function (step) {
-            if (step.done) {
-              const merged = new Uint8Array(total);
-              let off = 0;
-              for (let i = 0; i < chunks.length; i++) {
-                merged.set(chunks[i], off);
-                off += chunks[i].byteLength;
-              }
-              return merged;
-            }
-            const val = toUint8Array(step.value);
-            if (!val) return pump();
-            total += val.byteLength;
-            if (total > maxBytes) {
-              try { reader.cancel(); } catch (_e) {}
-              throw new Error('Avatar response stream exceeded byte budget');
-            }
-            chunks.push(val);
-            return pump();
+
+    function runTx(mode, fn) {
+      return openDb().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          let tx;
+          let req;
+          try {
+            tx = db.transaction(storeName, mode);
+            const store = tx.objectStore(storeName);
+            req = fn(store);
+          } catch (err) {
+            reject(err);
+            return;
+          }
+          let result;
+          req.onsuccess = function () { result = req.result; };
+          req.onerror = function () { reject(req.error || new Error('IndexedDB request failed')); };
+          tx.oncomplete = function () { resolve(result); };
+          tx.onerror = function () { reject(tx.error || new Error('IndexedDB transaction failed')); };
+          tx.onabort = function () { reject(tx.error || new Error('IndexedDB transaction aborted')); };
+        });
+      });
+    }
+
+    function normalizeRecord(rec) {
+      if (!rec || typeof rec !== 'object') return null;
+      const view = toUint8Array(rec.data);
+      if (!view || view.byteLength === 0) return null;
+      if (typeof rec.sha256 !== 'string' || !HEX_SHA256_RE.test(rec.sha256)) return null;
+      const copy = new Uint8Array(view.byteLength);
+      copy.set(view);
+      return {
+        data: copy,
+        sha256: rec.sha256,
+        bytes: copy.byteLength,
+        name: sanitizeAvatarName(rec.name) || 'Custom avatar',
+        updatedAt: typeof rec.updatedAt === 'string' && rec.updatedAt ? rec.updatedAt : new Date().toISOString()
+      };
+    }
+
+    return {
+      get: function () {
+        if (!idb) {
+          return Promise.resolve(normalizeRecord(memoryRecord));
+        }
+        return runTx('readonly', function (store) {
+          return store.get(recordKey);
+        }).then(function (rec) {
+          const clean = normalizeRecord(rec);
+          if (clean) {
+            memoryRecord = clean;
+            return clean;
+          }
+          return normalizeRecord(memoryRecord);
+        }).catch(function () {
+          return normalizeRecord(memoryRecord);
+        });
+      },
+
+      set: function (rec) {
+        const clean = normalizeRecord(rec);
+        if (!clean) {
+          return Promise.resolve({ persisted: false, fallback: 'none', reason: 'Invalid avatar record.' });
+        }
+        memoryRecord = clean;
+        if (!idb) {
+          return Promise.resolve({
+            persisted: false,
+            fallback: 'memory',
+            reason: 'Local storage unavailable; avatar kept for this session only.'
           });
         }
-        return pump();
+        return runTx('readwrite', function (store) {
+          store.clear();
+          return store.put(clean, recordKey);
+        }).then(function () {
+          return { persisted: true };
+        }).catch(function (err) {
+          return {
+            persisted: false,
+            fallback: 'memory',
+            reason: isQuotaError(err)
+              ? 'Browser storage is full; avatar kept for this session only.'
+              : 'Could not persist avatar; kept for this session only.'
+          };
+        });
+      },
+
+      delete: function () {
+        memoryRecord = null;
+        if (!idb) return Promise.resolve();
+        return runTx('readwrite', function (store) {
+          return store.clear();
+        }).catch(function () {});
       }
-      return resp.arrayBuffer().then(function (ab) {
-        if (ab.byteLength > maxBytes) {
-          throw new Error('Avatar response exceeded byte budget');
-        }
-        return new Uint8Array(ab);
-      });
-    });
+    };
   }
 
   function createSharingController(options) {
     const opts = options || {};
     const budgets = mergeBudgets(opts.budgets);
-    const allowLocalhost = !!opts.allowLocalhost;
+    const effectiveMaxBytes = Math.min(budgets.maxBytes, budgets.maxNearbyBytes);
+    const activeBudgets = Object.assign({}, budgets, { maxBytes: effectiveMaxBytes });
     const chunkSize = isSafeInt(opts.chunkSize) && opts.chunkSize >= 512 && opts.chunkSize <= 8192
       ? opts.chunkSize
       : DEFAULT_CHUNK_BYTES;
@@ -1566,12 +1586,13 @@
     const maxConcurrentOutgoing = typeof opts.maxConcurrentOutgoing === 'number' ? opts.maxConcurrentOutgoing : 2;
     const maxConcurrentIncoming = typeof opts.maxConcurrentIncoming === 'number' ? opts.maxConcurrentIncoming : 3;
     const maxTotalIncomingBytes = typeof opts.maxTotalIncomingBytes === 'number'
-      ? opts.maxTotalIncomingBytes : 8 * 1024 * 1024;
+      ? opts.maxTotalIncomingBytes : 12 * 1024 * 1024;
     const transferTimeoutMs = typeof opts.transferTimeoutMs === 'number' ? opts.transferTimeoutMs : 30000;
     const controlWindowMs = typeof opts.controlWindowMs === 'number' ? opts.controlWindowMs : 10000;
-    const maxControlPerWindow = typeof opts.maxControlPerWindow === 'number' ? opts.maxControlPerWindow : 12;
+    const maxControlPerWindow = typeof opts.maxControlPerWindow === 'number' ? opts.maxControlPerWindow : 16;
+    const maxReqRetries = typeof opts.maxReqRetries === 'number' ? opts.maxReqRetries : 3;
+    const reqRetryDelayMs = typeof opts.reqRetryDelayMs === 'number' ? opts.reqRetryDelayMs : 500;
 
-    const fetchImpl = opts.fetch || (typeof global.fetch === 'function' ? global.fetch.bind(global) : null);
     const urlApi = opts.URL || global.URL;
     const BlobCtor = opts.Blob || global.Blob;
     const nowFn = opts.now || function () { return Date.now(); };
@@ -1579,21 +1600,28 @@
     const clearTimer = opts.clearTimeout || function (id) { global.clearTimeout(id); };
 
     const getRoom = opts.getRoom || function () { return global.AWorldsRoom || null; };
-    const getLocalAvatarSrc = opts.getLocalAvatarSrc || function () { return ''; };
+    const getClient = opts.getClient || function () { return global.AWorldsClient || null; };
+    const localStore = opts.localStore || createLocalAvatarStore({ indexedDB: opts.indexedDB });
+    const applyLocalAvatar = opts.applyLocalAvatar || function () {};
     const applyRemoteAvatar = opts.applyRemoteAvatar || function () {};
+    const openFileChooserImpl = opts.openFileChooser || function () {};
     const emitEvent = opts.emitEvent || function () {};
     const onStateChange = opts.onStateChange || function () {};
 
-    let shareMode = 'off';
-    let preparedOffer = null;
+    let localAvatar = null;
+    let localBlobUrl = null;
+    let localGen = 0;
+    let isProcessing = false;
     let lastError = '';
+    let storageNotice = '';
+    let localRestoreAttempted = false;
     let destroyed = false;
-    let shareGen = 0;
 
-    const peerOffers = new Map();
+    const peerAnnouncements = new Map();
     const peerLoaded = new Map();
     const incomingTransfers = new Map();
-    const incomingFetches = new Map();
+    let incomingQueue = [];
+    const reqRetryTimers = new Map();
     const outgoingTransfers = new Map();
     let outgoingQueue = [];
     const controlRate = new Map();
@@ -1625,6 +1653,17 @@
       }
       const blob = new BlobCtor([bytes], { type: 'model/gltf-binary' });
       return urlApi.createObjectURL(blob);
+    }
+
+    function revokeLocalBlobUrl() {
+      const prev = localBlobUrl;
+      localBlobUrl = null;
+      revokeBlobUrl(prev);
+    }
+
+    function isClientTrusted() {
+      const client = getClient();
+      return Boolean(client && typeof client.isTrusted === 'function' && client.isTrusted());
     }
 
     function safeSend(peerId, payload) {
@@ -1671,17 +1710,26 @@
       return sum;
     }
 
+    function clearReqRetry(peerId) {
+      const timer = reqRetryTimers.get(peerId);
+      if (timer) {
+        clearTimer(timer);
+        reqRetryTimers.delete(peerId);
+      }
+    }
+
+    function removeIncomingQueued(peerId) {
+      incomingQueue = incomingQueue.filter(function (entry) { return entry.peerId !== peerId; });
+    }
+
     function cancelIncoming(peerId) {
       bumpPeerGen(peerId);
+      clearReqRetry(peerId);
+      removeIncomingQueued(peerId);
       const tr = incomingTransfers.get(peerId);
       if (tr) {
         if (tr.timer) clearTimer(tr.timer);
         incomingTransfers.delete(peerId);
-      }
-      const ac = incomingFetches.get(peerId);
-      if (ac) {
-        try { ac.abort(); } catch (_e) {}
-        incomingFetches.delete(peerId);
       }
     }
 
@@ -1703,201 +1751,398 @@
       outgoingQueue = [];
     }
 
-    function resetPeerAvatar(peerId, keepOffer) {
+    function resetPeerAvatar(peerId, keepAnnouncement) {
       cancelIncoming(peerId);
-      if (!keepOffer) peerOffers.delete(peerId);
+      if (!keepAnnouncement) peerAnnouncements.delete(peerId);
       const loaded = peerLoaded.get(peerId);
       if (loaded) {
         revokeBlobUrl(loaded.blobUrl);
         peerLoaded.delete(peerId);
       }
       applyRemoteAvatar(peerId, '');
+      pumpIncomingQueue();
       notify();
     }
 
-    function buildOfferWireMessage(offer) {
-      if (!offer) return null;
-      if (offer.mode === 'public-url') {
+    function buildLocalWireMessage() {
+      if (localAvatar && localAvatar.bytes && localAvatar.sha256) {
         return {
           v: WIRE_VERSION,
-          t: 'offer',
-          mode: 'public-url',
-          url: offer.url,
-          sha256: offer.sha256,
-          bytes: offer.bytes
+          t: 'avatar',
+          sha256: localAvatar.sha256,
+          bytes: localAvatar.size,
+          chunks: localAvatar.totalChunks,
+          chunkSize: localAvatar.chunkSize
         };
       }
-      if (offer.mode === 'nearby') {
-        return {
-          v: WIRE_VERSION,
-          t: 'offer',
-          mode: 'nearby',
-          sha256: offer.sha256,
-          bytes: offer.bytes,
-          chunks: offer.totalChunks,
-          chunkSize: offer.chunkSize
-        };
-      }
-      return null;
+      return { v: WIRE_VERSION, t: 'guest' };
     }
 
-    function broadcastCurrentOffer() {
+    function announceToPeer(peerId) {
+      if (destroyed || !isKnownUnblockedPeer(peerId)) return false;
+      return safeSend(peerId, buildLocalWireMessage());
+    }
+
+    function broadcastLocalState() {
       const room = getRoom();
-      if (!room || !preparedOffer || shareMode === 'off') return;
-      const msg = buildOfferWireMessage(preparedOffer);
-      if (!msg) return;
-      const peers = typeof room.peers === 'function' ? room.peers() : [];
+      if (!room || typeof room.peers !== 'function') return;
+      const msg = buildLocalWireMessage();
+      const peers = room.peers();
+      if (!Array.isArray(peers)) return;
       for (let i = 0; i < peers.length; i++) {
         if (typeof room.isBlocked === 'function' && room.isBlocked(peers[i])) continue;
         safeSend(peers[i], msg);
       }
     }
 
-    function broadcastRevoke() {
-      const room = getRoom();
-      if (!room) return;
-      const peers = typeof room.peers === 'function' ? room.peers() : [];
-      for (let i = 0; i < peers.length; i++) {
-        if (typeof room.isBlocked === 'function' && room.isBlocked(peers[i])) continue;
-        safeSend(peers[i], { v: WIRE_VERSION, t: 'revoke' });
-      }
-    }
+    function setLocalAvatarActive(record, source, shouldApplyLocalDom) {
+      const totalChunks = Math.ceil(record.data.byteLength / chunkSize);
+      const prevSha = localAvatar ? localAvatar.sha256 : null;
+      const prevSource = localAvatar ? localAvatar.source : null;
 
-    function setShareMode(mode, modeOpts) {
-      const mOpts = modeOpts || {};
-      const gen = ++shareGen;
-      lastError = '';
-
-      if (mode === 'off') {
-        const wasActive = shareMode !== 'off' || preparedOffer !== null;
-        shareMode = 'off';
-        preparedOffer = null;
-        cancelAllOutgoing();
-        if (wasActive) broadcastRevoke();
-        emitEvent('aw-avatar-share-mode', { mode: 'off' });
+      if (prevSha && prevSha === record.sha256 && prevSource === source) {
+        localAvatar.name = record.name;
+        lastError = '';
         notify();
-        return Promise.resolve({ ok: true, mode: 'off' });
-      }
-
-      if (mode !== 'public-url' && mode !== 'nearby') {
-        return Promise.resolve({ ok: false, reason: 'Unknown share mode: ' + String(mode) });
+        return;
       }
 
       cancelAllOutgoing();
-
-      const srcRaw = typeof mOpts.url === 'string' && mOpts.url.trim()
-        ? mOpts.url.trim()
-        : String(getLocalAvatarSrc() || '').trim();
-
-      let loadSourcePromise;
-      if (mode === 'nearby' && mOpts.bytes) {
-
-        const raw = toUint8Array(mOpts.bytes);
-        if (!raw) return Promise.resolve({ ok: false, reason: 'Invalid binary avatar input' });
-        loadSourcePromise = Promise.resolve({ bytes: raw, url: null });
+      if (shouldApplyLocalDom) {
+        const nextUrl = createBlobUrl(record.data);
+        const prevUrl = localBlobUrl;
+        localBlobUrl = nextUrl;
+        applyLocalAvatar(nextUrl);
+        revokeBlobUrl(prevUrl);
       } else {
-        const urlCheck = validatePublicAvatarUrl(srcRaw, { allowLocalhost });
-        if (!urlCheck.ok) {
-          lastError = urlCheck.reason;
-          notify();
-          return Promise.resolve({ ok: false, reason: urlCheck.reason });
-        }
-        const maxFetch = mode === 'nearby' ? budgets.maxNearbyBytes : budgets.maxBytes;
-        loadSourcePromise = fetchBoundedGlb(fetchImpl, urlCheck.url, maxFetch, undefined).then(function (bytes) {
-          return { bytes, url: urlCheck.url };
-        });
+        revokeLocalBlobUrl();
       }
 
-      return loadSourcePromise.then(function (src) {
-        if (destroyed || gen !== shareGen) return { ok: false, reason: 'Superseded' };
-        if (mode === 'public-url') {
-          const vRes = validateGlb(src.bytes, budgets);
-          if (!vRes.ok) {
-            lastError = vRes.reason;
-            notify();
-            return { ok: false, code: vRes.code, reason: vRes.reason };
-          }
-          return sha256Hex(src.bytes).then(function (hash) {
-            if (destroyed || gen !== shareGen) return { ok: false, reason: 'Superseded' };
-            shareMode = 'public-url';
-            preparedOffer = {
-              mode: 'public-url',
-              url: src.url,
-              sha256: hash,
-              bytes: src.bytes.byteLength,
-              stats: vRes.stats
+      localAvatar = {
+        bytes: record.data,
+        size: record.data.byteLength,
+        sha256: record.sha256,
+        name: record.name,
+        totalChunks,
+        chunkSize,
+        source
+      };
+      lastError = '';
+      broadcastLocalState();
+      emitEvent('aw-avatar-local-change', {
+        avatar: {
+          sha256: localAvatar.sha256,
+          bytes: localAvatar.size,
+          name: localAvatar.name,
+          source: localAvatar.source
+        }
+      });
+      notify();
+    }
+
+    function clearLocalAvatarState(shouldResetLocalDom) {
+      const hadAvatar = localAvatar !== null;
+      cancelAllOutgoing();
+      revokeLocalBlobUrl();
+      localAvatar = null;
+      if (shouldResetLocalDom) {
+        applyLocalAvatar('');
+      }
+      if (hadAvatar) {
+        broadcastLocalState();
+      }
+      emitEvent('aw-avatar-local-change', { avatar: null });
+      notify();
+    }
+
+    function selectLocalAvatarBytes(rawInput, rawName) {
+      const gen = ++localGen;
+      const bytesView = toUint8Array(rawInput);
+      if (!bytesView || bytesView.byteLength === 0) {
+        lastError = 'Selected file is empty.';
+        notify();
+        return Promise.resolve({ ok: false, code: 'EMPTY', reason: lastError });
+      }
+      if (bytesView.byteLength > effectiveMaxBytes) {
+        lastError = 'File is too large (' + formatBytes(bytesView.byteLength) + '; max ' + formatBytes(effectiveMaxBytes) + ').';
+        notify();
+        return Promise.resolve({ ok: false, code: 'BUDGET_BYTES', reason: lastError });
+      }
+
+      const name = sanitizeAvatarName(rawName) || 'Custom avatar';
+      isProcessing = true;
+      lastError = '';
+      notify();
+
+      const sRes = stripAndReconstructGlb(bytesView, activeBudgets);
+      if (!sRes.ok) {
+        isProcessing = false;
+        lastError = sRes.reason || 'Invalid GLB/VRM avatar file.';
+        emitEvent('aw-avatar-rejected', { local: true, code: sRes.code, reason: lastError });
+        notify();
+        return Promise.resolve({ ok: false, code: sRes.code, reason: lastError });
+      }
+
+      return sha256Hex(sRes.bytes).then(function (sha256) {
+        if (destroyed || gen !== localGen) {
+          isProcessing = false;
+          notify();
+          return { ok: false, reason: 'Superseded' };
+        }
+        const updatedAt = new Date(nowFn()).toISOString();
+        const record = {
+          data: sRes.bytes,
+          sha256,
+          bytes: sRes.bytes.byteLength,
+          name,
+          updatedAt
+        };
+
+        if (isClientTrusted()) {
+          const client = getClient();
+          return client.setAvatar({
+            data: record.data,
+            sha256: record.sha256,
+            name: record.name
+          }).then(function (reply) {
+            if (destroyed || gen !== localGen) {
+              isProcessing = false;
+              notify();
+              return { ok: false, reason: 'Superseded' };
+            }
+            isProcessing = false;
+            if (!reply || !reply.ok) {
+              lastError = (reply && reply.error) || 'Could not save avatar.';
+              notify();
+              return { ok: false, reason: lastError };
+            }
+            storageNotice = '';
+            setLocalAvatarActive(record, 'extension', false);
+            return {
+              ok: true,
+              sha256: record.sha256,
+              bytes: record.bytes,
+              name: record.name,
+              stats: sRes.stats,
+              stripped: sRes.stripped
             };
-            broadcastCurrentOffer();
-            emitEvent('aw-avatar-share-mode', { mode: 'public-url', sha256: hash, url: src.url, bytes: src.bytes.byteLength });
-            notify();
-            return { ok: true, mode: 'public-url', sha256: hash, url: src.url, bytes: src.bytes.byteLength };
           });
         }
 
-        const nearbyBudgets = Object.assign({}, budgets, { maxBytes: Math.min(budgets.maxBytes, budgets.maxNearbyBytes) });
-        const sRes = stripAndReconstructGlb(src.bytes, nearbyBudgets);
-        if (!sRes.ok) {
-          lastError = sRes.reason;
-          notify();
-          return { ok: false, code: sRes.code, reason: sRes.reason };
-        }
-        return sha256Hex(sRes.bytes).then(function (hash) {
-          if (destroyed || gen !== shareGen) return { ok: false, reason: 'Superseded' };
-          const totalChunks = Math.ceil(sRes.bytes.byteLength / chunkSize);
-          shareMode = 'nearby';
-          preparedOffer = {
-            mode: 'nearby',
-            sha256: hash,
-            bytes: sRes.bytes.byteLength,
-            totalChunks,
-            chunkSize,
-            strippedBytes: sRes.bytes,
-            stats: sRes.stats,
-            stripped: sRes.stripped
-          };
-          broadcastCurrentOffer();
-          emitEvent('aw-avatar-share-mode', {
-            mode: 'nearby',
-            sha256: hash,
-            bytes: sRes.bytes.byteLength,
-            chunks: totalChunks
-          });
-          notify();
+        return localStore.set(record).then(function (storeRes) {
+          if (destroyed || gen !== localGen) {
+            isProcessing = false;
+            notify();
+            return { ok: false, reason: 'Superseded' };
+          }
+          isProcessing = false;
+          storageNotice = storeRes && storeRes.persisted ? '' : ((storeRes && storeRes.reason) || '');
+          setLocalAvatarActive(record, 'local', true);
           return {
             ok: true,
-            mode: 'nearby',
-            sha256: hash,
-            bytes: sRes.bytes.byteLength,
-            chunks: totalChunks,
+            sha256: record.sha256,
+            bytes: record.bytes,
+            name: record.name,
+            persisted: Boolean(storeRes && storeRes.persisted),
+            stats: sRes.stats,
             stripped: sRes.stripped
           };
         });
       }).catch(function (err) {
-        const reason = (err && err.message) ? err.message : 'Failed to prepare avatar for sharing';
-        lastError = reason;
+        isProcessing = false;
+        lastError = (err && err.message) ? err.message : 'Could not load selected avatar.';
         notify();
-        return { ok: false, reason };
+        return { ok: false, reason: lastError };
       });
     }
 
+    function selectLocalAvatarFile(file) {
+      if (!file) {
+        return Promise.resolve({ ok: false, cancelled: true });
+      }
+      if (typeof file.size === 'number' && file.size === 0) {
+        lastError = 'Selected file is empty.';
+        notify();
+        return Promise.resolve({ ok: false, code: 'EMPTY', reason: lastError });
+      }
+      if (typeof file.size === 'number' && file.size > effectiveMaxBytes) {
+        lastError = 'File is too large (' + formatBytes(file.size) + '; max ' + formatBytes(effectiveMaxBytes) + ').';
+        notify();
+        return Promise.resolve({ ok: false, code: 'BUDGET_BYTES', reason: lastError });
+      }
+      if (typeof file.arrayBuffer !== 'function') {
+        lastError = 'File reading is not supported in this browser.';
+        notify();
+        return Promise.resolve({ ok: false, reason: lastError });
+      }
+      const gen = ++localGen;
+      isProcessing = true;
+      lastError = '';
+      notify();
+      return file.arrayBuffer().then(function (buf) {
+        if (destroyed || gen !== localGen) {
+          isProcessing = false;
+          notify();
+          return { ok: false, reason: 'Superseded' };
+        }
+        return selectLocalAvatarBytes(new Uint8Array(buf), file.name);
+      }).catch(function () {
+        isProcessing = false;
+        lastError = 'Could not read selected file.';
+        notify();
+        return { ok: false, reason: lastError };
+      });
+    }
+
+    function useGuest() {
+      const gen = ++localGen;
+      lastError = '';
+      storageNotice = '';
+      if (isClientTrusted()) {
+        const client = getClient();
+        isProcessing = true;
+        notify();
+        return client.clearAvatar().then(function (reply) {
+          if (destroyed || gen !== localGen) {
+            isProcessing = false;
+            notify();
+            return { ok: false, reason: 'Superseded' };
+          }
+          isProcessing = false;
+          if (!reply || !reply.ok) {
+            lastError = (reply && reply.error) || 'Could not reset avatar to guest.';
+            notify();
+            return { ok: false, reason: lastError };
+          }
+          return localStore.delete().then(function () {
+            clearLocalAvatarState(false);
+            return { ok: true };
+          });
+        }).catch(function (err) {
+          isProcessing = false;
+          lastError = (err && err.message) ? err.message : 'Could not reset avatar to guest.';
+          notify();
+          return { ok: false, reason: lastError };
+        });
+      }
+
+      return localStore.delete().then(function () {
+        if (destroyed || gen !== localGen) return { ok: false, reason: 'Superseded' };
+        clearLocalAvatarState(true);
+        return { ok: true };
+      });
+    }
+
+    function restoreFromLocalStore() {
+      if (destroyed || localRestoreAttempted || isClientTrusted()) {
+        return Promise.resolve({ ok: false });
+      }
+      localRestoreAttempted = true;
+      const gen = ++localGen;
+      return localStore.get().then(function (rec) {
+        if (destroyed || gen !== localGen || isClientTrusted() || !rec) {
+          return { ok: false };
+        }
+        const sRes = stripAndReconstructGlb(rec.data, activeBudgets);
+        if (!sRes.ok) {
+          return localStore.delete().then(function () { return { ok: false }; });
+        }
+        return sha256Hex(sRes.bytes).then(function (actualHash) {
+          if (destroyed || gen !== localGen || isClientTrusted()) {
+            return { ok: false };
+          }
+          const finalRecord = {
+            data: sRes.bytes,
+            sha256: actualHash,
+            bytes: sRes.bytes.byteLength,
+            name: sanitizeAvatarName(rec.name) || 'Custom avatar',
+            updatedAt: rec.updatedAt
+          };
+          setLocalAvatarActive(finalRecord, 'local', true);
+          return { ok: true, sha256: actualHash, bytes: finalRecord.bytes };
+        });
+      }).catch(function () {
+        return { ok: false };
+      });
+    }
+
+    function syncFromClient(clientState, avatarData) {
+      if (destroyed) return;
+      const client = getClient();
+      const state = clientState || (client && typeof client.getState === 'function' ? client.getState() : null);
+
+      if (!state) {
+        restoreFromLocalStore();
+        return;
+      }
+
+      if (state.trusted) {
+        localRestoreAttempted = true;
+        const dataRec = avatarData !== undefined
+          ? avatarData
+          : (client && typeof client.getAvatarData === 'function' ? client.getAvatarData() : null);
+
+        if (dataRec && dataRec.data) {
+          if (localAvatar && localAvatar.source === 'extension' && localAvatar.sha256 === dataRec.sha256) {
+            localAvatar.name = sanitizeAvatarName(dataRec.name) || localAvatar.name;
+            notify();
+            return;
+          }
+          const gen = ++localGen;
+          const sRes = stripAndReconstructGlb(dataRec.data, activeBudgets);
+          if (!sRes.ok) {
+            lastError = sRes.reason || 'Stored extension avatar failed validation.';
+            clearLocalAvatarState(false);
+            return;
+          }
+          sha256Hex(sRes.bytes).then(function (hash) {
+            if (destroyed || gen !== localGen || !isClientTrusted()) return;
+            storageNotice = '';
+            setLocalAvatarActive({
+              data: sRes.bytes,
+              sha256: hash,
+              bytes: sRes.bytes.byteLength,
+              name: sanitizeAvatarName(dataRec.name) || 'Custom avatar',
+              updatedAt: dataRec.updatedAt
+            }, 'extension', false);
+          }).catch(function () {});
+        } else {
+          storageNotice = '';
+          clearLocalAvatarState(false);
+        }
+        return;
+      }
+
+      if (state.status === 'revoked' || state.status === 'denied' || state.status === 'incompatible') {
+        localRestoreAttempted = true;
+        storageNotice = '';
+        clearLocalAvatarState(false);
+        return;
+      }
+
+      if (state.status === 'unavailable' || state.status === 'idle') {
+        restoreFromLocalStore();
+      }
+    }
+
     function pumpOutgoingQueue() {
-      if (destroyed || shareMode !== 'nearby' || !preparedOffer) return;
+      if (destroyed || !localAvatar || !localAvatar.bytes) return;
       while (outgoingTransfers.size < maxConcurrentOutgoing && outgoingQueue.length > 0) {
         const next = outgoingQueue.shift();
         if (!isKnownUnblockedPeer(next.peerId)) continue;
-        if (next.sha256 !== preparedOffer.sha256) continue;
+        if (next.sha256 !== localAvatar.sha256) continue;
         if (outgoingTransfers.has(next.peerId)) continue;
         startOutgoingTransfer(next.peerId);
       }
     }
 
     function startOutgoingTransfer(peerId) {
-      if (!preparedOffer || shareMode !== 'nearby' || !preparedOffer.strippedBytes) return;
+      if (!localAvatar || !localAvatar.bytes) return;
       const tr = {
-        sha256: preparedOffer.sha256,
-        bytes: preparedOffer.strippedBytes,
-        totalChunks: preparedOffer.totalChunks,
-        chunkSize: preparedOffer.chunkSize,
+        sha256: localAvatar.sha256,
+        bytes: localAvatar.bytes,
+        totalChunks: localAvatar.totalChunks,
+        chunkSize: localAvatar.chunkSize,
         nextIdx: 0,
         retries: 0,
         timer: null
@@ -1907,14 +2152,14 @@
       function step() {
         tr.timer = null;
         if (destroyed || outgoingTransfers.get(peerId) !== tr) return;
-        if (shareMode !== 'nearby' || !preparedOffer || preparedOffer.sha256 !== tr.sha256 || !isKnownUnblockedPeer(peerId)) {
+        if (!localAvatar || localAvatar.sha256 !== tr.sha256 || !isKnownUnblockedPeer(peerId)) {
           outgoingTransfers.delete(peerId);
           pumpOutgoingQueue();
           return;
         }
         if (tr.nextIdx >= tr.totalChunks) {
           outgoingTransfers.delete(peerId);
-          emitEvent('aw-avatar-share-sent', { id: peerId, sha256: tr.sha256, bytes: tr.bytes.byteLength });
+          emitEvent('aw-avatar-sent', { id: peerId, sha256: tr.sha256, bytes: tr.bytes.byteLength });
           pumpOutgoingQueue();
           return;
         }
@@ -1934,13 +2179,12 @@
           tr.retries = 0;
           if (tr.nextIdx >= tr.totalChunks) {
             outgoingTransfers.delete(peerId);
-            emitEvent('aw-avatar-share-sent', { id: peerId, sha256: tr.sha256, bytes: tr.bytes.byteLength });
+            emitEvent('aw-avatar-sent', { id: peerId, sha256: tr.sha256, bytes: tr.bytes.byteLength });
             pumpOutgoingQueue();
           } else {
             tr.timer = setTimer(step, chunkIntervalMs);
           }
         } else {
-
           tr.retries++;
           if (tr.retries > maxBackpressureRetries) {
             outgoingTransfers.delete(peerId);
@@ -1955,273 +2199,303 @@
       tr.timer = setTimer(step, 0);
     }
 
-    function acceptOffer(peerId) {
-      if (destroyed || !isKnownUnblockedPeer(peerId)) {
-        return Promise.resolve({ ok: false, reason: 'Peer unavailable' });
-      }
-      const offer = peerOffers.get(peerId);
-      if (!offer) {
-        return Promise.resolve({ ok: false, reason: 'No pending offer from peer' });
-      }
-
-      if (offer.mode === 'public-url') {
-        cancelIncoming(peerId);
-        const fGen = currentPeerGen(peerId);
-        const ac = typeof global.AbortController === 'function' ? new global.AbortController() : null;
-        if (ac) incomingFetches.set(peerId, ac);
-        notify();
-        return fetchBoundedGlb(fetchImpl, offer.url, budgets.maxBytes, ac ? ac.signal : undefined)
-          .then(function (bytes) {
-            if (incomingFetches.get(peerId) === ac) incomingFetches.delete(peerId);
-            if (destroyed || fGen !== currentPeerGen(peerId) || !isKnownUnblockedPeer(peerId)) {
-              return { ok: false, reason: 'Transfer superseded, declined, or peer departed' };
-            }
-            return verifyAndApplyRemoteBytes(peerId, bytes, offer, fGen);
-          })
-          .catch(function (err) {
-            incomingFetches.delete(peerId);
-            const reason = (err && err.message) ? err.message : 'Fetch failed';
-            emitEvent('aw-avatar-share-rejected', { id: peerId, reason });
-            notify();
-            return { ok: false, reason };
-          });
-      }
-
-      if (offer.mode === 'nearby') {
-        if (incomingTransfers.size >= maxConcurrentIncoming && !incomingTransfers.has(peerId)) {
-          return Promise.resolve({ ok: false, reason: 'Too many concurrent nearby avatar transfers' });
-        }
-        if (totalIncomingBufferedBytes() + offer.bytes > maxTotalIncomingBytes) {
-          return Promise.resolve({ ok: false, reason: 'Incoming avatar memory budget exceeded' });
-        }
-        cancelIncoming(peerId);
-        const tr = {
-          gen: currentPeerGen(peerId),
-          sha256: offer.sha256,
-          totalBytes: offer.bytes,
-          totalChunks: offer.chunks,
-          chunkSize: offer.chunkSize,
-          chunks: new Array(offer.chunks),
-          receivedChunks: 0,
-          receivedBytes: 0,
-          offer,
-          timer: null
-        };
-        tr.timer = setTimer(function () {
-          if (incomingTransfers.get(peerId) === tr) {
-            incomingTransfers.delete(peerId);
-            emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'Transfer timed out' });
-            notify();
-          }
-        }, transferTimeoutMs);
-        incomingTransfers.set(peerId, tr);
-        const sent = safeSend(peerId, {
-          v: WIRE_VERSION,
-          t: 'accept',
-          mode: 'nearby',
-          sha256: offer.sha256
-        });
-        if (!sent) {
-          cancelIncoming(peerId);
-          notify();
-          return Promise.resolve({ ok: false, reason: 'Could not send consent over WebRTC' });
-        }
-        notify();
-        return Promise.resolve({ ok: true, pending: true });
-      }
-
-      return Promise.resolve({ ok: false, reason: 'Unsupported offer mode' });
+    function scheduleIncomingRetry(entry) {
+      if (destroyed || !isKnownUnblockedPeer(entry.peerId)) return;
+      const latest = peerAnnouncements.get(entry.peerId);
+      if (!latest || latest.sha256 !== entry.sha256) return;
+      if (entry.retries >= maxReqRetries) return;
+      clearReqRetry(entry.peerId);
+      const nextEntry = Object.assign({}, entry, { retries: (entry.retries || 0) + 1 });
+      const timer = setTimer(function () {
+        reqRetryTimers.delete(entry.peerId);
+        if (destroyed || !isKnownUnblockedPeer(entry.peerId)) return;
+        const cur = peerAnnouncements.get(entry.peerId);
+        if (!cur || cur.sha256 !== nextEntry.sha256) return;
+        const loaded = peerLoaded.get(entry.peerId);
+        if (loaded && loaded.sha256 === nextEntry.sha256) return;
+        if (incomingTransfers.has(entry.peerId)) return;
+        removeIncomingQueued(entry.peerId);
+        incomingQueue.push(nextEntry);
+        pumpIncomingQueue();
+      }, reqRetryDelayMs * nextEntry.retries);
+      reqRetryTimers.set(entry.peerId, timer);
     }
 
-    function declineOffer(peerId) {
-      const offer = peerOffers.get(peerId);
-      cancelIncoming(peerId);
-      peerOffers.delete(peerId);
-      if (offer && isKnownUnblockedPeer(peerId)) {
-        safeSend(peerId, { v: WIRE_VERSION, t: 'decline', sha256: offer.sha256 });
+    function pumpIncomingQueue() {
+      if (destroyed) return;
+      let idx = 0;
+      while (idx < incomingQueue.length && incomingTransfers.size < maxConcurrentIncoming) {
+        const entry = incomingQueue[idx];
+        if (!isKnownUnblockedPeer(entry.peerId)) {
+          incomingQueue.splice(idx, 1);
+          continue;
+        }
+        const latest = peerAnnouncements.get(entry.peerId);
+        if (!latest || latest.sha256 !== entry.sha256) {
+          incomingQueue.splice(idx, 1);
+          continue;
+        }
+        const loaded = peerLoaded.get(entry.peerId);
+        if (loaded && loaded.sha256 === entry.sha256) {
+          incomingQueue.splice(idx, 1);
+          continue;
+        }
+        if (incomingTransfers.has(entry.peerId)) {
+          incomingQueue.splice(idx, 1);
+          continue;
+        }
+        if (totalIncomingBufferedBytes() + entry.bytes > maxTotalIncomingBytes) {
+          idx++;
+          continue;
+        }
+        incomingQueue.splice(idx, 1);
+        startIncomingRequest(entry);
+      }
+    }
+
+    function startIncomingRequest(entry) {
+      const peerId = entry.peerId;
+      clearReqRetry(peerId);
+      const gen = bumpPeerGen(peerId);
+      const tr = {
+        gen,
+        sha256: entry.sha256,
+        totalBytes: entry.bytes,
+        totalChunks: entry.chunks,
+        chunkSize: entry.chunkSize,
+        chunks: new Array(entry.chunks),
+        receivedChunks: 0,
+        receivedBytes: 0,
+        entry,
+        timer: null
+      };
+      tr.timer = setTimer(function () {
+        if (incomingTransfers.get(peerId) === tr) {
+          incomingTransfers.delete(peerId);
+          emitEvent('aw-avatar-rejected', { id: peerId, code: 'TIMEOUT', reason: 'Avatar transfer timed out' });
+          pumpIncomingQueue();
+          notify();
+        }
+      }, transferTimeoutMs);
+      incomingTransfers.set(peerId, tr);
+      const sent = safeSend(peerId, {
+        v: WIRE_VERSION,
+        t: 'req',
+        sha256: entry.sha256
+      });
+      if (!sent) {
+        if (tr.timer) clearTimer(tr.timer);
+        incomingTransfers.delete(peerId);
+        scheduleIncomingRetry(entry);
+        return;
       }
       notify();
-      return true;
     }
 
-    function verifyAndApplyRemoteBytes(peerId, bytes, offer, expectedGen) {
+    function verifyAndApplyRemoteBytes(peerId, bytes, entry, expectedGen) {
       const gen = expectedGen !== undefined ? expectedGen : currentPeerGen(peerId);
-      if (bytes.byteLength !== offer.bytes) {
-        emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'Avatar byte length mismatch' });
-        notify();
-        return Promise.resolve({ ok: false, code: 'SIZE_MISMATCH', reason: 'Avatar byte length mismatch' });
+      if (bytes.byteLength !== entry.bytes) {
+        resetPeerAvatar(peerId, true);
+        emitEvent('aw-avatar-rejected', { id: peerId, code: 'SIZE_MISMATCH', reason: 'Avatar byte length mismatch' });
+        return Promise.resolve({ ok: false, code: 'SIZE_MISMATCH' });
       }
       return sha256Hex(bytes).then(function (actualHash) {
         if (destroyed || gen !== currentPeerGen(peerId) || !isKnownUnblockedPeer(peerId)) {
           return { ok: false, reason: 'Transfer cancelled or peer departed' };
         }
-        if (actualHash !== offer.sha256) {
-          emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'SHA-256 content hash mismatch' });
-          notify();
-          return { ok: false, code: 'HASH_MISMATCH', reason: 'SHA-256 content hash mismatch' };
+        if (actualHash !== entry.sha256) {
+          resetPeerAvatar(peerId, true);
+          emitEvent('aw-avatar-rejected', { id: peerId, code: 'HASH_MISMATCH', reason: 'SHA-256 content hash mismatch' });
+          return { ok: false, code: 'HASH_MISMATCH' };
         }
-        const activeBudgets = offer.mode === 'nearby'
-          ? Object.assign({}, budgets, { maxBytes: Math.min(budgets.maxBytes, budgets.maxNearbyBytes) })
-          : budgets;
-        const vRes = validateGlb(bytes, activeBudgets);
-        if (!vRes.ok) {
-          emitEvent('aw-avatar-share-rejected', { id: peerId, code: vRes.code, reason: vRes.reason });
-          notify();
-          return { ok: false, code: vRes.code, reason: vRes.reason };
+        const sRes = stripAndReconstructGlb(bytes, activeBudgets);
+        if (!sRes.ok) {
+          resetPeerAvatar(peerId, true);
+          emitEvent('aw-avatar-rejected', { id: peerId, code: sRes.code, reason: sRes.reason });
+          return { ok: false, code: sRes.code, reason: sRes.reason };
         }
-        const blobUrl = createBlobUrl(bytes);
+        let blobUrl;
+        try {
+          blobUrl = createBlobUrl(sRes.bytes);
+        } catch (err) {
+          resetPeerAvatar(peerId, true);
+          const msg = (err && err.message) ? err.message : 'Could not create avatar blob URL';
+          emitEvent('aw-avatar-rejected', { id: peerId, code: 'BLOB_FAILED', reason: msg });
+          return { ok: false, reason: msg };
+        }
+        if (destroyed || gen !== currentPeerGen(peerId) || !isKnownUnblockedPeer(peerId)) {
+          revokeBlobUrl(blobUrl);
+          return { ok: false, reason: 'Transfer cancelled or peer departed' };
+        }
         const prev = peerLoaded.get(peerId);
-        if (prev) revokeBlobUrl(prev.blobUrl);
         peerLoaded.set(peerId, {
-          mode: offer.mode,
-          sha256: actualHash,
-          blobUrl,
-          host: offer.host || null
+          sha256: entry.sha256,
+          bytes: sRes.bytes.byteLength,
+          blobUrl
         });
-        peerOffers.delete(peerId);
         applyRemoteAvatar(peerId, blobUrl);
-        emitEvent('aw-avatar-share-applied', {
+        if (prev) revokeBlobUrl(prev.blobUrl);
+        emitEvent('aw-avatar-applied', {
           id: peerId,
-          mode: offer.mode,
-          sha256: actualHash,
-          stats: vRes.stats
+          sha256: entry.sha256,
+          bytes: sRes.bytes.byteLength,
+          stats: sRes.stats
         });
         notify();
-        return { ok: true, sha256: actualHash, blobUrl, stats: vRes.stats };
+        return { ok: true, sha256: entry.sha256, stats: sRes.stats };
+      }).catch(function (err) {
+        resetPeerAvatar(peerId, true);
+        const msg = (err && err.message) ? err.message : 'Avatar verification failed';
+        emitEvent('aw-avatar-rejected', { id: peerId, reason: msg });
+        return { ok: false, reason: msg };
       });
     }
 
     function handlePeerJoin(peerId) {
       if (destroyed || !isKnownUnblockedPeer(peerId)) return;
-      if (shareMode !== 'off' && preparedOffer) {
-        const msg = buildOfferWireMessage(preparedOffer);
-        if (msg) safeSend(peerId, msg);
-      }
+      announceToPeer(peerId);
+    }
+
+    function handlePeerChannelOpen(peerId) {
+      if (destroyed || !isKnownUnblockedPeer(peerId)) return;
+      announceToPeer(peerId);
+    }
+
+    function handleRoomReady() {
+      if (destroyed) return;
+      broadcastLocalState();
+    }
+
+    function handleRoomDisconnect() {
+      cancelAllOutgoing();
+      incomingTransfers.forEach(function (tr) {
+        if (tr.timer) clearTimer(tr.timer);
+      });
+      incomingTransfers.clear();
+      incomingQueue = [];
+      reqRetryTimers.forEach(function (timer) { clearTimer(timer); });
+      reqRetryTimers.clear();
+      peerLoaded.forEach(function (loaded, peerId) {
+        revokeBlobUrl(loaded.blobUrl);
+        applyRemoteAvatar(peerId, '');
+      });
+      peerLoaded.clear();
+      peerAnnouncements.clear();
+      controlRate.clear();
+      peerGen.clear();
+      notify();
     }
 
     function handlePeerLeave(peerId) {
       cancelOutgoing(peerId);
       resetPeerAvatar(peerId, false);
       controlRate.delete(peerId);
+      peerGen.delete(peerId);
     }
 
     function handlePeerBlock(peerId, blocked) {
       if (blocked) {
         cancelOutgoing(peerId);
         resetPeerAvatar(peerId, false);
-        controlRate.delete(peerId);
+      } else if (isKnownUnblockedPeer(peerId)) {
+        announceToPeer(peerId);
       }
     }
 
     function handlePeerMessage(peerId, data) {
-      if (destroyed || !data || typeof data !== 'object' || data.v !== WIRE_VERSION) return;
-      if (!isKnownUnblockedPeer(peerId)) return;
-
+      if (destroyed || !isKnownUnblockedPeer(peerId)) return;
+      if (!data || typeof data !== 'object' || data.v !== WIRE_VERSION || typeof data.t !== 'string') {
+        return;
+      }
       const t = data.t;
-      if (t !== 'chunk' && !checkControlRate(peerId)) return;
 
-      if (t === 'offer') {
-        if (typeof data.sha256 !== 'string' || !HEX_SHA256_RE.test(data.sha256)) return;
-        if (!isSafeInt(data.bytes) || data.bytes < 12) return;
+      if (t !== 'chunk') {
+        if (!checkControlRate(peerId)) return;
+      }
 
-        if (data.mode === 'public-url') {
-          if (data.bytes > budgets.maxBytes) return;
-          const urlCheck = validatePublicAvatarUrl(data.url, { allowLocalhost });
-          if (!urlCheck.ok) return;
-
-          peerOffers.set(peerId, {
-            peerId,
-            mode: 'public-url',
-            url: urlCheck.url,
-            host: urlCheck.host,
-            sha256: data.sha256,
-            bytes: data.bytes,
-            receivedAt: nowFn()
-          });
-          emitEvent('aw-avatar-share-offer', {
-            id: peerId,
-            mode: 'public-url',
-            host: urlCheck.host,
-            bytes: data.bytes,
-            sha256: data.sha256
-          });
-          notify();
-          return;
-        }
-
-        if (data.mode === 'nearby') {
-          if (data.bytes > Math.min(budgets.maxBytes, budgets.maxNearbyBytes)) return;
-          if (!isSafeInt(data.chunkSize) || data.chunkSize < 512 || data.chunkSize > 8192) return;
-          const expectedChunks = Math.ceil(data.bytes / data.chunkSize);
-          if (!isSafeInt(data.chunks) || data.chunks !== expectedChunks || data.chunks > 600) return;
-          peerOffers.set(peerId, {
-            peerId,
-            mode: 'nearby',
-            sha256: data.sha256,
-            bytes: data.bytes,
-            chunks: data.chunks,
-            chunkSize: data.chunkSize,
-            receivedAt: nowFn()
-          });
-          emitEvent('aw-avatar-share-offer', {
-            id: peerId,
-            mode: 'nearby',
-            bytes: data.bytes,
-            chunks: data.chunks,
-            sha256: data.sha256
-          });
-          notify();
-          return;
-        }
+      if (t === 'guest') {
+        resetPeerAvatar(peerId, false);
         return;
       }
 
-      if (t === 'accept') {
-        if (shareMode !== 'nearby' || !preparedOffer) return;
-        if (data.mode !== 'nearby' || data.sha256 !== preparedOffer.sha256) return;
-        if (outgoingTransfers.has(peerId)) return;
-        for (let qi = 0; qi < outgoingQueue.length; qi++) {
-          if (outgoingQueue[qi].peerId === peerId) return;
+      if (t === 'avatar') {
+        if (typeof data.sha256 !== 'string' || !HEX_SHA256_RE.test(data.sha256)) return;
+        if (!isSafeInt(data.bytes) || data.bytes < 20 || data.bytes > effectiveMaxBytes) {
+          resetPeerAvatar(peerId, false);
+          emitEvent('aw-avatar-rejected', { id: peerId, code: 'BUDGET_BYTES', reason: 'Peer avatar exceeds byte budget' });
+          return;
         }
-        if (outgoingQueue.length >= 8) return;
+        if (!isSafeInt(data.chunkSize) || data.chunkSize < 512 || data.chunkSize > 8192) return;
+        const expectedChunks = Math.ceil(data.bytes / data.chunkSize);
+        if (!isSafeInt(data.chunks) || data.chunks !== expectedChunks || data.chunks > 2048) return;
+
+        const ann = {
+          peerId,
+          sha256: data.sha256,
+          bytes: data.bytes,
+          chunks: data.chunks,
+          chunkSize: data.chunkSize,
+          retries: 0
+        };
+        peerAnnouncements.set(peerId, ann);
+
+        const loaded = peerLoaded.get(peerId);
+        if (loaded && loaded.sha256 === ann.sha256) {
+          cancelIncoming(peerId);
+          return;
+        }
+        const active = incomingTransfers.get(peerId);
+        if (active && active.sha256 === ann.sha256) {
+          return;
+        }
+
+        cancelIncoming(peerId);
+        incomingQueue.push(ann);
+        pumpIncomingQueue();
+        notify();
+        return;
+      }
+
+      if (t === 'req') {
+        if (!localAvatar || !localAvatar.bytes) return;
+        if (typeof data.sha256 !== 'string' || data.sha256 !== localAvatar.sha256) return;
+        const activeOut = outgoingTransfers.get(peerId);
+        if (activeOut) {
+          if (activeOut.sha256 === data.sha256) return;
+          cancelOutgoing(peerId);
+        }
+        for (let qi = 0; qi < outgoingQueue.length; qi++) {
+          if (outgoingQueue[qi].peerId === peerId) {
+            if (outgoingQueue[qi].sha256 === data.sha256) return;
+            outgoingQueue.splice(qi, 1);
+            break;
+          }
+        }
+        if (outgoingQueue.length >= 16) return;
         outgoingQueue.push({ peerId, sha256: data.sha256 });
         pumpOutgoingQueue();
         return;
       }
 
-      if (t === 'decline') {
-        cancelOutgoing(peerId);
-        return;
-      }
-
-      if (t === 'revoke') {
-        resetPeerAvatar(peerId, false);
-        return;
-      }
-
       if (t === 'chunk') {
-
         const tr = incomingTransfers.get(peerId);
         if (!tr) return;
         if (data.sha256 !== tr.sha256 || data.n !== tr.totalChunks) return;
         if (!isSafeInt(data.i) || data.i >= tr.totalChunks) {
-          cancelIncoming(peerId);
-          emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'Invalid chunk index' });
-          notify();
+          resetPeerAvatar(peerId, true);
+          emitEvent('aw-avatar-rejected', { id: peerId, code: 'MALFORMED', reason: 'Invalid chunk index' });
           return;
         }
         if (tr.chunks[data.i] !== undefined) return;
         const decoded = base64ToBytes(data.b64, tr.chunkSize);
         if (!decoded || decoded.byteLength === 0) {
-          cancelIncoming(peerId);
-          emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'Malformed or oversized chunk' });
-          notify();
+          resetPeerAvatar(peerId, true);
+          emitEvent('aw-avatar-rejected', { id: peerId, code: 'MALFORMED', reason: 'Malformed or oversized chunk' });
           return;
         }
         if (tr.receivedBytes + decoded.byteLength > tr.totalBytes) {
-          cancelIncoming(peerId);
-          emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'Chunk stream exceeded declared size' });
-          notify();
+          resetPeerAvatar(peerId, true);
+          emitEvent('aw-avatar-rejected', { id: peerId, code: 'SIZE_MISMATCH', reason: 'Chunk stream exceeded declared size' });
           return;
         }
         tr.chunks[data.i] = decoded;
@@ -2233,18 +2507,19 @@
           tr.timer = setTimer(function () {
             if (incomingTransfers.get(peerId) === tr) {
               incomingTransfers.delete(peerId);
-              emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'Transfer timed out' });
+              emitEvent('aw-avatar-rejected', { id: peerId, code: 'TIMEOUT', reason: 'Avatar transfer timed out' });
+              pumpIncomingQueue();
               notify();
             }
           }, transferTimeoutMs);
-          if (tr.receivedChunks === 1 || (tr.receivedChunks % 20) === 0) notify();
           return;
         }
 
         incomingTransfers.delete(peerId);
+        pumpIncomingQueue();
         if (tr.receivedBytes !== tr.totalBytes) {
-          emitEvent('aw-avatar-share-rejected', { id: peerId, reason: 'Reassembled size mismatch' });
-          notify();
+          resetPeerAvatar(peerId, true);
+          emitEvent('aw-avatar-rejected', { id: peerId, code: 'SIZE_MISMATCH', reason: 'Reassembled size mismatch' });
           return;
         }
         const merged = new Uint8Array(tr.totalBytes);
@@ -2253,196 +2528,121 @@
           merged.set(tr.chunks[ci], off);
           off += tr.chunks[ci].byteLength;
         }
-        verifyAndApplyRemoteBytes(peerId, merged, tr.offer, tr.gen);
+        verifyAndApplyRemoteBytes(peerId, merged, tr.entry, tr.gen);
       }
     }
 
     function getMenuItems() {
       const items = [
-        { type: 'heading', text: 'Your avatar sharing' },
+        { type: 'heading', text: 'Your avatar' },
         {
           type: 'text',
-          text: shareMode === 'off'
-            ? 'Mode: Off (others see guest robot).'
-            : (shareMode === 'public-url'
-              ? 'Mode: Public URL (' + formatBytes(preparedOffer ? preparedOffer.bytes : 0) + ').'
-              : 'Mode: Stripped nearby copy (' + formatBytes(preparedOffer ? preparedOffer.bytes : 0) + ', memory-only).')
+          text: localAvatar
+            ? 'Current: ' + localAvatar.name + ' (' + formatBytes(localAvatar.size) + ')'
+            : 'Current: Guest (floating robot head)'
         },
         {
           type: 'text',
-          text: shareMode === 'nearby'
-            ? 'Note: Consenting peers receive the file in memory and can copy it.'
-            : 'Public URL: loading connects to that host (reveals viewer IP). Nearby: peers can copy it.'
+          text: 'Others in a room can see and potentially copy your chosen model.'
         }
       ];
 
+      if (storageNotice) {
+        items.push({ type: 'text', text: storageNotice });
+      }
+
       if (lastError) {
-        items.push({ type: 'text', text: 'Last error: ' + lastError });
+        items.push({ type: 'text', text: 'Error: ' + lastError });
       }
 
       items.push({
         type: 'button',
-        id: 'share-off',
-        label: shareMode === 'off' ? 'Off (active)' : 'Stop sharing (robot only)',
-        disabled: shareMode === 'off',
-        onClick: function () { setShareMode('off'); }
+        id: 'avatar-choose-file',
+        label: isProcessing ? 'Validating avatar...' : 'Choose GLB/VRM file',
+        primary: true,
+        disabled: isProcessing,
+        onClick: function () { openFileChooserImpl(); }
       });
+
       items.push({
         type: 'button',
-        id: 'share-public',
-        label: shareMode === 'public-url' ? 'Public URL (active)' : 'Share public HTTPS URL',
-        primary: shareMode === 'public-url',
-        onClick: function () { setShareMode('public-url'); }
-      });
-      items.push({
-        type: 'button',
-        id: 'share-nearby',
-        label: shareMode === 'nearby' ? 'Stripped nearby (active)' : 'Share stripped nearby copy',
-        primary: shareMode === 'nearby',
-        onClick: function () { setShareMode('nearby'); }
+        id: 'avatar-use-guest',
+        label: localAvatar ? 'Use guest' : 'Using guest',
+        disabled: isProcessing || !localAvatar,
+        onClick: function () { useGuest(); }
       });
 
-      items.push({ type: 'heading', text: 'Peer avatars' });
-      let anyPeerRow = false;
-
-      peerOffers.forEach(function (offer, peerId) {
-        if (!isKnownUnblockedPeer(peerId)) return;
-        anyPeerRow = true;
-        const labelId = shortPeerId(peerId);
-        const inProg = incomingTransfers.get(peerId);
-        const fetching = incomingFetches.has(peerId);
-        if (inProg) {
-          const pct = Math.round((inProg.receivedChunks / Math.max(1, inProg.totalChunks)) * 100);
-          items.push({ type: 'text', text: labelId + ': receiving nearby copy (' + pct + '%)' });
-          items.push({
-            type: 'button',
-            id: 'cancel-' + labelId,
-            label: 'Cancel ' + labelId,
-            onClick: function () { declineOffer(peerId); }
-          });
-        } else if (fetching) {
-          items.push({ type: 'text', text: labelId + ': fetching from ' + offer.host + '...' });
-          items.push({
-            type: 'button',
-            id: 'cancel-' + labelId,
-            label: 'Cancel ' + labelId,
-            onClick: function () { declineOffer(peerId); }
-          });
-        } else {
-          const desc = offer.mode === 'public-url'
-            ? labelId + ': ' + offer.host + ' (' + formatBytes(offer.bytes) + ') - exposes your IP to host.'
-            : labelId + ': nearby stripped copy (' + formatBytes(offer.bytes) + ', memory-only).';
-          items.push({ type: 'text', text: desc });
-          items.push({
-            type: 'button',
-            id: 'accept-' + labelId,
-            label: 'Load ' + labelId + ' avatar',
-            primary: true,
-            onClick: function () { acceptOffer(peerId); }
-          });
-          items.push({
-            type: 'button',
-            id: 'decline-' + labelId,
-            label: 'Decline ' + labelId,
-            onClick: function () { declineOffer(peerId); }
-          });
-        }
-      });
-
-      peerLoaded.forEach(function (info, peerId) {
-        if (!isKnownUnblockedPeer(peerId)) return;
-        anyPeerRow = true;
-        const labelId = shortPeerId(peerId);
-        items.push({
-          type: 'text',
-          text: labelId + ': showing ' + (info.mode === 'public-url' ? info.host : 'nearby copy')
-        });
-        items.push({
-          type: 'button',
-          id: 'reset-' + labelId,
-          label: 'Reset ' + labelId + ' to robot',
-          onClick: function () { resetPeerAvatar(peerId, false); }
-        });
-      });
-
-      if (!anyPeerRow) {
-        items.push({ type: 'text', text: 'No peer avatar offers.' });
-      }
       return items;
     }
 
     function getState() {
-      const offers = [];
-      peerOffers.forEach(function (o) {
-        offers.push({
-          peerId: o.peerId,
-          mode: o.mode,
-          host: o.host || null,
-          bytes: o.bytes,
-          sha256: o.sha256
-        });
-      });
       const loaded = [];
       peerLoaded.forEach(function (l, id) {
-        loaded.push({ peerId: id, mode: l.mode, sha256: l.sha256, host: l.host });
+        loaded.push({ peerId: id, sha256: l.sha256, bytes: l.bytes });
       });
       return {
-        shareMode,
-        prepared: preparedOffer ? {
-          mode: preparedOffer.mode,
-          sha256: preparedOffer.sha256,
-          bytes: preparedOffer.bytes,
-          url: preparedOffer.url || null,
-          chunks: preparedOffer.totalChunks || 0
+        localAvatar: localAvatar ? {
+          sha256: localAvatar.sha256,
+          bytes: localAvatar.size,
+          name: localAvatar.name,
+          source: localAvatar.source,
+          chunks: localAvatar.totalChunks
         } : null,
-        offers,
         loaded,
-        incomingCount: incomingTransfers.size + incomingFetches.size,
+        incomingCount: incomingTransfers.size,
+        incomingQueued: incomingQueue.length,
         outgoingCount: outgoingTransfers.size,
+        outgoingQueued: outgoingQueue.length,
+        isProcessing,
+        storageNotice,
         lastError
       };
     }
 
     function destroy() {
-      if (destroyed) return;
       destroyed = true;
-      shareGen++;
+      localGen++;
       cancelAllOutgoing();
-      incomingTransfers.forEach(function (tr) { if (tr.timer) clearTimer(tr.timer); });
+      revokeLocalBlobUrl();
+      incomingTransfers.forEach(function (tr) {
+        if (tr.timer) clearTimer(tr.timer);
+      });
       incomingTransfers.clear();
-      incomingFetches.forEach(function (ac) { try { ac.abort(); } catch (_e) {} });
-      incomingFetches.clear();
-      peerLoaded.forEach(function (loaded, peerId) {
+      incomingQueue = [];
+      reqRetryTimers.forEach(function (timer) { clearTimer(timer); });
+      reqRetryTimers.clear();
+      peerLoaded.forEach(function (loaded) {
         revokeBlobUrl(loaded.blobUrl);
-        applyRemoteAvatar(peerId, '');
       });
       peerLoaded.clear();
-      peerOffers.clear();
+      peerAnnouncements.clear();
       controlRate.clear();
-      preparedOffer = null;
-      shareMode = 'off';
+      peerGen.clear();
     }
 
     return {
-      setShareMode,
-      acceptOffer,
-      declineOffer,
-      resetPeerAvatar,
+      selectLocalAvatarFile,
+      selectLocalAvatarBytes,
+      useGuest,
+      syncFromClient,
+      restoreFromLocalStore,
       handlePeerJoin,
+      handlePeerChannelOpen,
       handlePeerLeave,
       handlePeerBlock,
       handlePeerMessage,
+      handleRoomReady,
+      handleRoomDisconnect,
       getMenuItems,
       getState,
       destroy
     };
   }
 
-  if (global.AFRAME && typeof global.AFRAME.registerComponent === 'function') {
-    global.AFRAME.registerComponent('aw-sharing', {
+  if (typeof AFRAME !== 'undefined' && AFRAME && typeof AFRAME.registerComponent === 'function') {
+    AFRAME.registerComponent('aw-sharing', {
       schema: {
         rig: { type: 'string', default: '#rig' },
-        allowLocalhost: { type: 'boolean', default: false },
         maxBytes: { type: 'int', default: DEFAULT_BUDGETS.maxBytes },
         maxNearbyBytes: { type: 'int', default: DEFAULT_BUDGETS.maxNearbyBytes },
         maxTriangles: { type: 'int', default: DEFAULT_BUDGETS.maxTriangles },
@@ -2455,10 +2655,44 @@
         const self = this;
         const scene = this.el;
         this._panelRegistered = false;
+        this._fileInput = null;
+
+        this._ensureFileInput = function () {
+          if (self._fileInput) return self._fileInput;
+          const doc = global.document;
+          if (!doc || typeof doc.createElement !== 'function') return null;
+          const input = doc.createElement('input');
+          input.type = 'file';
+          input.accept = '.glb,.vrm,model/gltf-binary';
+          input.style.display = 'none';
+          input.setAttribute('aria-hidden', 'true');
+          input.tabIndex = -1;
+          self._onFileChange = function () {
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file || !self._controller) return;
+            self._controller.selectLocalAvatarFile(file);
+          };
+          self._onFileCancel = function () {
+            input.value = '';
+          };
+          input.addEventListener('change', self._onFileChange);
+          input.addEventListener('cancel', self._onFileCancel);
+          if (doc.body) {
+            doc.body.appendChild(input);
+          }
+          self._fileInput = input;
+          return input;
+        };
+
+        this._openFileChooser = function () {
+          const input = self._ensureFileInput();
+          if (!input) return;
+          input.value = '';
+          input.click();
+        };
 
         this._controller = createSharingController({
-          allowLocalhost: this.data.allowLocalhost,
-          chunkIntervalMs: this.data.chunkIntervalMs,
           budgets: {
             maxBytes: this.data.maxBytes,
             maxNearbyBytes: this.data.maxNearbyBytes,
@@ -2466,81 +2700,103 @@
             maxTextureDimension: this.data.maxTextureDimension,
             maxLights: this.data.maxLights
           },
-          getRoom: function () {
-            return global.AWorldsRoom || null;
-          },
-          getLocalAvatarSrc: function () {
+          chunkIntervalMs: this.data.chunkIntervalMs,
+          getRoom: function () { return global.AWorldsRoom || null; },
+          getClient: function () { return global.AWorldsClient || null; },
+          openFileChooser: this._openFileChooser,
+          applyLocalAvatar: function (src) {
             const rig = scene.querySelector(self.data.rig);
-            const comp = rig && rig.components && rig.components['aw-avatar'];
-            return (comp && comp.data && comp.data.src) ? comp.data.src : '';
+            if (!rig || typeof rig.setAttribute !== 'function') return;
+            rig.setAttribute('aw-avatar', 'src', src || '');
           },
-          applyRemoteAvatar: function (peerId, url) {
+          applyRemoteAvatar: function (peerId, src) {
             const room = global.AWorldsRoom;
-            if (!room || typeof room.rig !== 'function') return;
-            const rigEl = room.rig(peerId);
-            if (!rigEl) return;
-            if (rigEl.components && rigEl.components['aw-avatar'] && typeof rigEl.components['aw-avatar'].load === 'function') {
-              rigEl.components['aw-avatar'].load(url);
-            } else if (typeof rigEl.setAttribute === 'function') {
-              rigEl.setAttribute('aw-avatar', 'src', url || '');
-            }
+            if (!room || typeof room.getPeerRig !== 'function') return;
+            const rig = room.getPeerRig(peerId);
+            if (!rig || typeof rig.setAttribute !== 'function') return;
+            rig.setAttribute('aw-avatar', 'src', src || '');
           },
           emitEvent: function (name, detail) {
-            if (typeof scene.emit === 'function') scene.emit(name, detail, false);
+            scene.emit(name, detail, false);
           },
           onStateChange: function () {
             self._syncMenu();
           }
         });
 
-        this._stopSharing = function () { self._controller.setShareMode('off'); };
-        this._onAvatarChange = function (e) {
-          if (e.target !== scene.querySelector(self.data.rig)) return;
-          if (e.detail && e.detail.name === 'aw-avatar' &&
-              e.detail.oldData && e.detail.newData &&
-              e.detail.oldData.src !== e.detail.newData.src) self._stopSharing();
-        };
         this._onClientChange = function (e) {
-          if (e.detail && e.detail.source === 'none') self._stopSharing();
+          if (!self._controller) return;
+          const client = global.AWorldsClient;
+          const avatarData = client && typeof client.getAvatarData === 'function'
+            ? client.getAvatarData()
+            : null;
+          self._controller.syncFromClient(e && e.detail ? e.detail : null, avatarData);
         };
         this._onPeerJoin = function (e) {
           const d = e && e.detail;
-          if (d && d.id) self._controller.handlePeerJoin(d.id);
+          if (d && d.id && self._controller) self._controller.handlePeerJoin(d.id);
+        };
+        this._onPeerChannelOpen = function (e) {
+          const d = e && e.detail;
+          if (d && d.id && self._controller) self._controller.handlePeerChannelOpen(d.id);
         };
         this._onPeerLeave = function (e) {
           const d = e && e.detail;
-          if (d && d.id) self._controller.handlePeerLeave(d.id);
+          if (d && d.id && self._controller) self._controller.handlePeerLeave(d.id);
         };
         this._onPeerBlock = function (e) {
           const d = e && e.detail;
-          if (d && d.id) self._controller.handlePeerBlock(d.id, !!d.blocked);
+          if (d && d.id && self._controller) self._controller.handlePeerBlock(d.id, !!d.blocked);
         };
         this._onPeerMessage = function (e) {
           const d = e && e.detail;
-          if (d && d.kind === 'avatar' && d.id) {
+          if (d && d.kind === 'avatar' && d.id && self._controller) {
             self._controller.handlePeerMessage(d.id, d.data);
           }
         };
         this._onRoomReady = function () {
           self._registerMenuPanel();
+          if (self._controller) self._controller.handleRoomReady();
+        };
+        this._onRoomDisconnect = function () {
+          if (self._controller) self._controller.handleRoomDisconnect();
         };
         this._onComponentInitialized = function (e) {
           if (e && e.detail && e.detail.name === 'aw-menu') {
             self._registerMenuPanel();
           }
         };
+        this._onSceneLoaded = function () {
+          self._registerMenuPanel();
+          self._syncInitialClient();
+        };
+
+        this._syncInitialClient = function () {
+          if (!self._controller) return;
+          const client = global.AWorldsClient;
+          if (client && typeof client.getState === 'function') {
+            const st = client.getState();
+            const avatarData = typeof client.getAvatarData === 'function' ? client.getAvatarData() : null;
+            self._controller.syncFromClient(st, avatarData);
+          } else {
+            self._controller.syncFromClient(null, null);
+          }
+        };
 
         scene.addEventListener('aw-peer-join', this._onPeerJoin);
-        scene.addEventListener('aw-room-disconnect', this._stopSharing);
-        scene.addEventListener('componentchanged', this._onAvatarChange);
+        scene.addEventListener('aw-peer-channel-open', this._onPeerChannelOpen);
+        scene.addEventListener('aw-room-disconnect', this._onRoomDisconnect);
         scene.addEventListener('aw-client-change', this._onClientChange);
         scene.addEventListener('aw-peer-leave', this._onPeerLeave);
         scene.addEventListener('aw-peer-block', this._onPeerBlock);
         scene.addEventListener('aw-peer-message', this._onPeerMessage);
         scene.addEventListener('aw-room-ready', this._onRoomReady);
         scene.addEventListener('componentinitialized', this._onComponentInitialized);
-        scene.addEventListener('loaded', this._onRoomReady);
+        scene.addEventListener('loaded', this._onSceneLoaded);
         this._registerMenuPanel();
+        if (scene.hasLoaded) {
+          this._syncInitialClient();
+        }
       },
 
       _registerMenuPanel: function () {
@@ -2564,17 +2820,17 @@
         if (menu && typeof menu.refresh === 'function') menu.refresh();
       },
 
-      setShareMode: function (mode, opts) {
-        return this._controller.setShareMode(mode, opts);
+      chooseFile: function () {
+        this._openFileChooser();
       },
-      acceptOffer: function (peerId) {
-        return this._controller.acceptOffer(peerId);
+      selectLocalAvatarFile: function (file) {
+        return this._controller.selectLocalAvatarFile(file);
       },
-      declineOffer: function (peerId) {
-        return this._controller.declineOffer(peerId);
+      selectLocalAvatarBytes: function (bytes, name) {
+        return this._controller.selectLocalAvatarBytes(bytes, name);
       },
-      resetPeerAvatar: function (peerId) {
-        return this._controller.resetPeerAvatar(peerId, false);
+      useGuest: function () {
+        return this._controller.useGuest();
       },
       getState: function () {
         return this._controller.getState();
@@ -2583,15 +2839,23 @@
       remove: function () {
         const scene = this.el;
         scene.removeEventListener('aw-peer-join', this._onPeerJoin);
-        scene.removeEventListener('aw-room-disconnect', this._stopSharing);
-        scene.removeEventListener('componentchanged', this._onAvatarChange);
+        scene.removeEventListener('aw-peer-channel-open', this._onPeerChannelOpen);
+        scene.removeEventListener('aw-room-disconnect', this._onRoomDisconnect);
         scene.removeEventListener('aw-client-change', this._onClientChange);
         scene.removeEventListener('aw-peer-leave', this._onPeerLeave);
         scene.removeEventListener('aw-peer-block', this._onPeerBlock);
         scene.removeEventListener('aw-peer-message', this._onPeerMessage);
         scene.removeEventListener('aw-room-ready', this._onRoomReady);
         scene.removeEventListener('componentinitialized', this._onComponentInitialized);
-        scene.removeEventListener('loaded', this._onRoomReady);
+        scene.removeEventListener('loaded', this._onSceneLoaded);
+        if (this._fileInput) {
+          this._fileInput.removeEventListener('change', this._onFileChange);
+          this._fileInput.removeEventListener('cancel', this._onFileCancel);
+          if (this._fileInput.parentNode) {
+            this._fileInput.parentNode.removeChild(this._fileInput);
+          }
+          this._fileInput = null;
+        }
         const menu = scene.components && scene.components['aw-menu'];
         if (menu && typeof menu.unregisterPanel === 'function') {
           menu.unregisterPanel('avatars');
@@ -2605,15 +2869,18 @@
   }
 
   global.AWorldsSharing = {
+    WIRE_VERSION,
     DEFAULT_BUDGETS,
     ALLOWED_EXTENSIONS,
     MAX_WIRE_JSON_BYTES,
-    validatePublicAvatarUrl,
+    parseAndValidateGlb,
     validateGlb,
     stripAndReconstructGlb,
     inspectImageBytes,
     stripImageMetadata,
     sha256Hex,
+    sanitizeAvatarName,
+    createLocalAvatarStore,
     createSharingController
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

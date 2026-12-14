@@ -3,10 +3,11 @@
 Standalone permissioned site-to-client protocol adapter (`window.AWorldsClient`) for A-Worlds sites.
 
 - **Classic browser script:** `libraries/client/client.js` (no bundler, no external dependencies, works with or without A-Frame).
-- **Auto-adapter:** on load in a top-level `http(s):` window, requests already-approved selections for the current origin and adapts them to `aw-avatar`, `aw-controls`, and `aw-menu` as components become ready.
+- **Auto-adapter:** on load in a top-level `http(s):` window, requests already-approved selections for the current origin and adapts them to `aw-avatar`, `aw-controls`, `aw-voice`, and `aw-menu` as components become ready.
+- **Local binary avatar delivery:** receives the user's single validated+stripped GLB/VRM binary from A-Worlds Helper, converts it to a memory-only `blob:` URL (revoking stale `blob:` URLs cleanly), applies it to local `[aw-avatar]`, and notifies `aw-sharing`. On revoke or Guest mode, immediately revokes the `blob:` URL and resets `[aw-avatar]` to `src=""` (floating guest robot head).
 - **No webpage-triggered permission prompts:** sites can only read what the user explicitly granted in trusted client UI (or manually imported via `window.AWorldsClient.apply(selection)`).
 - **No automatic portal placement:** an approved `destination` only adds that single entry to `aw-menu` saved sites; it never emits `aw-portal-place`.
-- **Zero secrets:** never requests, stores, logs, or forwards private keys, full browsing history, contact lists, or URL credentials.
+- **Zero secrets:** never requests, stores, logs, or forwards private keys, full browsing history, contact lists, local filesystem paths, or URL credentials.
 
 ## Minimal example
 
@@ -51,13 +52,13 @@ Optional script tag attributes:
   "type": "aw-client:request",
   "version": 1,
   "nonce": "0123456789abcdef0123456789abcdef",
-  "capabilities": ["avatar", "preferences", "destination"]
+  "capabilities": ["avatar", "preferences", "savedSites", "destination"]
 }
 ```
 
 - `version`: integer `1`.
 - `nonce`: 32 lowercase hexadecimal characters generated from 16 cryptographically random bytes (`crypto.getRandomValues`).
-- `capabilities`: subset of `["avatar", "preferences", "destination"]`.
+- `capabilities`: subset of `["avatar", "preferences", "savedSites", "destination"]`.
 
 ### 2. Client → Site response (reply or live push)
 
@@ -67,16 +68,23 @@ Optional script tag attributes:
   "version": 1,
   "nonce": "0123456789abcdef0123456789abcdef",
   "status": "ok",
+  "revision": 3,
   "selection": {
-    "avatar": { "url": "https://assets.example/eris-v6.glb" },
+    "avatar": {
+      "sha256": "0123...cdef",
+      "bytes": 124800,
+      "name": "eris.vrm",
+      "updatedAt": "2026-12-14T00:00:00.000Z",
+      "b64": "Z2xURgIAA..."
+    },
     "preferences": { "speed": 3.8, "snapAngle": 30 },
-    "destination": { "name": "Greenhouse", "url": "https://greenhouse.arteeh.com/" }
+    "savedSites": [{ "id": "site_1", "name": "Greenhouse", "url": "https://greenhouse.arteeh.com/" }]
   }
 }
 ```
 
 - `nonce` must strictly match the site's **latest** 32-hex nonce. Responses with missing, malformed, or stale nonces are ignored.
-- The extension may push additional `aw-client:response` messages reusing that latest `nonce` whenever the user updates per-origin grants or revokes access.
+- The extension pushes additional `aw-client:response` messages reusing that latest `nonce` whenever the user updates their avatar, settings, saved sites, per-origin grants, or revokes access.
 - `status` must be one of:
   - `'ok'` — authoritative snapshot of the current approved `selection` for this origin (any previously approved field omitted from a subsequent `'ok'` response reverts to guest / original site value).
   - `'denied'` — access denied for this origin; `selection` is ignored and defaults are restored.
@@ -95,15 +103,22 @@ Optional script tag attributes:
 
 If an extension content script injects after the page already sent its initial `aw-client:request`, it posts `aw-client:ready`. On `version === 1`, the site sends a fresh `aw-client:request` with a new `nonce` (invalidating any stale in-flight replies). A non-`1` `version` transitions status to `'incompatible'` and restores defaults without re-requesting.
 
+### 4. Site → Client gesture-guarded mutations (`aw-client:mutate`)
+
+On trusted origins, after a real user interaction (`pointerdown`, `mousedown`, `keydown`, `touchstart`, `click`, or `change`), sites may send `aw-client:mutate` for `update-preferences`, `add-saved-site`, `remove-saved-site`, `set-avatar`, and `clear-avatar`. The extension validates the payload, updates browser storage (and extension IndexedDB for avatar binaries), replies with `aw-client:mutate-reply`, and broadcasts the new snapshot to all open trusted tabs.
+
 ## Selection validation rules
 
 All fields in `selection` are optional (partial fields supported). Unknown top-level or nested keys (such as private keys, contacts, or history) are stripped and never stored or emitted.
 
 | Field | Rule |
 | --- | --- |
-| `avatar.url` | Valid `https://` URL, max 2048 chars, no credentials (`user:pass@`, `user@`, `@` in authority), no ASCII control chars. |
+| `avatar` | Valid binary GLB/VRM payload (`b64` or `Uint8Array` `data`), 4-byte aligned glTF 2.0 header, `<= 4 MiB`, 64-hex `sha256`, sanitized label `name` (`<= 48` chars, path stripped, no control chars). Remote HTTPS avatar URLs are rejected. |
 | `preferences.speed` | Finite number in `[1, 5]`. |
 | `preferences.snapAngle` | Exact number `15`, `30`, or `45`. |
+| `preferences.listenEnabled` | Boolean. |
+| `preferences.portalAudience` | One of `'only-me'`, `'friends'`, `'anyone-here'`. |
+| `savedSites` | Array of up to 128 `{ id, name, url }` entries with valid `https://` URLs and no credentials. |
 | `destination.name` | Trimmed string, `1–48` chars, no ASCII control chars. |
 | `destination.url` | Valid `https://` URL, max 2048 chars, no credentials, no ASCII control chars. |
 
@@ -111,15 +126,16 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 
 ## Adaptation to `aw-*` libraries
 
-- **`aw-avatar`**: updates `src` on local `[aw-avatar]` entities via `el.setAttribute('aw-avatar', 'src', url)`. Any `[aw-avatar]` on or inside `[aw-remote]` (remote visitors) is excluded and never modified.
+- **`aw-avatar`**: converts the validated local binary avatar to a `blob:` URL and updates `src` on local `[aw-avatar]` entities via `el.setAttribute('aw-avatar', 'src', blobUrl)`. Deduplicates by `sha256` to avoid unnecessary reloads when other settings change, and revokes stale `blob:` URLs cleanly. Any `[aw-avatar]` on or inside `[aw-remote]` (remote visitors) is excluded and never modified.
 - **`aw-controls`**: updates `speed` and/or `snapAngle` on `[aw-controls]` without touching site bounds or other properties. Original values are snapshotted per field right before the client first overrides that field; untouched fields and subsequent site-driven changes are never overwritten when no client preference is active.
-- **`aw-menu`**: adds an approved `destination` via `menu.addSite(url, name)` (idempotent by normalized URL). Never emits `aw-portal-place`.
+- **`aw-voice`**: applies `listenEnabled` preferences via `applyClientPreferences`.
+- **`aw-menu`**: syncs saved sites on trusted sites, registers the `Settings` tab, and adds an approved `destination` via `menu.addSite(url, name)` (idempotent by normalized URL). Never emits `aw-portal-place`.
 - **Late scenes & non-A-Frame pages**: watches `DOMContentLoaded`, `MutationObserver`, `loaded`, and `componentinitialized`, waiting until each component is initialized before applying queued selections. Pages without A-Frame or `<a-scene>` run cleanly with zero errors.
 
 ### Fallback, revocation, and saved site persistence
 
 - **Missing, denied, revoked, or incompatible client (and `reset()`):**
-  - Restores local `[aw-avatar]` to guest mode (`src: ''`, built-in robot) whenever the client had applied an avatar or received an explicit `denied` / `revoked` / `incompatible` / `reset()`.
+  - Immediately revokes any active extension avatar `blob:` URL and restores local `[aw-avatar]` to guest mode (`src: ''`, built-in floating robot head).
   - Restores any `aw-controls` `speed` / `snapAngle` fields previously overridden by the client back to the site's original values, then stops managing those fields so future site updates are preserved.
   - Drops any not-yet-applied `pendingDestination` (so a destination revoked before a late `<a-scene>` mounts is never added).
   - **Saved sites persist:** once an approved `destination` has been added to `aw-menu`, it lives in that origin's per-site saved-sites list (`localStorage`) and is **not** deleted when client access is revoked, denied, or reset. Visitors can forget it at any time in the in-scene menu.
@@ -129,13 +145,20 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 | Member | Description |
 | --- | --- |
 | `version` | Protocol version (`1`). |
-| `capabilities` | Frozen array `['avatar', 'preferences', 'destination']`. |
+| `capabilities` | Frozen array `['avatar', 'preferences', 'savedSites', 'destination']`. |
 | `request(options?)` | Sends a new `aw-client:request` with a fresh nonce. Optional `{ capabilities, timeoutMs }`. Returns `{ sent, nonce, capabilities, reason? }`. |
-| `apply(selection, options?)` | Validates and applies a manual import using the exact same `selection` shape. Merges partial fields by default; pass `{ replace: true }` to replace the full selection and restore omitted fields. Returns `{ ok, applied, rejected, state }`. |
-| `reset()` | Clears active client overrides, restores guest avatar and original overridden `aw-controls` preferences, drops pending unapplied destinations, and returns `getState()`. |
-| `getState()` | Returns a defensive snapshot `{ version, status, source, capabilities, selection, pendingDestination }`. |
+| `mutate(action, payload)` | Sends a gesture-guarded `aw-client:mutate` request on trusted origins. |
+| `setAvatar({ data, sha256, name })` | Persists a validated local GLB/VRM binary in A-Worlds Helper IndexedDB and broadcasts it across trusted tabs. |
+| `clearAvatar()` | Deletes the stored local avatar from A-Worlds Helper IndexedDB, revokes the `blob:` URL, resets to guest, and notifies all trusted tabs. |
+| `getAvatarData()` | Returns `{ data: Uint8Array, sha256, bytes, name, updatedAt, url }` for the active extension avatar, or `null`. |
+| `updatePreferences(patch)` | Updates movement/voice/portal preferences (extension-synced when trusted, `localStorage` fallback when guest). |
+| `saveSite(url, name)` / `removeSite(target)` | Adds or removes a synced saved site on trusted origins. |
+| `isTrusted()` | Returns `true` when connected to A-Worlds Helper on a trusted origin (`status === 'ok'`). |
+| `apply(selection, options?)` | Validates and applies a manual selection using the exact same `selection` shape. Merges partial fields by default; pass `{ replace: true }` to replace the full selection and restore omitted fields. |
+| `reset()` | Clears active client overrides, revokes active avatar `blob:` URL, restores guest avatar and original overridden `aw-controls` preferences, drops pending unapplied destinations. |
+| `getState()` | Returns a defensive snapshot `{ version, status, source, trusted, revision, capabilities, selection, pendingDestination }`. |
 | `sync()` | Re-scans the DOM and applies active state to any newly initialized `aw-*` components. |
 | `validateSelection(selection, capabilities?)` | Pure validation helper returning `{ ok, selection, rejected }`. |
-| `destroy()` | Removes listeners, disconnects DOM observers, and clears pending timers. |
+| `destroy()` | Removes listeners, disconnects DOM observers, revokes active `blob:` URL, and clears pending timers. |
 
 State transitions dispatch `aw-client-change` (`CustomEvent` with `detail` equal to `getState()`) on `window` and (if present) on `<a-scene>`.

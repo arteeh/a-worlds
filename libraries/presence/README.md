@@ -35,6 +35,7 @@ Vendor scripts (`socket.io-client@4.8.4`, `networked-aframe@0.14.3`, `open-easyr
 - `send(id, kind, data)` → `boolean` — direct-only send over the peer's negotiated ordered WebRTC data channel (`id: 64`, label `aw-room`). Accepts `portal | avatar | identity | voice` (`pose` is internal). Rejects envelopes over 16 KiB UTF-8 or when `bufferedAmount` backpressure threshold (64 KiB) is reached, returning `false` so callers retry.
 - `isBlocked(id)` → `boolean`
 - `setBlocked(id, bool)` → `boolean` — blocks send and receive (channel 64 and legacy NAF), hides remote rig and legacy helmet, and emits `aw-peer-block`.
+- `publishPortal(portal)` / `removePortal(portalKeyOrId)` / `getRoomPortals()` — optional relay-backed room cache helpers for `anyone-here` shared portals (graceful no-op on relays without portal cache support).
 - `connect(opts)` / `disconnect()` / `reconnect()` / `isReady()` / `room()` / `config()` — lifecycle and inspection helpers.
 
 ### Scene events
@@ -48,6 +49,8 @@ Vendor scripts (`socket.io-client@4.8.4`, `networked-aframe@0.14.3`, `open-easyr
 | `aw-peer-leave` | `{id}` | Peer departed; remote rig removed and channel closed. |
 | `aw-peer-message` | `{id, kind, data}` | Valid non-`pose` message arrived from a non-blocked peer. |
 | `aw-peer-block` | `{id, blocked}` | Local block state changed for `id`. |
+| `aw-room-portals-snapshot` | `{room, portals, incremental?}` | Relay delivered active `anyone-here` portals on room join or update. |
+| `aw-room-portal-remove` | `{portalKey, ownerId, id}` | Relay broadcast an explicit `anyone-here` portal removal. |
 
 ## Protocol, compatibility & safety
 

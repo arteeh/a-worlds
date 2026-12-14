@@ -2,7 +2,7 @@
 
 A-Worlds sites do not register with a central server. A site is just a URL.
 
-When an author wants directories, browsers, or portal pickers to describe a site before loading it, they can publish a small versioned JSON file (`world.json`) alongside the site. Anyone can also publish a static `directory.json` listing sites they recommend.
+When an author wants directories, browsers, or portal menus to describe a site before loading it, they can publish a small versioned JSON file (`world.json`) alongside the site. Anyone can also publish a static `directory.json` listing sites they recommend.
 
 ## Privacy and decentralization defaults
 

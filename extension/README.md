@@ -16,10 +16,10 @@ Opt-in Chrome Manifest V3 extension that keeps your local GLB/VRM avatar, moveme
 | `manifest.json` | MV3 manifest (`optional_host_permissions: ["https://*/*"]`, no global content scripts). |
 | `worker.js` | MV3 module service worker; sets `chrome.storage.local` to `TRUSTED_CONTEXTS`, wires `keystore.js` and `avatar-store.js`, and reconciles scripts on startup and permission removal. |
 | `content.js` | Self-contained `ISOLATED`-world bridge for `window.postMessage` (`aw-client:*` and `aw-identity:*`), top window only, idempotent, with trusted user-gesture guard for mutations. |
-| `popup.html`, `popup.css`, `popup.js` | Trusted popup UI for per-site trust grants, guest mode, account creation/friends, and JSON export/import/delete. |
+| `popup.html`, `popup.css`, `popup.js` | Minimal background-helper popup UI for current-site trust, guest mode, pending friend requests, and collapsed sections for trusted sites & lists, account & public profile, and backup & reset. |
 | `lib/avatar-store.js` | IndexedDB (`aw-avatar-store`) and in-memory store keyed by `sha256` for ordered local GLB/VRM avatar binaries with no central size cap. |
 | `lib/protocol.js` | Protocol constants, HTTPS/no-credentials URL validation, binary avatar selection sanitizer, exact-origin & sender checks, mutation parsing. |
-| `lib/state.js` | Pure local state model (schema v3: lightweight avatar metadata, comfort preferences, saved sites, per-origin grants, guest mode, contacts, export/import/delete, and legacy migration). |
+| `lib/state.js` | Pure local state model (schema v5: lightweight avatar metadata, full in-game preferences including `showPortals`, `personalSpaceEnabled`, and `avatarFilter`, saved sites, per-origin grants, guest mode, contacts, export/import/delete, and backward-compatible migration from schemas 1–4). |
 | `lib/controller.js` | Serialized worker orchestration for page requests, gesture-guarded mutations (`update-preferences`, `add-saved-site`, `remove-saved-site`, `set-avatar`, `clear-avatar`), and cross-tab broadcasts. |
 
 ## Install unpacked in Chrome

@@ -40,7 +40,8 @@ Shared locomotion and input component (`aw-controls`) for A-Worlds player rigs. 
 | --- | --- |
 | Keyboard `WASD` / Arrow keys | Camera-relative horizontal movement (`Shift` multiplies by `runMultiplier`). Ignored when typing in editable fields or holding modifier keys (`Ctrl`/`Meta`/`Alt`). |
 | Keyboard `Space` | Single jump when grounded (ignores held repeats, airborne presses, focused editable fields, modifiers, and open menus; calls `preventDefault()` when consumed to avoid page scroll). |
-| Touch `#joy` (`#knob`) | On-screen circular thumbstick (preserves existing Hub/Greenhouse `#joy` markup and late `DOMContentLoaded` binding). Touch jumping is disabled initially (no mobile jump button is added). |
+| Touch `#joy` (`#knob`) | On-screen circular thumbstick (preserves existing Hub/Greenhouse `#joy` markup and late `DOMContentLoaded` binding). |
+| Touch quick double-tap (canvas) | Single jump when grounded and `doubleTapJump` is enabled (two quick stationary taps on the scene canvas within 320 ms and 48 px; ignores `#joy`, UI controls, look drags, open menus, and VR mode). |
 | Left VR controller thumbstick | Camera-relative locomotion with radial deadzone (`thumbstickmoved`, with WebXR `axismove` fallback). |
 | Right VR controller thumbstick | Head-relative snap turn (`snapAngle` degrees around world head XZ, latched until release below `snapRelease`). |
 | Right VR controller `A` button | Single jump when grounded (`abuttondown` / `abuttonup`; ignores repeats, airborne presses, and open menus). |
@@ -60,7 +61,8 @@ Controller discovery auto-detects `#left`/`#right`, `#left-hand`/`#right-hand`, 
 | `snapAngle` | `number` | `30` | Degrees turned per snap. |
 | `snapThreshold` | `number` | `0.75` | Horizontal stick magnitude required to trigger a snap. |
 | `snapRelease` | `number` | `0.3` | Stick magnitude below which the snap latch resets. |
-| `jump` | `boolean` | `true` | Enable jumping with desktop `Space` and VR right-controller `A`. |
+| `jump` | `boolean` | `true` | Enable jumping with desktop `Space`, mobile canvas double-tap, and VR right-controller `A`. |
+| `doubleTapJump` | `boolean` | `true` | Enable quick double-tap jump on touch devices (ignored while `jump` is `false`, in VR, on `#joy`, or on UI controls). |
 | `jumpSpeed` | `number` | `4.5` | Initial upward takeoff speed in meters per second. |
 | `gravity` | `number` | `12` | Downward gravitational acceleration in meters per second squared (frame-rate independent). |
 | `leftHand` | `string` | `""` | Optional selector override for the left controller entity. |

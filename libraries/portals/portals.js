@@ -28,28 +28,452 @@
   const RETURN_STORAGE_KEY = 'aw-portals:last-nav';
   const STYLE_ID = 'aw-portals-styles';
 
-  const COLOR_VALID = '#6ef7cf';
-  const COLOR_VALID_GLOW = '#29d9a8';
+  const PORTAL_WIDTH = 1.5;
+  const PORTAL_HEIGHT = 2.0;
+  const PORTAL_RX = PORTAL_WIDTH * 0.5;
+  const PORTAL_RY = PORTAL_HEIGHT * 0.5;
+  const PORTAL_CENTER_Y = PORTAL_RY;
+  const PORTAL_GLB_PATH = '/portal.glb';
+  const PORTAL_GLB_TIMEOUT_MS = 8000;
+  const PORTAL_GLB_MISSING_TTL_MS = 300000;
+  const PORTAL_GLB_CACHE_LIMIT = 24;
+  const PORTAL_PARTICLE_COUNT = 96;
+
+  const COLOR_VALID = '#5ef5cf';
   const COLOR_SHARED = '#63b3ff';
-  const COLOR_INVALID = '#ff5c6c';
-  const COLOR_FRAME = '#1a2a3a';
+  const COLOR_INVALID = '#ff485e';
   const MAX_OWNER_LABEL_LENGTH = 32;
   const MAX_REMOTE_COORD = 10000;
   const MAX_TERRAIN_DELTA = 2.5;
 
+  const PORTAL_PALETTES = [
+    { name: 'cyan-indigo', primary: '#00f0ff', secondary: '#5548ff', core: '#e4ffff' },
+    { name: 'emerald-aqua', primary: '#12f7a8', secondary: '#00b4f0', core: '#e2fff4' },
+    { name: 'magenta-violet', primary: '#ff3fd5', secondary: '#7b30ff', core: '#ffe0f8' },
+    { name: 'solar-coral', primary: '#ff9d2e', secondary: '#ff2e68', core: '#fff3d6' },
+    { name: 'starlight-ice', primary: '#9f63ff', secondary: '#3be0ff', core: '#f0e6ff' },
+    { name: 'rose-gold', primary: '#ff5288', secondary: '#ffc04d', core: '#ffe6ef' },
+    { name: 'cobalt-teal', primary: '#2e90ff', secondary: '#14f5cc', core: '#dff5ff' },
+    { name: 'aurora-jade', primary: '#7dff40', secondary: '#00cfa3', core: '#eeffdf' },
+    { name: 'orchid-prism', primary: '#e34aff', secondary: '#00dcff', core: '#fae4ff' },
+    { name: 'amber-amethyst', primary: '#ffc63e', secondary: '#b342ff', core: '#fff6db' }
+  ];
+
   const REASON_MESSAGES = {
     ok: '',
-    'invalid-point': 'Aim at a valid ground surface.',
-    'invalid-terrain': 'Portal position is not on valid terrain.',
-    'aim-ground': 'Aim down toward the ground to place.',
-    'too-close': 'Too close to you — step back or aim further.',
-    'too-far': 'Too far away — aim closer.',
-    'out-of-bounds': 'Outside allowed site bounds.',
-    'spawn-point': 'Cannot place a portal on a spawn point.',
-    person: 'Cannot place a portal on a person.',
+    'invalid-point': 'Aim at clear ground.',
+    'invalid-terrain': 'Not on valid terrain.',
+    'aim-ground': 'Aim toward the ground.',
+    'too-close': 'Too close \u2014 step back.',
+    'too-far': 'Too far \u2014 aim closer.',
+    'out-of-bounds': 'Outside site bounds.',
+    'spawn-point': 'Too close to spawn.',
+    person: 'Too close to a person.',
     'portal-overlap': 'Too close to another portal.',
     'max-remote-portals': 'Maximum remote portals reached.'
   };
+
+  const PORTAL_COMMON_VERT = [
+    'varying vec2 vUv;',
+    'varying vec3 vViewLocal;',
+    'void main() {',
+    '  vUv = uv;',
+    '  vec4 worldPos = modelMatrix * vec4(position, 1.0);',
+    '  vec3 toCam = cameraPosition - worldPos.xyz;',
+    '  vec3 axisX = normalize(vec3(modelMatrix[0][0], modelMatrix[0][1], modelMatrix[0][2]));',
+    '  vec3 axisY = normalize(vec3(modelMatrix[1][0], modelMatrix[1][1], modelMatrix[1][2]));',
+    '  vec3 axisZ = normalize(vec3(modelMatrix[2][0], modelMatrix[2][1], modelMatrix[2][2]));',
+    '  vViewLocal = vec3(dot(toCam, axisX), dot(toCam, axisY), dot(toCam, axisZ));',
+    '  gl_Position = projectionMatrix * viewMatrix * worldPos;',
+    '}'
+  ].join('\n');
+
+  const PORTAL_INTERIOR_FRAG = [
+    'uniform float uTime;',
+    'uniform vec3 uColorA;',
+    'uniform vec3 uColorB;',
+    'uniform vec3 uColorCore;',
+    'uniform float uHover;',
+    'uniform float uSelected;',
+    'uniform float uOpacity;',
+    'uniform float uSeed;',
+    'varying vec2 vUv;',
+    'varying vec3 vViewLocal;',
+    'float hash21(vec2 p) {',
+    '  p = fract(p * vec2(123.34, 456.21));',
+    '  p += dot(p, p + 45.32);',
+    '  return fract(p.x * p.y);',
+    '}',
+    'float vnoise(vec2 p) {',
+    '  vec2 i = floor(p);',
+    '  vec2 f = fract(p);',
+    '  vec2 u = f * f * (3.0 - 2.0 * f);',
+    '  float a = hash21(i);',
+    '  float b = hash21(i + vec2(1.0, 0.0));',
+    '  float c = hash21(i + vec2(0.0, 1.0));',
+    '  float d = hash21(i + vec2(1.0, 1.0));',
+    '  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);',
+    '}',
+    'float fbm(vec2 p) {',
+    '  float v = 0.0;',
+    '  float amp = 0.5;',
+    '  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);',
+    '  for (int i = 0; i < 4; i++) {',
+    '    v += amp * vnoise(p);',
+    '    p = rot * p * 2.04 + vec2(1.7, 9.2);',
+    '    amp *= 0.5;',
+    '  }',
+    '  return v;',
+    '}',
+    'vec2 rotate2(vec2 v, float a) {',
+    '  float c = cos(a);',
+    '  float s = sin(a);',
+    '  return vec2(v.x * c - v.y * s, v.x * s + v.y * c);',
+    '}',
+    'void main() {',
+    '  vec2 p = vUv * 2.0 - 1.0;',
+    '  float r = length(p);',
+    '  if (r > 1.0) discard;',
+    '  float edgeMask = 1.0 - smoothstep(0.945, 1.0, r);',
+    '  vec3 vd = normalize(vViewLocal + vec3(0.0, 0.0, 0.0001));',
+    '  vec2 parallax = clamp(vd.xy / max(abs(vd.z), 0.35), -1.0, 1.0) * 0.14;',
+    '  vec2 q = p + parallax * (1.0 - r * r);',
+    '  float qr = length(q);',
+    '  float t = uTime * (0.58 + uHover * 0.22 + uSelected * 0.12) + uSeed * 19.37;',
+    '  float twist1 = (1.0 - smoothstep(0.0, 1.15, qr)) * 2.8 - t * 0.62;',
+    '  vec2 sw1 = rotate2(q, twist1) * 2.35 + vec2(t * 0.14, -t * 0.11);',
+    '  float n1 = fbm(sw1);',
+    '  vec2 warp = vec2(n1 - 0.5, fbm(sw1 + vec2(3.1, 1.9)) - 0.5);',
+    '  float twist2 = (1.0 - smoothstep(0.0, 1.1, qr)) * 4.2 + t * 0.36;',
+    '  vec2 sw2 = rotate2(q + parallax * 0.35, twist2) * 3.1 + warp * 2.15;',
+    '  float n2 = fbm(sw2);',
+    '  float ang = atan(q.y, q.x);',
+    '  float centerSmooth = smoothstep(0.04, 0.34, qr);',
+    '  float spiralWave = sin(ang * 3.0 + (1.0 - qr) * 6.8 - t * 2.1 + n1 * 4.2);',
+    '  float caustic = pow(0.5 + 0.5 * spiralWave, 3.0) * centerSmooth;',
+    '  float ripple = 0.5 + 0.5 * sin(qr * 13.0 - t * 2.4 + n2 * 3.2);',
+    '  vec3 deepBase = mix(uColorB, uColorA, 0.3) * 0.11 + vec3(0.018, 0.022, 0.052);',
+    '  vec3 nebula = mix(uColorB, uColorA, smoothstep(0.20, 0.80, n1 * 0.60 + n2 * 0.40));',
+    '  vec3 col = mix(deepBase, nebula * 0.80, smoothstep(0.16, 0.84, n2 * 0.72 + 0.28 * ripple));',
+    '  col += mix(uColorA, uColorCore, 0.48) * caustic * (0.44 + 0.24 * smoothstep(0.2, 0.9, qr));',
+    '  float coreWell = exp(-qr * qr * 4.6) * (0.36 + 0.12 * sin(t * 2.0 + n1 * 3.0));',
+    '  col += mix(uColorB, uColorCore, 0.58) * coreWell;',
+    '  vec2 starGrid = rotate2(p + parallax * 1.6, -t * 0.08) * 13.5 + vec2(uSeed * 7.0, 3.0);',
+    '  vec2 starCell = floor(starGrid);',
+    '  vec2 starF = fract(starGrid) - 0.5;',
+    '  float starRand = hash21(starCell + vec2(uSeed * 19.0, 7.0));',
+    '  float star = step(0.86, starRand) * exp(-dot(starF, starF) * 44.0) * (0.55 + 0.45 * sin(t * 4.2 + starRand * 30.0));',
+    '  col += uColorCore * star * 0.85 * (1.0 - smoothstep(0.66, 0.98, r));',
+    '  float innerRim = smoothstep(0.62, 0.98, r);',
+    '  float innerPulse = 0.86 + 0.14 * sin(ang * 4.0 - t * 2.5);',
+    '  col += mix(uColorA, uColorCore, 0.35) * innerRim * innerRim * 0.76 * innerPulse;',
+    '  col *= 1.0 + uHover * 0.18 + uSelected * 0.14;',
+    '  float alpha = edgeMask * mix(0.88, 0.98, innerRim) * uOpacity;',
+    '  gl_FragColor = vec4(col, alpha);',
+    '}'
+  ].join('\n');
+
+  const PORTAL_RIM_VERT = [
+    'varying vec2 vUv;',
+    'void main() {',
+    '  vUv = uv;',
+    '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+    '}'
+  ].join('\n');
+
+  const PORTAL_RIM_FRAG = [
+    'uniform float uTime;',
+    'uniform vec3 uColorA;',
+    'uniform vec3 uColorB;',
+    'uniform vec3 uColorCore;',
+    'uniform float uHover;',
+    'uniform float uSelected;',
+    'uniform float uOpacity;',
+    'uniform float uSeed;',
+    'uniform vec2 uPlaneSize;',
+    'uniform vec2 uRadii;',
+    'varying vec2 vUv;',
+    'void main() {',
+    '  vec2 pos = (vUv - 0.5) * uPlaneSize;',
+    '  vec2 norm = pos / uRadii;',
+    '  float r = length(norm);',
+    '  vec2 grad = pos / (uRadii * uRadii);',
+    '  float safeGrad = max(length(grad), 0.55);',
+    '  float signedDist = (r - 1.0) / safeGrad;',
+    '  float dist = abs(signedDist);',
+    '  float ang = atan(norm.y, norm.x);',
+    '  float t = uTime + uSeed * 6.2831;',
+    '  float wave1 = 0.5 + 0.5 * sin(ang * 3.0 - t * 2.3);',
+    '  float wave2 = 0.5 + 0.5 * sin(ang * 5.0 + t * 3.2 + 1.3);',
+    '  float shimmer = 0.90 + 0.10 * sin(ang * 11.0 - t * 5.8);',
+    '  float boost = 1.0 + uHover * 0.24 + uSelected * 0.16;',
+    '  float coreWidth = (0.015 + 0.006 * wave1 + 0.004 * uHover + 0.003 * uSelected);',
+    '  float core = exp(-pow(dist / coreWidth, 2.0)) * (0.94 + 0.28 * wave2);',
+    '  float off1 = 0.023 * sin(ang * 4.0 - t * 2.5) + 0.011 * cos(ang * 7.0 + t * 1.9);',
+    '  float strand1 = exp(-pow(abs(signedDist - off1) / 0.012, 2.0)) * (0.72 + 0.28 * wave1);',
+    '  float off2 = -0.020 * sin(ang * 3.0 + t * 2.1 + 0.8);',
+    '  float strand2 = exp(-pow(abs(signedDist - off2) / 0.010, 2.0)) * 0.52;',
+    '  float outerBias = mix(0.55, 1.0, smoothstep(-0.04, 0.04, signedDist));',
+    '  float halo = (exp(-dist / 0.068) * 0.50 + exp(-dist / 0.175) * 0.19) * outerBias * (0.9 + 0.1 * sin(t * 2.0));',
+    '  float edgeFadeX = smoothstep(0.0, 0.12, vUv.x) * smoothstep(0.0, 0.12, 1.0 - vUv.x);',
+    '  float edgeFadeY = smoothstep(0.0, 0.10, vUv.y) * smoothstep(0.0, 0.10, 1.0 - vUv.y);',
+    '  float groundFade = smoothstep(-uRadii.y - 0.10, -uRadii.y + 0.02, pos.y);',
+    '  float env = edgeFadeX * edgeFadeY * groundFade * shimmer * boost * uOpacity;',
+    '  vec3 rimCol = mix(uColorA, uColorB, 0.5 + 0.5 * sin(ang * 2.0 - t * 0.95));',
+    '  vec3 col = rimCol * (halo + strand2 * 0.95)',
+    '    + mix(uColorB, uColorCore, 0.42) * strand1',
+    '    + mix(rimCol, uColorCore, 0.56) * core;',
+    '  col *= env;',
+    '  if (max(col.r, max(col.g, col.b)) < 0.002) discard;',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  const PORTAL_TUBE_VERT = [
+    'varying vec2 vUv;',
+    'varying vec3 vNormalW;',
+    'varying vec3 vViewW;',
+    'void main() {',
+    '  vUv = uv;',
+    '  vec4 worldPos = modelMatrix * vec4(position, 1.0);',
+    '  vNormalW = normalize(mat3(modelMatrix) * normal);',
+    '  vViewW = normalize(cameraPosition - worldPos.xyz);',
+    '  gl_Position = projectionMatrix * viewMatrix * worldPos;',
+    '}'
+  ].join('\n');
+
+  const PORTAL_TUBE_FRAG = [
+    'uniform float uTime;',
+    'uniform vec3 uColorA;',
+    'uniform vec3 uColorB;',
+    'uniform vec3 uColorCore;',
+    'uniform float uHover;',
+    'uniform float uSelected;',
+    'uniform float uOpacity;',
+    'uniform float uSeed;',
+    'varying vec2 vUv;',
+    'varying vec3 vNormalW;',
+    'varying vec3 vViewW;',
+    'void main() {',
+    '  float ndotv = abs(dot(normalize(vNormalW), normalize(vViewW)));',
+    '  float core = pow(ndotv, 1.35);',
+    '  float t = uTime + uSeed * 6.2831;',
+    '  float pulse = 0.72 + 0.28 * sin(vUv.x * 25.1327 - t * 3.4);',
+    '  vec3 col = mix(uColorA, uColorB, 0.5 + 0.5 * sin(vUv.x * 12.5664 - t * 1.1));',
+    '  col = mix(col, uColorCore, core * 0.65) * core * pulse * (0.95 + uHover * 0.35 + uSelected * 0.45) * uOpacity;',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  const PORTAL_GROUND_FRAG = [
+    'uniform float uTime;',
+    'uniform vec3 uColorA;',
+    'uniform vec3 uColorB;',
+    'uniform float uHover;',
+    'uniform float uSelected;',
+    'uniform float uOpacity;',
+    'uniform float uSeed;',
+    'varying vec2 vUv;',
+    'void main() {',
+    '  vec2 p = vUv * 2.0 - 1.0;',
+    '  float r = length(vec2(p.x / 0.88, p.y / 0.62));',
+    '  if (r > 1.0) discard;',
+    '  float t = uTime + uSeed * 6.2831;',
+    '  float ang = atan(p.y, p.x);',
+    '  float pool = exp(-r * r * 3.8) * (0.62 + 0.14 * sin(t * 2.0));',
+    '  float ring = exp(-pow((r - 0.56) / 0.14, 2.0)) * (0.30 + 0.12 * sin(ang * 4.0 - t * 2.2));',
+    '  float edge = 1.0 - smoothstep(0.72, 1.0, r);',
+    '  vec3 col = mix(uColorA, uColorB, 0.5 + 0.5 * sin(ang * 2.0 + t * 0.7));',
+    '  col *= (pool + ring) * edge * (0.72 + uHover * 0.25 + uSelected * 0.35) * uOpacity;',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  const PORTAL_SPARKS_VERT = [
+    'attribute float aPhase;',
+    'attribute float aSpeed;',
+    'attribute float aOffset;',
+    'attribute float aSize;',
+    'attribute float aMix;',
+    'attribute float aMode;',
+    'uniform float uTime;',
+    'uniform float uHover;',
+    'uniform float uSelected;',
+    'uniform float uOpacity;',
+    'uniform vec2 uRadii;',
+    'varying float vAlpha;',
+    'varying float vMix;',
+    'void main() {',
+    '  float t = uTime * (1.0 + uHover * 0.25 + uSelected * 0.2);',
+    '  vec3 pos;',
+    '  float alpha = 1.0;',
+    '  if (aMode < 0.5) {',
+    '    float ang = aPhase + t * aSpeed;',
+    '    float radialWobble = aOffset + 0.045 * sin(ang * 3.0 + t * 1.9 + aPhase * 5.0);',
+    '    pos.x = (uRadii.x + radialWobble) * cos(ang);',
+    '    pos.y = uRadii.y + (uRadii.y + radialWobble) * sin(ang);',
+    '    pos.z = 0.11 * sin(ang * 2.0 - t * 1.7 + aPhase * 7.0);',
+    '    pos.y = max(0.03, pos.y);',
+    '    alpha = 0.55 + 0.45 * sin(t * 3.6 + aPhase * 17.0);',
+    '  } else {',
+    '    float life = fract(t * abs(aSpeed) * 0.22 + aPhase);',
+    '    float baseAng = aPhase * 6.2831853;',
+    '    vec2 dir = vec2(cos(baseAng), sin(baseAng));',
+    '    pos.x = (uRadii.x + aOffset * 0.45) * dir.x + dir.x * life * 0.22 + 0.06 * sin(life * 9.0 + aPhase * 11.0);',
+    '    pos.y = uRadii.y + (uRadii.y + aOffset * 0.45) * dir.y + life * 0.52;',
+    '    pos.z = (aMix - 0.5) * 0.26 + 0.08 * cos(life * 7.0 + aPhase * 13.0);',
+    '    pos.y = max(0.03, pos.y);',
+    '    alpha = sin(life * 3.14159265) * (0.65 + 0.35 * sin(t * 5.0 + aPhase * 23.0));',
+    '  }',
+    '  vAlpha = alpha * uOpacity * (0.88 + uHover * 0.25 + uSelected * 0.35);',
+    '  vMix = aMix;',
+    '  vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);',
+    '  gl_Position = projectionMatrix * mvPosition;',
+    '  float dist = max(-mvPosition.z, 0.75);',
+    '  gl_PointSize = clamp(aSize * (230.0 / dist) * (1.0 + uHover * 0.15), 2.0, 26.0);',
+    '}'
+  ].join('\n');
+
+  const PORTAL_SPARKS_FRAG = [
+    'uniform vec3 uColorA;',
+    'uniform vec3 uColorB;',
+    'uniform vec3 uColorCore;',
+    'varying float vAlpha;',
+    'varying float vMix;',
+    'void main() {',
+    '  vec2 uv = gl_PointCoord - 0.5;',
+    '  float r2 = dot(uv, uv) * 4.0;',
+    '  if (r2 > 1.0) discard;',
+    '  float core = exp(-r2 * 7.5);',
+    '  float glow = exp(-r2 * 2.2) * 0.65;',
+    '  vec3 baseCol = mix(uColorA, uColorB, vMix);',
+    '  vec3 col = mix(baseCol, uColorCore, core * 0.85) * (core + glow) * vAlpha;',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  const PORTAL_SELECT_HALO_FRAG = [
+    'uniform float uTime;',
+    'uniform vec3 uColor;',
+    'uniform float uIntensity;',
+    'uniform vec2 uPlaneSize;',
+    'uniform vec2 uRadii;',
+    'varying vec2 vUv;',
+    'void main() {',
+    '  if (uIntensity < 0.01) discard;',
+    '  vec2 pos = (vUv - 0.5) * uPlaneSize;',
+    '  vec2 norm = pos / uRadii;',
+    '  float r = length(norm);',
+    '  vec2 grad = pos / (uRadii * uRadii);',
+    '  float safeGrad = max(length(grad), 0.55);',
+    '  float dist = abs(r - 1.0) / safeGrad;',
+    '  float ang = atan(norm.y, norm.x);',
+    '  float pulse = 0.86 + 0.14 * sin(uTime * 3.4 + ang * 2.0);',
+    '  float line = exp(-pow(dist / 0.011, 2.0)) * 0.88;',
+    '  float halo = exp(-dist / 0.042) * 0.30;',
+    '  float edgeFadeX = smoothstep(0.0, 0.08, vUv.x) * smoothstep(0.0, 0.08, 1.0 - vUv.x);',
+    '  float edgeFadeY = smoothstep(0.0, 0.08, vUv.y) * smoothstep(0.0, 0.08, 1.0 - vUv.y);',
+    '  float intensity = (line + halo) * pulse * uIntensity * edgeFadeX * edgeFadeY;',
+    '  if (intensity < 0.004) discard;',
+    '  vec3 col = mix(uColor, vec3(1.0), line * 0.45) * intensity;',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  const PREVIEW_GHOST_FRAG = [
+    'uniform float uTime;',
+    'uniform vec3 uColor;',
+    'uniform float uInvalid;',
+    'uniform vec2 uPlaneSize;',
+    'uniform vec2 uRadii;',
+    'varying vec2 vUv;',
+    'void main() {',
+    '  vec2 pos = (vUv - 0.5) * uPlaneSize;',
+    '  vec2 norm = pos / uRadii;',
+    '  float r = length(norm);',
+    '  vec2 grad = pos / (uRadii * uRadii);',
+    '  float safeGrad = max(length(grad), 0.55);',
+    '  float dist = abs(r - 1.0) / safeGrad;',
+    '  float ang = atan(norm.y, norm.x);',
+    '  float inside = 1.0 - smoothstep(0.96, 1.0, r);',
+    '  float scan = 0.5 + 0.5 * sin(pos.y * 12.0 - uTime * 3.5);',
+    '  float veil = inside * (0.11 + 0.06 * scan + 0.08 * uInvalid);',
+    '  float ring = exp(-pow(dist / 0.018, 2.0)) * (0.95 + 0.15 * sin(ang * 4.0 - uTime * 3.0));',
+    '  float halo = exp(-dist / 0.075) * 0.36;',
+    '  float edgeFadeX = smoothstep(0.0, 0.08, vUv.x) * smoothstep(0.0, 0.08, 1.0 - vUv.x);',
+    '  float edgeFadeY = smoothstep(0.0, 0.08, vUv.y) * smoothstep(0.0, 0.08, 1.0 - vUv.y);',
+    '  float alpha = clamp((veil + ring + halo) * edgeFadeX * edgeFadeY, 0.0, 0.96);',
+    '  if (alpha < 0.008) discard;',
+    '  vec3 col = mix(uColor, vec3(1.0), ring * 0.45);',
+    '  gl_FragColor = vec4(col, alpha);',
+    '}'
+  ].join('\n');
+
+  function hexToVec3(hex) {
+    const clean = typeof hex === 'string' ? hex.replace('#', '').trim() : '';
+    let n = parseInt(clean, 16);
+    if (clean.length === 3) {
+      const r3 = (n >> 8) & 15;
+      const g3 = (n >> 4) & 15;
+      const b3 = n & 15;
+      return new THREE.Vector3((r3 * 17) / 255, (g3 * 17) / 255, (b3 * 17) / 255);
+    }
+    if (!Number.isFinite(n) || clean.length !== 6) {
+      n = 0x5ef5cf;
+    }
+    return new THREE.Vector3(
+      ((n >> 16) & 255) / 255,
+      ((n >> 8) & 255) / 255,
+      (n & 255) / 255
+    );
+  }
+
+  function hslToHex(h, s, l) {
+    const hue = ((h % 1) + 1) % 1;
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const hue2rgb = function (t) {
+      let tt = t;
+      if (tt < 0) tt += 1;
+      if (tt > 1) tt -= 1;
+      if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+      if (tt < 1 / 2) return q;
+      if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+      return p;
+    };
+    const r = Math.round(hue2rgb(hue + 1 / 3) * 255);
+    const g = Math.round(hue2rgb(hue) * 255);
+    const b = Math.round(hue2rgb(hue - 1 / 3) * 255);
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
+  function rgbToHsl(r, g, b) {
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) * 0.5;
+    let h = 0;
+    let s = 0;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return { h, s, l };
+  }
+
+  function createPaletteFromHex(hex) {
+    if (typeof hex !== 'string' || !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex.trim())) {
+      return null;
+    }
+    const v = hexToVec3(hex);
+    const hsl = rgbToHsl(v.x, v.y, v.z);
+    const secondary = hslToHex(hsl.h + 0.14, Math.min(1, Math.max(0.7, hsl.s)), Math.min(0.62, Math.max(0.45, hsl.l)));
+    const core = hslToHex(hsl.h, Math.min(0.6, hsl.s), 0.92);
+    return { name: 'custom', primary: hex.trim(), secondary, core };
+  }
 
   function validatePortalUrl(rawUrl, options) {
     const allowLocalhost = options && options.allowLocalhost === true;
@@ -263,21 +687,23 @@
     if (THREE.SRGBColorSpace) {
       tex.colorSpace = THREE.SRGBColorSpace;
     }
+    tex.anisotropy = 4;
     tex.needsUpdate = true;
     return { texture: tex, canvas, ctx };
   }
 
   function drawRoundedRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w * 0.5, h * 0.5);
     ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
     ctx.closePath();
   }
 
@@ -288,6 +714,70 @@
       str = str.slice(0, -1);
     }
     return str + '\u2026';
+  }
+
+  function drawPortalNameplate(ctx, w, h, data) {
+    ctx.clearRect(0, 0, w, h);
+
+    const padX = 18;
+    const padY = 14;
+    const boxW = w - padX * 2;
+    const boxH = h - padY * 2;
+    const radius = Math.min(34, boxH * 0.42);
+
+    drawRoundedRect(ctx, padX, padY, boxW, boxH, radius);
+    ctx.fillStyle = data.isSelected ? 'rgba(10, 16, 28, 0.86)' : 'rgba(8, 13, 24, 0.72)';
+    ctx.fill();
+
+    ctx.lineWidth = data.isSelected ? 3.5 : 2;
+    ctx.strokeStyle = data.accent || COLOR_VALID;
+    ctx.globalAlpha = data.isSelected ? 0.92 : 0.52;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    ctx.font = '600 36px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    let headline = data.title || 'Portal';
+    if (data.ownerLabel) {
+      headline = headline + ' \u00b7 ' + data.ownerLabel;
+    } else if (data.isShared && data.audienceLabel) {
+      headline = headline + ' \u00b7 ' + data.audienceLabel;
+    }
+    ctx.fillStyle = '#f5f9ff';
+    ctx.fillText(truncateText(ctx, headline, boxW - 56), w * 0.5, padY + boxH * 0.35);
+
+    ctx.font = '500 24px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    let subline = data.origin || '';
+    if (data.expiringSoon && data.countdown) {
+      subline = subline + ' \u00b7 ' + data.countdown;
+    }
+    ctx.fillStyle = data.expiringSoon ? '#ffc175' : (data.accent || '#a4ffe8');
+    ctx.fillText(truncateText(ctx, subline, boxW - 56), w * 0.5, padY + boxH * 0.71);
+  }
+
+  function drawPreviewReasonPill(ctx, w, h, message) {
+    ctx.clearRect(0, 0, w, h);
+    if (!message) return;
+
+    const padX = 16;
+    const padY = 12;
+    const boxW = w - padX * 2;
+    const boxH = h - padY * 2;
+
+    drawRoundedRect(ctx, padX, padY, boxW, boxH, boxH * 0.45);
+    ctx.fillStyle = 'rgba(46, 10, 18, 0.88)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = COLOR_INVALID;
+    ctx.stroke();
+
+    ctx.font = '600 28px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillStyle = '#ffc0c8';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(truncateText(ctx, message, boxW - 48), w * 0.5, h * 0.5 + 1);
   }
 
   function drawPortalCard(ctx, w, h, data) {
@@ -312,10 +802,10 @@
     ctx.font = '600 24px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
     const badgeW = Math.max(122, ctx.measureText(badgeLabel).width + 36);
     drawRoundedRect(ctx, w - badgeW - 34, 36, badgeW, 44, 22);
-    ctx.fillStyle = isSharedBadge ? 'rgba(99, 179, 255, 0.20)' : 'rgba(110, 247, 207, 0.16)';
+    ctx.fillStyle = isSharedBadge ? 'rgba(99, 179, 255, 0.20)' : 'rgba(94, 245, 207, 0.16)';
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = isSharedBadge ? 'rgba(99, 179, 255, 0.65)' : 'rgba(110, 247, 207, 0.55)';
+    ctx.strokeStyle = isSharedBadge ? 'rgba(99, 179, 255, 0.65)' : 'rgba(94, 245, 207, 0.55)';
     ctx.stroke();
     ctx.fillStyle = isSharedBadge ? '#bfe0ff' : '#9fffe4';
     ctx.textAlign = 'center';
@@ -324,28 +814,15 @@
     ctx.textAlign = 'left';
     ctx.font = '700 32px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillStyle = COLOR_VALID;
-
     ctx.fillText(data.origin || '', 38, 120, w - 76);
 
     if (data.statusText) {
       drawRoundedRect(ctx, 36, 152, w - 72, 46, 14);
-      ctx.fillStyle = data.isInvalid ? 'rgba(255, 92, 108, 0.22)' : 'rgba(110, 247, 207, 0.16)';
+      ctx.fillStyle = data.isInvalid ? 'rgba(255, 72, 94, 0.22)' : 'rgba(94, 245, 207, 0.16)';
       ctx.fill();
       ctx.font = '600 25px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
       ctx.fillStyle = data.isInvalid ? '#ff9aa4' : '#b7ffea';
       ctx.fillText(truncateText(ctx, data.statusText, w - 104), 52, 176);
-    } else {
-      ctx.font = '500 24px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-      ctx.fillStyle = '#9bb0c9';
-      const baseSub = data.subtitle || (data.displayPath && data.displayPath !== '/' ? data.displayPath : 'Temporary portal');
-      ctx.fillText(truncateText(ctx, baseSub, w - 230), 38, 174);
-
-      if (data.countdown) {
-        ctx.textAlign = 'right';
-        ctx.font = '700 26px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-        ctx.fillStyle = data.expiringSoon ? '#ffb86c' : '#cde0f5';
-        ctx.fillText('Expires ' + data.countdown, w - 38, 174);
-      }
     }
 
     if (data.hintText) {
@@ -356,41 +833,40 @@
     }
   }
 
-  function drawButtonTexture(ctx, w, h, label, bg, border, fg) {
+  function drawGlassPillTexture(ctx, w, h, label, bg, border, fg) {
     ctx.clearRect(0, 0, w, h);
-    drawRoundedRect(ctx, 6, 6, w - 12, h - 12, 22);
+    const pad = 8;
+    const rad = (h - pad * 2) * 0.48;
+    drawRoundedRect(ctx, pad, pad, w - pad * 2, h - pad * 2, rad);
     ctx.fillStyle = bg;
     ctx.fill();
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3;
     ctx.strokeStyle = border;
     ctx.stroke();
 
-    ctx.font = '700 34px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.font = '600 32px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
     ctx.fillStyle = fg;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, w / 2, h / 2 + 1);
+    ctx.fillText(label, w * 0.5, h * 0.5 + 1);
   }
 
-  function drawApertureTexture(ctx, w, h) {
-    ctx.clearRect(0, 0, w, h);
-    const cx = w / 2;
-    const cy = h / 2;
-    const grad = ctx.createRadialGradient(cx, cy, w * 0.04, cx, cy, w * 0.5);
-    grad.addColorStop(0, 'rgba(124, 255, 213, 0.55)');
-    grad.addColorStop(0.45, 'rgba(38, 166, 174, 0.34)');
-    grad.addColorStop(0.82, 'rgba(18, 42, 72, 0.55)');
-    grad.addColorStop(1, 'rgba(110, 247, 207, 0.85)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.strokeStyle = 'rgba(180, 255, 236, 0.28)';
-    ctx.lineWidth = 4;
-    for (let i = 1; i <= 4; i++) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, w * 0.1 * i, i * 0.8, i * 0.8 + Math.PI * 1.15);
-      ctx.stroke();
-    }
+  function createDoubleSidedTexturedGroup(width, height, texObj, opacity) {
+    const group = new THREE.Group();
+    const geom = new THREE.PlaneGeometry(width, height);
+    const mat = new THREE.MeshBasicMaterial({
+      map: texObj ? texObj.texture : null,
+      transparent: true,
+      opacity: opacity === undefined ? 1 : opacity,
+      depthWrite: false
+    });
+    const front = new THREE.Mesh(geom, mat);
+    front.position.z = 0.004;
+    const back = new THREE.Mesh(geom, mat);
+    back.position.z = -0.004;
+    back.rotation.y = Math.PI;
+    group.add(front, back);
+    return { group, geometry: geom, material: mat, front, back };
   }
 
   function applyPlaneCanvasTexture(el, texObj, opacity) {
@@ -418,6 +894,318 @@
     }
   }
 
+  function disposeMaterialTextures(mat) {
+    if (!mat) return;
+    const keys = [
+      'map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap',
+      'aoMap', 'alphaMap', 'bumpMap', 'lightMap', 'envMap'
+    ];
+    for (let i = 0; i < keys.length; i++) {
+      const tex = mat[keys[i]];
+      if (tex && typeof tex.dispose === 'function') {
+        tex.dispose();
+      }
+    }
+  }
+
+  function disposeObject3D(root, disposeTextures) {
+    if (!root) return;
+    const geometries = new Set();
+    const materials = new Set();
+    root.traverse(function (obj) {
+      if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+        geometries.add(obj.geometry);
+      }
+      if (obj.material) {
+        if (Array.isArray(obj.material)) {
+          for (let i = 0; i < obj.material.length; i++) {
+            materials.add(obj.material[i]);
+          }
+        } else {
+          materials.add(obj.material);
+        }
+      }
+    });
+    geometries.forEach(function (g) { g.dispose(); });
+    materials.forEach(function (m) {
+      if (disposeTextures) disposeMaterialTextures(m);
+      if (typeof m.dispose === 'function') m.dispose();
+    });
+  }
+
+  function cloneGltfScene(scene) {
+    if (!scene) return null;
+    let hasSkinned = false;
+    scene.traverse(function (obj) {
+      if (obj.isSkinnedMesh) hasSkinned = true;
+    });
+    if (hasSkinned && THREE.SkeletonUtils && typeof THREE.SkeletonUtils.clone === 'function') {
+      return THREE.SkeletonUtils.clone(scene);
+    }
+    return scene.clone(true);
+  }
+
+  function buildProceduralPortalVisuals(palette, seed) {
+    const group = new THREE.Group();
+    const colorA = hexToVec3(palette.primary);
+    const colorB = hexToVec3(palette.secondary);
+    const colorCore = hexToVec3(palette.core);
+
+    const interiorMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: colorA.clone() },
+        uColorB: { value: colorB.clone() },
+        uColorCore: { value: colorCore.clone() },
+        uHover: { value: 0 },
+        uSelected: { value: 0 },
+        uOpacity: { value: 1 },
+        uSeed: { value: seed }
+      },
+      vertexShader: PORTAL_COMMON_VERT,
+      fragmentShader: PORTAL_INTERIOR_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const interiorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(PORTAL_WIDTH, PORTAL_HEIGHT),
+      interiorMat
+    );
+    interiorMesh.position.set(0, PORTAL_CENTER_Y, 0);
+    interiorMesh.renderOrder = 1;
+    group.add(interiorMesh);
+
+    const rimPlaneW = PORTAL_WIDTH + 0.72;
+    const rimPlaneH = PORTAL_HEIGHT + 0.72;
+    const rimMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: colorA.clone() },
+        uColorB: { value: colorB.clone() },
+        uColorCore: { value: colorCore.clone() },
+        uHover: { value: 0 },
+        uSelected: { value: 0 },
+        uOpacity: { value: 1 },
+        uSeed: { value: seed },
+        uPlaneSize: { value: new THREE.Vector2(rimPlaneW, rimPlaneH) },
+        uRadii: { value: new THREE.Vector2(PORTAL_RX, PORTAL_RY) }
+      },
+      vertexShader: PORTAL_RIM_VERT,
+      fragmentShader: PORTAL_RIM_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide
+    });
+    const rimMesh = new THREE.Mesh(new THREE.PlaneGeometry(rimPlaneW, rimPlaneH), rimMat);
+    rimMesh.position.set(0, PORTAL_CENTER_Y, 0.006);
+    rimMesh.renderOrder = 2;
+    group.add(rimMesh);
+
+    const ellipsePoints = [];
+    const segs = 72;
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      ellipsePoints.push(new THREE.Vector3(
+        Math.cos(a) * PORTAL_RX,
+        PORTAL_CENTER_Y + Math.sin(a) * PORTAL_RY,
+        0
+      ));
+    }
+    const ovalCurve = new THREE.CatmullRomCurve3(ellipsePoints, true);
+    const tubeGeo = new THREE.TubeGeometry(ovalCurve, 84, 0.022, 10, true);
+    const tubeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: colorA.clone() },
+        uColorB: { value: colorB.clone() },
+        uColorCore: { value: colorCore.clone() },
+        uHover: { value: 0 },
+        uSelected: { value: 0 },
+        uOpacity: { value: 1 },
+        uSeed: { value: seed }
+      },
+      vertexShader: PORTAL_TUBE_VERT,
+      fragmentShader: PORTAL_TUBE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.FrontSide
+    });
+    const tubeMesh = new THREE.Mesh(tubeGeo, tubeMat);
+    tubeMesh.renderOrder = 3;
+    group.add(tubeMesh);
+
+    const groundMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: colorA.clone() },
+        uColorB: { value: colorB.clone() },
+        uHover: { value: 0 },
+        uSelected: { value: 0 },
+        uOpacity: { value: 1 },
+        uSeed: { value: seed }
+      },
+      vertexShader: PORTAL_RIM_VERT,
+      fragmentShader: PORTAL_GROUND_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide
+    });
+    const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 1.55), groundMat);
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.position.set(0, 0.015, 0);
+    groundMesh.renderOrder = 1;
+    group.add(groundMesh);
+
+    const pCount = PORTAL_PARTICLE_COUNT;
+    const positions = new Float32Array(pCount * 3);
+    const phases = new Float32Array(pCount);
+    const speeds = new Float32Array(pCount);
+    const offsets = new Float32Array(pCount);
+    const sizes = new Float32Array(pCount);
+    const mixes = new Float32Array(pCount);
+    const modes = new Float32Array(pCount);
+
+    let rngState = Math.floor((seed + 0.137) * 2147483647) || 1337;
+    const nextRand = function () {
+      rngState = (rngState * 16807) % 2147483647;
+      return (rngState - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < pCount; i++) {
+      const isRising = i >= 60;
+      phases[i] = isRising ? nextRand() : nextRand() * Math.PI * 2;
+      const dir = nextRand() < 0.5 ? 1 : -1;
+      speeds[i] = isRising
+        ? (0.55 + nextRand() * 0.85)
+        : dir * (0.28 + nextRand() * 0.58);
+      offsets[i] = (nextRand() - 0.35) * 0.14;
+      sizes[i] = isRising ? (0.04 + nextRand() * 0.065) : (0.045 + nextRand() * 0.085);
+      mixes[i] = nextRand();
+      modes[i] = isRising ? 1 : 0;
+    }
+
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    sparkGeo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    sparkGeo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1));
+    sparkGeo.setAttribute('aOffset', new THREE.BufferAttribute(offsets, 1));
+    sparkGeo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    sparkGeo.setAttribute('aMix', new THREE.BufferAttribute(mixes, 1));
+    sparkGeo.setAttribute('aMode', new THREE.BufferAttribute(modes, 1));
+    sparkGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, PORTAL_CENTER_Y, 0), 2.2);
+
+    const sparkMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uColorA: { value: colorA.clone() },
+        uColorB: { value: colorB.clone() },
+        uColorCore: { value: colorCore.clone() },
+        uHover: { value: 0 },
+        uSelected: { value: 0 },
+        uOpacity: { value: 1 },
+        uRadii: { value: new THREE.Vector2(PORTAL_RX, PORTAL_RY) }
+      },
+      vertexShader: PORTAL_SPARKS_VERT,
+      fragmentShader: PORTAL_SPARKS_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
+    sparkPoints.frustumCulled = false;
+    sparkPoints.renderOrder = 4;
+    group.add(sparkPoints);
+
+    return {
+      group,
+      materials: [interiorMat, rimMat, tubeMat, groundMat, sparkMat]
+    };
+  }
+
+  function buildSelectionHaloVisuals(accentHex) {
+    const haloW = PORTAL_WIDTH + 0.56;
+    const haloH = PORTAL_HEIGHT + 0.56;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: hexToVec3(accentHex || COLOR_VALID) },
+        uIntensity: { value: 0 },
+        uPlaneSize: { value: new THREE.Vector2(haloW, haloH) },
+        uRadii: { value: new THREE.Vector2(PORTAL_RX + 0.085, PORTAL_RY + 0.085) }
+      },
+      vertexShader: PORTAL_RIM_VERT,
+      fragmentShader: PORTAL_SELECT_HALO_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(haloW, haloH), mat);
+    mesh.position.set(0, PORTAL_CENTER_Y, 0.025);
+    mesh.visible = false;
+    mesh.renderOrder = 5;
+    return { mesh, material: mat };
+  }
+
+  function buildPreviewGhostVisuals() {
+    const group = new THREE.Group();
+    const planeW = PORTAL_WIDTH + 0.44;
+    const planeH = PORTAL_HEIGHT + 0.44;
+    const ghostMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: hexToVec3(COLOR_VALID) },
+        uInvalid: { value: 0 },
+        uPlaneSize: { value: new THREE.Vector2(planeW, planeH) },
+        uRadii: { value: new THREE.Vector2(PORTAL_RX, PORTAL_RY) }
+      },
+      vertexShader: PORTAL_RIM_VERT,
+      fragmentShader: PREVIEW_GHOST_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const ghostMesh = new THREE.Mesh(new THREE.PlaneGeometry(planeW, planeH), ghostMat);
+    ghostMesh.position.set(0, PORTAL_CENTER_Y, 0);
+    ghostMesh.renderOrder = 2;
+    group.add(ghostMesh);
+
+    const footPoints = [];
+    const segs = 48;
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      footPoints.push(new THREE.Vector3(Math.cos(a) * PORTAL_RX, 0.02, Math.sin(a) * 0.28));
+    }
+    const footGeo = new THREE.BufferGeometry().setFromPoints(footPoints);
+    const footMat = new THREE.LineBasicMaterial({ color: COLOR_VALID, transparent: true, opacity: 0.85 });
+    const footLine = new THREE.Line(footGeo, footMat);
+    group.add(footLine);
+
+    const arrowShape = new THREE.Shape();
+    arrowShape.moveTo(0, 0.56);
+    arrowShape.lineTo(-0.14, 0.36);
+    arrowShape.lineTo(0.14, 0.36);
+    arrowShape.closePath();
+    const arrowGeo = new THREE.ShapeGeometry(arrowShape);
+    const arrowMat = new THREE.MeshBasicMaterial({
+      color: COLOR_VALID,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const arrowMesh = new THREE.Mesh(arrowGeo, arrowMat);
+    arrowMesh.rotation.x = Math.PI / 2;
+    arrowMesh.position.set(0, 0.022, 0);
+    group.add(arrowMesh);
+
+    return { group, ghostMat, footMat, arrowMat };
+  }
+
   function ensureStyles() {
     if (typeof document === 'undefined' || !document.head) return null;
     const existing = document.getElementById(STYLE_ID);
@@ -426,33 +1214,31 @@
     style.id = STYLE_ID;
     style.textContent = [
       '.aw-portals-root{position:fixed;inset:0;pointer-events:none;z-index:9990;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#eef6ff;}',
-      '.aw-portals-hud{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);pointer-events:auto;background:rgba(13,21,34,0.92);border:1px solid rgba(110,247,207,0.45);border-radius:16px;padding:12px 16px;box-shadow:0 12px 32px rgba(0,0,0,0.45);backdrop-filter:blur(10px);max-width:min(94vw,640px);width:max-content;display:flex;flex-direction:column;gap:8px;}',
-      '.aw-portals-hud.is-invalid{border-color:rgba(255,92,108,0.65);}',
-      '.aw-portals-hud-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}',
-      '.aw-portals-hud-dest{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;}',
+      '.aw-portals-hud{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);pointer-events:auto;background:rgba(10,16,28,0.86);border:1px solid rgba(94,245,207,0.4);border-radius:999px;padding:8px 14px;box-shadow:0 12px 32px rgba(0,0,0,0.42);backdrop-filter:blur(12px);max-width:min(94vw,760px);width:max-content;display:flex;align-items:center;gap:12px;flex-wrap:wrap;}',
+      '.aw-portals-hud.is-invalid{border-color:rgba(255,72,94,0.72);background:rgba(30,10,18,0.9);}',
+      '.aw-portals-hud-dest{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;}',
       '.aw-portals-hud-title{font-weight:700;color:#fff;}',
-      '.aw-portals-origin{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#6ef7cf;font-weight:700;word-break:break-all;}',
-      '.aw-portals-badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(110,247,207,0.16);border:1px solid rgba(110,247,207,0.45);color:#9fffe4;}',
+      '.aw-portals-origin{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#6ef7cf;font-weight:600;font-size:12px;word-break:break-all;}',
+      '.aw-portals-badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(94,245,207,0.14);border:1px solid rgba(94,245,207,0.4);color:#9fffe4;}',
       '.aw-portals-badge.is-shared{background:rgba(99,179,255,0.2);border-color:rgba(99,179,255,0.65);color:#bfe0ff;}',
-      '.aw-portals-status{font-size:13px;font-weight:600;color:#9fffe4;}',
-      '.aw-portals-hud.is-invalid .aw-portals-status{color:#ff9aa4;}',
-      '.aw-portals-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}',
-      '.aw-portals-btn{appearance:none;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.08);color:#eef6ff;border-radius:10px;padding:7px 12px;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,opacity .15s;}',
-      '.aw-portals-btn:hover:not(:disabled){background:rgba(255,255,255,0.16);border-color:rgba(255,255,255,0.38);}',
-      '.aw-portals-btn:disabled{opacity:0.45;cursor:not-allowed;}',
-      '.aw-portals-btn-primary{background:#29d9a8;border-color:#6ef7cf;color:#08161c;}',
+      '.aw-portals-status{font-size:12px;font-weight:600;color:#ff9aa4;}',
+      '.aw-portals-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}',
+      '.aw-portals-btn{appearance:none;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:#eef6ff;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,opacity .15s;}',
+      '.aw-portals-btn:hover:not(:disabled){background:rgba(255,255,255,0.16);border-color:rgba(255,255,255,0.36);}',
+      '.aw-portals-btn:disabled{opacity:0.4;cursor:not-allowed;}',
+      '.aw-portals-btn-primary{background:#29d9a8;border-color:#6ef7cf;color:#07151a;}',
       '.aw-portals-btn-primary:hover:not(:disabled){background:#6ef7cf;}',
-      '.aw-portals-btn-danger{background:rgba(255,92,108,0.18);border-color:rgba(255,92,108,0.55);color:#ffb3bc;}',
+      '.aw-portals-btn-danger{background:rgba(255,72,94,0.18);border-color:rgba(255,72,94,0.55);color:#ffb3bc;}',
       '.aw-portals-hint{font-size:12px;color:#96adc7;}',
       '.aw-portals-backdrop{position:fixed;inset:0;background:rgba(6,10,18,0.62);pointer-events:auto;display:flex;align-items:center;justify-content:center;padding:16px;}',
-      '.aw-portals-dialog{background:#0f1928;border:1px solid rgba(110,247,207,0.5);border-radius:18px;padding:20px 22px;max-width:460px;width:100%;box-shadow:0 20px 48px rgba(0,0,0,0.55);display:flex;flex-direction:column;gap:12px;}',
+      '.aw-portals-dialog{background:#0f1928;border:1px solid rgba(94,245,207,0.48);border-radius:18px;padding:20px 22px;max-width:460px;width:100%;box-shadow:0 20px 48px rgba(0,0,0,0.55);display:flex;flex-direction:column;gap:12px;}',
       '.aw-portals-dialog h2{margin:0;font-size:19px;color:#fff;}',
       '.aw-portals-url-box{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;}',
       '.aw-portals-full-url{font-size:12px;color:#9bb0c9;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}',
       '.aw-portals-link{color:#7cffd5;text-decoration:underline;font-size:13px;font-weight:600;word-break:break-all;}',
       '.aw-portals-link:hover{color:#c2ffec;}',
-      '.aw-portals-toast{position:fixed;top:18px;left:50%;transform:translateX(-50%);pointer-events:auto;background:rgba(13,21,34,0.95);border:1px solid rgba(110,247,207,0.45);border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:13px;box-shadow:0 10px 28px rgba(0,0,0,0.4);max-width:min(92vw,540px);}',
-      '.aw-portals-toast.is-error{border-color:rgba(255,92,108,0.65);color:#ffb3bc;}'
+      '.aw-portals-toast{position:fixed;top:18px;left:50%;transform:translateX(-50%);pointer-events:auto;background:rgba(13,21,34,0.95);border:1px solid rgba(94,245,207,0.45);border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:13px;box-shadow:0 10px 28px rgba(0,0,0,0.4);max-width:min(92vw,540px);}',
+      '.aw-portals-toast.is-error{border-color:rgba(255,72,94,0.65);color:#ffb3bc;}'
     ].join('\n');
     document.head.appendChild(style);
     return style;
@@ -495,11 +1281,17 @@
 
       this._portals = new Map();
       this._remoteKeyToId = new Map();
+      this._glbCache = new Map();
+      this._activeFetches = new Set();
+      this._gltfLoader = THREE && typeof THREE.GLTFLoader === 'function' ? new THREE.GLTFLoader() : null;
+      this._paletteBag = [];
+      this._lastPaletteIndex = -1;
       this._audienceAdapter = null;
       this._remotePortalsHidden = false;
       this._portalSeq = 0;
       this._placing = null;
       this._preview = null;
+      this._selectedPortalId = null;
       this._menuOpen = false;
       this._activeHand = 'right';
       this._connectedHands = { left: false, right: false };
@@ -510,7 +1302,9 @@
       this._toastTimer = null;
       this._lastCountdownTick = 0;
       this._hoverPortalHit = null;
+      this._vrHoverPortalId = null;
       this._cursorOwned = false;
+      this._destroyed = false;
 
       this._hasPointerAim = false;
       this._pointerNdc = THREE && THREE.Vector2 ? new THREE.Vector2(0, 0) : { x: 0, y: 0 };
@@ -533,7 +1327,8 @@
           url: detail.url,
           title: detail.title,
           audience: detail.audience,
-          ttl: detail.ttl
+          ttl: detail.ttl,
+          color: detail.color
         });
       };
 
@@ -547,6 +1342,9 @@
           if (self._confirmPortalId) {
             self.closeConfirm();
           }
+          if (self._selectedPortalId) {
+            self.deselectPortal();
+          }
         }
       };
 
@@ -554,14 +1352,14 @@
         if (self._controllerListeners.length === 0) { self._bindControllers(); }
         self._updateHudVisibility();
         if (self._placing && self._preview) {
-          self._refreshPreviewCard();
+          self._updatePreviewVisuals();
         }
       };
 
       this._onExitVR = function () {
         self._updateHudVisibility();
         if (self._placing && self._preview) {
-          self._refreshPreviewCard();
+          self._updatePreviewVisuals();
         }
       };
 
@@ -597,13 +1395,28 @@
     },
 
     remove: function () {
+      this._destroyed = true;
+      this._activeFetches.forEach(function (ctrl) {
+        try { ctrl.abort(); } catch {}
+      });
+      this._activeFetches.clear();
+
       if (this._placing) {
         this.cancelPlacement('removed');
       }
       this.closeConfirm();
+      this.deselectPortal();
       this.dismissAll('removed');
       this._audienceAdapter = null;
       this._remoteKeyToId.clear();
+
+      this._glbCache.forEach(function (entry) {
+        if (entry && entry.scene) {
+          disposeObject3D(entry.scene, true);
+        }
+      });
+      this._glbCache.clear();
+      this._gltfLoader = null;
 
       if (this._navTimer) {
         clearTimeout(this._navTimer);
@@ -642,10 +1455,36 @@
         this._overlayRoot.parentNode.removeChild(this._overlayRoot);
       }
       this._overlayRoot = null;
-      if (this._styleEl && this._styleEl.parentNode && typeof document !== "undefined" && !document.querySelector("[data-aw-portals-ui]")) {
+      if (this._styleEl && this._styleEl.parentNode && typeof document !== 'undefined' && !document.querySelector('[data-aw-portals-ui]')) {
         this._styleEl.parentNode.removeChild(this._styleEl);
       }
       this._styleEl = null;
+    },
+
+    _pickPortalPalette: function (requestedColor) {
+      if (requestedColor) {
+        const custom = createPaletteFromHex(requestedColor);
+        if (custom) return custom;
+      }
+      if (this._paletteBag.length === 0) {
+        for (let i = 0; i < PORTAL_PALETTES.length; i++) {
+          this._paletteBag.push(i);
+        }
+        for (let i = this._paletteBag.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = this._paletteBag[i];
+          this._paletteBag[i] = this._paletteBag[j];
+          this._paletteBag[j] = tmp;
+        }
+        if (this._paletteBag.length > 1 && this._paletteBag[this._paletteBag.length - 1] === this._lastPaletteIndex) {
+          const swap = this._paletteBag[0];
+          this._paletteBag[0] = this._paletteBag[this._paletteBag.length - 1];
+          this._paletteBag[this._paletteBag.length - 1] = swap;
+        }
+      }
+      const idx = this._paletteBag.pop();
+      this._lastPaletteIndex = idx;
+      return PORTAL_PALETTES[idx];
     },
 
     validateUrl: function (url) {
@@ -727,9 +1566,18 @@
       if (typeof this.groundHeight === 'function') {
         let sampledY;
         try {
-          sampledY = this.groundHeight(point.x, point.z);
+          sampledY = this.groundHeight.length <= 1
+            ? this.groundHeight({ x: point.x, y: point.y, z: point.z })
+            : this.groundHeight(point.x, point.z);
         } catch {
           sampledY = NaN;
+        }
+        if (!Number.isFinite(sampledY)) {
+          try {
+            sampledY = this.groundHeight(point.x, point.z);
+          } catch {
+            sampledY = NaN;
+          }
         }
         if (!Number.isFinite(sampledY)) {
           return { valid: false, reason: 'invalid-terrain', message: REASON_MESSAGES['invalid-terrain'] };
@@ -879,6 +1727,63 @@
       return list;
     },
 
+    getSelectedPortalId: function () {
+      return this._selectedPortalId;
+    },
+
+    selectPortal: function (id) {
+      const portal = this._portals.get(id);
+      if (!portal || portal.hidden) return false;
+      if (this._selectedPortalId === id) return true;
+
+      if (this._selectedPortalId) {
+        const prev = this._portals.get(this._selectedPortalId);
+        if (prev) {
+          this._applyPortalSelectionState(prev, false);
+        }
+      }
+
+      this._selectedPortalId = id;
+      this._applyPortalSelectionState(portal, true);
+      this._refreshRaycasters();
+
+      this._emit('aw-portal-selected', {
+        id: portal.id,
+        url: portal.url,
+        origin: portal.origin,
+        title: portal.title,
+        isRemote: Boolean(portal.isRemote)
+      });
+      return true;
+    },
+
+    deselectPortal: function () {
+      if (!this._selectedPortalId) return false;
+      const prevId = this._selectedPortalId;
+      const prev = this._portals.get(prevId);
+      this._selectedPortalId = null;
+      if (prev) {
+        this._applyPortalSelectionState(prev, false);
+      }
+      this._refreshRaycasters();
+      this._emit('aw-portal-deselected', { id: prevId });
+      return true;
+    },
+
+    _applyPortalSelectionState: function (portal, selected) {
+      if (!portal) return;
+      if (portal.actionBarEl) {
+        portal.actionBarEl.setAttribute('visible', selected && !portal.hidden ? 'true' : 'false');
+      }
+      const actionEls = [portal.enterBtnEl, portal.deleteBtnEl];
+      for (let i = 0; i < actionEls.length; i++) {
+        const el = actionEls[i];
+        if (!el) continue;
+        el.setAttribute('class', selected && !portal.hidden ? 'aw-hit' : '');
+      }
+      this._refreshPortalCard(portal, Date.now());
+    },
+
     areRemotePortalsHidden: function () {
       return Boolean(this._remotePortalsHidden);
     },
@@ -899,6 +1804,12 @@
         const confirming = this._portals.get(this._confirmPortalId);
         if (confirming && confirming.isRemote) {
           this.closeConfirm();
+        }
+      }
+      if (nextHidden && this._selectedPortalId) {
+        const selected = this._portals.get(this._selectedPortalId);
+        if (selected && selected.isRemote) {
+          this.deselectPortal();
         }
       }
       if (nextHidden && this._hoverPortalHit) {
@@ -953,6 +1864,7 @@
 
       if (existing && existing.isRemote) {
         const changedDest = existing.url !== urlCheck.url;
+        const changedOrigin = existing.origin !== urlCheck.origin;
         const movedFar = distXZ(existing.position, pointCheck.point) > 0.25;
         if (changedDest && this._confirmPortalId === existing.id) this.closeConfirm();
         existing.url = urlCheck.url;
@@ -973,6 +1885,10 @@
           existing.el.setAttribute('position', existing.position.x + ' ' + existing.position.y + ' ' + existing.position.z);
           existing.el.setAttribute('rotation', '0 ' + (existing.rotationY * RAD2DEG) + ' 0');
         }
+        if (changedOrigin) {
+          this._clearPortalCustomModel(existing);
+          this._resolveCustomPortalModel(existing);
+        }
         this._refreshPortalCard(existing, now);
         return { ok: true, portal: snapshotPortal(existing), updated: true };
       }
@@ -992,6 +1908,7 @@
         ttl: ttlSec,
         position: pointCheck.point,
         rotationY: rotY,
+        color: opts.color,
         isRemote: true,
         ownerId,
         ownerLabel,
@@ -1030,7 +1947,7 @@
       }
 
       if (this._countLocalPortals() >= this.data.maxPortals) {
-        const limitMsg = 'Maximum ' + this.data.maxPortals + ' active portals reached — dismiss one first.';
+        const limitMsg = 'Maximum ' + this.data.maxPortals + ' active portals reached \u2014 remove one first.';
         this._emitError('max-portals', limitMsg, urlCheck.url);
         this._showToast(limitMsg, true);
         return { ok: false, code: 'max-portals', message: limitMsg };
@@ -1038,6 +1955,9 @@
 
       if (this._confirmPortalId) {
         this.closeConfirm();
+      }
+      if (this._selectedPortalId) {
+        this.deselectPortal();
       }
       if (this._placing) {
         this.cancelPlacement('replaced');
@@ -1067,6 +1987,7 @@
         hostname: urlCheck.hostname,
         displayPath: urlCheck.displayPath,
         title,
+        color: opts.color || null,
         audience: audienceCheck.audience,
         audienceLabel: audienceCheck.label,
         ttl: ttlSec,
@@ -1148,12 +2069,14 @@
         state.audience = 'only-me';
         state.audienceLabel = 'Only me';
       }
+
       const placedResult = this._createPortalRecord({
         url: state.url,
         origin: state.origin,
         hostname: state.hostname,
         displayPath: state.displayPath,
         title: state.title,
+        color: state.color,
         audience: state.audience,
         audienceLabel: state.audienceLabel,
         ttl: state.ttl,
@@ -1209,6 +2132,7 @@
         hostname: urlCheck.hostname,
         displayPath: urlCheck.displayPath,
         title: sanitizeTitle(opts.title, urlCheck.hostname),
+        color: opts.color || null,
         audience: audienceCheck.audience,
         audienceLabel: audienceCheck.label,
         ttl: ttlSec,
@@ -1222,6 +2146,9 @@
     openConfirm: function (id, method) {
       const portal = this._portals.get(id);
       if (!portal || portal.hidden || this._menuOpen) return false;
+      if (this._selectedPortalId) {
+        this.deselectPortal();
+      }
       this.closeConfirm();
       this._confirmPortalId = id;
       this._emit('aw-portal-confirm-change', { open: true });
@@ -1256,6 +2183,10 @@
       if (opts.confirm) {
         this.openConfirm(id, opts.method || 'api');
         return Promise.resolve({ ok: true, pendingConfirm: true });
+      }
+
+      if (this._selectedPortalId === id) {
+        this.deselectPortal();
       }
 
       const method = opts.method || 'button';
@@ -1324,22 +2255,51 @@
       const portal = this._portals.get(id);
       if (!portal) return false;
 
+      portal.modelToken++;
       if (this._confirmPortalId === id) {
         this.closeConfirm();
+      }
+      if (this._selectedPortalId === id) {
+        this._selectedPortalId = null;
       }
       if (this._hoverPortalHit && this._hoverPortalHit.portalId === id) {
         this._hoverPortalHit = null;
         this._restoreCursor();
+      }
+      if (this._vrHoverPortalId === id) {
+        this._vrHoverPortalId = null;
       }
 
       this._portals.delete(id);
       if (portal.remoteKey && this._remoteKeyToId.get(portal.remoteKey) === id) {
         this._remoteKeyToId.delete(portal.remoteKey);
       }
+
+      this._clearPortalCustomModel(portal);
+      if (portal.proceduralVisuals && portal.proceduralVisuals.group) {
+        disposeObject3D(portal.proceduralVisuals.group, false);
+      }
+      if (portal.selectionHalo && portal.selectionHalo.mesh) {
+        disposeObject3D(portal.selectionHalo.mesh, false);
+      }
+      if (portal.hitMesh) {
+        disposeObject3D(portal.hitMesh, false);
+      }
+      if (portal.nameplateObj && portal.nameplateObj.group) {
+        disposeObject3D(portal.nameplateObj.group, false);
+      }
+      if (portal.enterPillObj && portal.enterPillObj.group) {
+        disposeObject3D(portal.enterPillObj.group, false);
+      }
+      if (portal.deletePillObj && portal.deletePillObj.group) {
+        disposeObject3D(portal.deletePillObj.group, false);
+      }
+      disposeResources(portal.textures);
+
       if (portal.el && portal.el.parentNode) {
         portal.el.parentNode.removeChild(portal.el);
       }
-      disposeResources(portal.textures);
+      this._refreshRaycasters();
 
       const dismissDetail = {
         id: portal.id,
@@ -1370,17 +2330,18 @@
     tick: function (time, delta) {
       const now = Date.now();
       const dt = Math.min(0.1, (delta || 16) / 1000);
+      const tSec = (time || 0) * 0.001;
 
       if (this._placing) {
-        this._tickPlacement(time, dt);
+        this._tickPlacement(tSec, dt);
       }
 
       if (this._portals.size > 0) {
-        this._tickPortals(now, time, dt);
+        this._tickPortals(now, tSec, dt);
       }
     },
 
-    _tickPlacement: function (time) {
+    _tickPlacement: function (tSec) {
       if (!this._placing) return;
 
       if (!this._placing.manualPoint) {
@@ -1389,7 +2350,6 @@
           this._applyPreviewState(aim.point, aim.aimValid);
         }
       } else {
-
         const recheck = this.validatePoint(this._placing.point);
         if (recheck.valid !== this._placing.validation.valid || recheck.reason !== this._placing.validation.reason) {
           this._placing.validation = recheck;
@@ -1398,11 +2358,8 @@
         }
       }
 
-      if (this._preview && this._preview.apertureEl) {
-        const mesh = this._preview.apertureEl.getObject3D && this._preview.apertureEl.getObject3D('mesh');
-        if (mesh && mesh.material) {
-          mesh.material.opacity = 0.24 + 0.08 * Math.sin((time || 0) * 0.005);
-        }
+      if (this._preview && this._preview.ghost && this._preview.ghost.ghostMat) {
+        this._preview.ghost.ghostMat.uniforms.uTime.value = tSec;
       }
     },
 
@@ -1468,7 +2425,7 @@
       this._placing.aimValid = aimValid !== false;
       if (this._placing.aimValid && typeof this.groundHeight === 'function') {
         let height;
-        try { height = this.groundHeight(this._placing.point); } catch (_) { height = null; }
+        try { height = this.groundHeight(this._placing.point); } catch { height = null; }
         if (Number.isFinite(height)) this._placing.point.y = height;
         else this._placing.aimValid = false;
       }
@@ -1507,66 +2464,33 @@
       const root = document.createElement('a-entity');
       root.setAttribute('data-aw-portal-preview', '');
 
-      const footRing = document.createElement('a-ring');
-      footRing.setAttribute('radius-inner', '0.62');
-      footRing.setAttribute('radius-outer', '0.73');
-      footRing.setAttribute('rotation', '-90 0 0');
-      footRing.setAttribute('position', '0 0.02 0');
-      footRing.setAttribute('material', 'color: ' + COLOR_VALID + '; shader: flat; opacity: 0.85; side: double; transparent: true');
-      root.appendChild(footRing);
-
-      const arrow = document.createElement('a-triangle');
-      arrow.setAttribute('vertex-a', '0 0 0.98');
-      arrow.setAttribute('vertex-b', '-0.18 0 0.75');
-      arrow.setAttribute('vertex-c', '0.18 0 0.75');
-      arrow.setAttribute('position', '0 0.025 0');
-      arrow.setAttribute('material', 'color: ' + COLOR_VALID + '; shader: flat; opacity: 0.9; side: double; transparent: true');
-      root.appendChild(arrow);
-
-      const ring = document.createElement('a-torus');
-      ring.setAttribute('radius', '0.68');
-      ring.setAttribute('radius-tubular', '0.045');
-      ring.setAttribute('segments-radial', '12');
-      ring.setAttribute('segments-tubular', '40');
-      ring.setAttribute('scale', '1 1.55 1');
-      ring.setAttribute('position', '0 1.12 0');
-      ring.setAttribute('material', 'color: ' + COLOR_VALID + '; emissive: ' + COLOR_VALID_GLOW + '; emissiveIntensity: 0.55; opacity: 0.82; transparent: true');
-      root.appendChild(ring);
-
-      const aperture = document.createElement('a-circle');
-      aperture.setAttribute('radius', '0.63');
-      aperture.setAttribute('segments', '32');
-      aperture.setAttribute('scale', '1 1.50 1');
-      aperture.setAttribute('position', '0 1.12 0');
-      aperture.setAttribute('material', 'color: ' + COLOR_VALID + '; shader: flat; opacity: 0.25; side: double; transparent: true');
-      root.appendChild(aperture);
-
-      const cardTex = createCanvasTexture(768, 256, function () {});
-      const card = document.createElement('a-plane');
-      card.setAttribute('width', '1.68');
-      card.setAttribute('height', '0.56');
-      card.setAttribute('position', '0 2.52 0');
-      card.setAttribute('material', 'shader: flat; transparent: true; side: double');
-      applyPlaneCanvasTexture(card, cardTex, 1);
-      root.appendChild(card);
-
-      const vrBar = document.createElement('a-entity');
-      vrBar.setAttribute('position', '0 2.12 0.03');
-      vrBar.setAttribute('visible', this._isInVR() ? 'true' : 'false');
+      const ghost = buildPreviewGhostVisuals();
+      root.setObject3D('aw-preview-ghost', ghost.group);
 
       const textures = [];
-      if (cardTex) textures.push(cardTex);
+      const reasonTex = createCanvasTexture(640, 112, function () {});
+      if (reasonTex) textures.push(reasonTex);
+      const reasonObj = createDoubleSidedTexturedGroup(1.36, 0.24, reasonTex, 1);
+      const reasonEl = document.createElement('a-entity');
+      reasonEl.setAttribute('position', '0 2.24 0');
+      reasonEl.setAttribute('visible', 'false');
+      reasonEl.setObject3D('mesh', reasonObj.group);
+      root.appendChild(reasonEl);
+
+      const vrBar = document.createElement('a-entity');
+      vrBar.setAttribute('position', '0 2.18 0.04');
+      vrBar.setAttribute('visible', this._isInVR() ? 'true' : 'false');
 
       const makeVRBtn = function (label, x, bg, border, fg, onClick) {
         const bTex = createCanvasTexture(220, 84, function (ctx, w, h) {
-          drawButtonTexture(ctx, w, h, label, bg, border, fg);
+          drawGlassPillTexture(ctx, w, h, label, bg, border, fg);
         });
         if (bTex) textures.push(bTex);
         const btn = document.createElement('a-plane');
         btn.setAttribute('class', 'aw-hit');
         btn.setAttribute('data-aw-portal-preview-btn', 'true');
-        btn.setAttribute('width', '0.38');
-        btn.setAttribute('height', '0.145');
+        btn.setAttribute('width', '0.36');
+        btn.setAttribute('height', '0.135');
         btn.setAttribute('position', x + ' 0 0');
         btn.setAttribute('material', 'shader: flat; transparent: true; side: double');
         applyPlaneCanvasTexture(btn, bTex, 1);
@@ -1578,13 +2502,13 @@
         return btn;
       };
 
-      makeVRBtn('-15\u00b0', -0.44, 'rgba(19,32,48,0.95)', '#6ef7cf', '#eef6ff', function () {
+      makeVRBtn('-15\u00b0', -0.42, 'rgba(14,22,36,0.92)', '#5ef5cf', '#eef6ff', function () {
         self.rotatePreview(-15);
       });
-      makeVRBtn('+15\u00b0', 0, 'rgba(19,32,48,0.95)', '#6ef7cf', '#eef6ff', function () {
+      makeVRBtn('+15\u00b0', 0, 'rgba(14,22,36,0.92)', '#5ef5cf', '#eef6ff', function () {
         self.rotatePreview(15);
       });
-      makeVRBtn('Cancel', 0.44, 'rgba(68,20,30,0.95)', '#ff5c6c', '#ffd6dc', function () {
+      makeVRBtn('Cancel', 0.42, 'rgba(56,14,24,0.92)', COLOR_INVALID, '#ffd6dc', function () {
         self.cancelPlacement('user');
       });
 
@@ -1593,12 +2517,10 @@
 
       this._preview = {
         rootEl: root,
-        footRingEl: footRing,
-        arrowEl: arrow,
-        ringEl: ring,
-        apertureEl: aperture,
-        cardEl: card,
-        cardTex,
+        ghost,
+        reasonEl,
+        reasonObj,
+        reasonTex,
         vrBarEl: vrBar,
         textures
       };
@@ -1609,48 +2531,42 @@
     _updatePreviewVisuals: function () {
       if (!this._preview || !this._placing) return;
       const valid = Boolean(this._placing.validation && this._placing.validation.valid);
-      const color = valid ? COLOR_VALID : COLOR_INVALID;
-      const glow = valid ? COLOR_VALID_GLOW : '#cc2941';
+      const isShared = this._placing.audience !== 'only-me';
+      const hex = !valid ? COLOR_INVALID : (isShared ? COLOR_SHARED : COLOR_VALID);
+      const rgb = hexToVec3(hex);
 
-      this._preview.footRingEl.setAttribute('material', 'color', color);
-      this._preview.arrowEl.setAttribute('material', 'color', color);
-      this._preview.ringEl.setAttribute('material', 'color', color);
-      this._preview.ringEl.setAttribute('material', 'emissive', glow);
-      this._preview.apertureEl.setAttribute('material', 'color', color);
+      const ghost = this._preview.ghost;
+      if (ghost) {
+        ghost.ghostMat.uniforms.uColor.value.copy(rgb);
+        ghost.ghostMat.uniforms.uInvalid.value = valid ? 0 : 1;
+        ghost.footMat.color.set(hex);
+        ghost.arrowMat.color.set(hex);
+      }
+
+      if (this._preview.reasonEl && this._preview.reasonTex) {
+        if (!valid && this._placing.validation && this._placing.validation.message) {
+          drawPreviewReasonPill(this._preview.reasonTex.ctx, 640, 112, this._placing.validation.message);
+          this._preview.reasonTex.texture.needsUpdate = true;
+          this._preview.reasonEl.setAttribute('visible', 'true');
+          this._preview.reasonEl.setAttribute('position', this._isInVR() ? '0 2.44 0' : '0 2.24 0');
+        } else {
+          this._preview.reasonEl.setAttribute('visible', 'false');
+        }
+      }
+
       if (this._preview.vrBarEl) {
         this._preview.vrBarEl.setAttribute('visible', this._isInVR() ? 'true' : 'false');
       }
-
-      this._refreshPreviewCard();
-    },
-
-    _refreshPreviewCard: function () {
-      if (!this._preview || !this._preview.cardTex || !this._placing) return;
-      const p = this._placing;
-      const valid = Boolean(p.validation && p.validation.valid);
-      const statusText = valid ? '' : '\u2715 ' + p.validation.message;
-      const hintText = this._isInVR()
-        ? 'Trigger: Place \u00b7 Grip: Rotate \u00b7 B: Cancel'
-        : 'Click: Place \u00b7 Scroll / [ ]: Rotate \u00b7 Esc: Cancel';
-
-      const isShared = p.audience !== 'only-me';
-      const previewAccent = !valid ? COLOR_INVALID : (isShared ? COLOR_SHARED : COLOR_VALID);
-      const audienceHint = p.audience === 'friends' ? 'Verified friends only · ' : isShared ? 'Shared with room \u00b7 ' : '';
-      drawPortalCard(this._preview.cardTex.ctx, 768, 256, {
-        title: p.title,
-        origin: p.origin,
-        audienceLabel: p.audienceLabel,
-        isShared,
-        accent: previewAccent,
-        statusText,
-        isInvalid: !valid,
-        hintText: audienceHint + hintText
-      });
-      this._preview.cardTex.texture.needsUpdate = true;
     },
 
     _destroyPreviewEntity: function () {
       if (!this._preview) return;
+      if (this._preview.ghost && this._preview.ghost.group) {
+        disposeObject3D(this._preview.ghost.group, false);
+      }
+      if (this._preview.reasonObj && this._preview.reasonObj.group) {
+        disposeObject3D(this._preview.reasonObj.group, false);
+      }
       if (this._preview.rootEl && this._preview.rootEl.parentNode) {
         this._preview.rootEl.parentNode.removeChild(this._preview.rootEl);
       }
@@ -1658,11 +2574,265 @@
       this._preview = null;
     },
 
+    _getCurrentSiteGlbUrl: function () {
+      if (typeof window === 'undefined' || !window.location || !window.location.origin || window.location.origin === 'null') {
+        return null;
+      }
+      let candidate;
+      try {
+        candidate = new URL(PORTAL_GLB_PATH, window.location.origin).href;
+      } catch {
+        return null;
+      }
+      const check = this.validateUrl(candidate);
+      return check.ok ? check.url : null;
+    },
+
+    _evictGlbCacheIfNeeded: function () {
+      if (this._glbCache.size < PORTAL_GLB_CACHE_LIMIT) return;
+      let oldestKey = null;
+      let oldestAt = Infinity;
+      this._glbCache.forEach(function (entry, key) {
+        if (entry && entry.status !== 'loading' && (entry.at || 0) < oldestAt) {
+          oldestAt = entry.at || 0;
+          oldestKey = key;
+        }
+      });
+      if (oldestKey !== null) {
+        const victim = this._glbCache.get(oldestKey);
+        if (victim && victim.scene) {
+          disposeObject3D(victim.scene, true);
+        }
+        this._glbCache.delete(oldestKey);
+      }
+    },
+
+    _fetchGlbCached: function (glbUrl) {
+      const self = this;
+      if (!glbUrl || !this._gltfLoader || typeof fetch !== 'function') {
+        return Promise.resolve(null);
+      }
+
+      const now = Date.now();
+      const cached = this._glbCache.get(glbUrl);
+      if (cached) {
+        if (cached.status === 'loaded') {
+          cached.at = now;
+          return Promise.resolve(cached);
+        }
+        if (cached.status === 'loading') {
+          return cached.promise;
+        }
+        if (cached.status === 'missing' && now - cached.at < PORTAL_GLB_MISSING_TTL_MS) {
+          return Promise.resolve(null);
+        }
+      }
+
+      this._evictGlbCacheIfNeeded();
+
+      const promise = new Promise(function (resolve) {
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        if (controller) self._activeFetches.add(controller);
+
+        let settled = false;
+        const finish = function (entry) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (controller) self._activeFetches.delete(controller);
+          if (self._destroyed) {
+            if (entry && entry.scene) disposeObject3D(entry.scene, true);
+            resolve(null);
+            return;
+          }
+          if (entry && entry.scene) {
+            const stored = { status: 'loaded', scene: entry.scene, animations: entry.animations || [], at: Date.now() };
+            self._glbCache.set(glbUrl, stored);
+            resolve(stored);
+          } else {
+            self._glbCache.set(glbUrl, { status: 'missing', at: Date.now() });
+            resolve(null);
+          }
+        };
+
+        const timer = setTimeout(function () {
+          if (controller) {
+            try { controller.abort(); } catch {}
+          }
+          finish(null);
+        }, PORTAL_GLB_TIMEOUT_MS);
+
+        const fetchOpts = { mode: 'cors', credentials: 'omit' };
+        if (controller) fetchOpts.signal = controller.signal;
+
+        fetch(glbUrl, fetchOpts).then(function (res) {
+          if (!res || !res.ok) {
+            finish(null);
+            return null;
+          }
+          return res.arrayBuffer();
+        }).then(function (buffer) {
+          if (!buffer || buffer.byteLength < 12 || self._destroyed || !self._gltfLoader) {
+            finish(null);
+            return;
+          }
+          const view = new DataView(buffer);
+          const magic = view.getUint32(0, true);
+          const firstByte = view.getUint8(0);
+          if (magic !== 0x46546c67 && firstByte !== 0x7b) {
+            finish(null);
+            return;
+          }
+          let basePath;
+          try {
+            basePath = new URL('./', glbUrl).href;
+          } catch {
+            basePath = '';
+          }
+          self._gltfLoader.parse(
+            buffer,
+            basePath,
+            function (gltf) {
+              const sceneRoot = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
+              if (!sceneRoot) {
+                finish(null);
+                return;
+              }
+              let hasRenderable = false;
+              sceneRoot.traverse(function (obj) {
+                if (obj.isMesh || obj.isPoints || obj.isLine) hasRenderable = true;
+              });
+              if (!hasRenderable) {
+                disposeObject3D(sceneRoot, true);
+                finish(null);
+                return;
+              }
+              finish({ scene: sceneRoot, animations: gltf.animations || [] });
+            },
+            function () {
+              finish(null);
+            }
+          );
+        }).catch(function () {
+          finish(null);
+        });
+      });
+
+      this._glbCache.set(glbUrl, { status: 'loading', promise, at: now });
+      return promise;
+    },
+
+    _clearPortalCustomModel: function (portal) {
+      if (!portal) return;
+      if (portal.mixer) {
+        portal.mixer.stopAllAction();
+        if (portal.customScene) {
+          portal.mixer.uncacheRoot(portal.customScene);
+        }
+        portal.mixer = null;
+      }
+      if (portal.customScene && portal.customHolder) {
+        portal.customHolder.remove(portal.customScene);
+      }
+      portal.customScene = null;
+      portal.customBlend = 0;
+      portal.hasCustomModel = false;
+      portal.modelSource = 'procedural';
+      portal.modelUrl = null;
+      if (portal.proceduralVisuals && portal.proceduralVisuals.group) {
+        portal.proceduralVisuals.group.visible = true;
+      }
+    },
+
+    _mountPortalCustomModel: function (portal, entry, source, url) {
+      if (!portal || !entry || !entry.scene || !portal.customHolder) return;
+      const cloned = cloneGltfScene(entry.scene);
+      if (!cloned) return;
+      portal.customScene = cloned;
+      portal.customHolder.add(cloned);
+      portal.customHolder.scale.setScalar(0.92);
+      portal.hasCustomModel = true;
+      portal.customBlend = 0.01;
+      portal.modelSource = source;
+      portal.modelUrl = url;
+      if (portal.selectionHalo && portal.selectionHalo.material) {
+        portal.selectionHalo.material.uniforms.uColor.value.copy(hexToVec3(COLOR_VALID));
+      }
+      this._refreshPortalCard(portal, Date.now());
+
+      if (entry.animations && entry.animations.length > 0 && THREE.AnimationMixer) {
+        const mixer = new THREE.AnimationMixer(cloned);
+        for (let i = 0; i < entry.animations.length; i++) {
+          mixer.clipAction(entry.animations[i]).play();
+        }
+        portal.mixer = mixer;
+      }
+    },
+
+    _resolveCustomPortalModel: function (portal) {
+      const self = this;
+      const token = ++portal.modelToken;
+
+      let destUrl = null;
+      try {
+        const rawDest = new URL(PORTAL_GLB_PATH, portal.origin).href;
+        const destCheck = this.validateUrl(rawDest);
+        if (destCheck.ok) destUrl = destCheck.url;
+      } catch {
+        destUrl = null;
+      }
+
+      const siteUrl = this._getCurrentSiteGlbUrl();
+
+      const emitReady = function (source, url) {
+        if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
+        self._emit('aw-portal-model-ready', {
+          id: portal.id,
+          source,
+          url: url || null
+        });
+      };
+
+      const trySiteFallback = function () {
+        if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
+        if (!siteUrl || siteUrl === destUrl) {
+          emitReady('procedural', null);
+          return;
+        }
+        self._fetchGlbCached(siteUrl).then(function (siteEntry) {
+          if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
+          if (siteEntry && siteEntry.scene) {
+            self._mountPortalCustomModel(portal, siteEntry, 'site', siteUrl);
+            emitReady('site', siteUrl);
+          } else {
+            emitReady('procedural', null);
+          }
+        });
+      };
+
+      if (!destUrl) {
+        trySiteFallback();
+        return;
+      }
+
+      this._fetchGlbCached(destUrl).then(function (destEntry) {
+        if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
+        if (destEntry && destEntry.scene) {
+          self._mountPortalCustomModel(portal, destEntry, 'destination', destUrl);
+          emitReady('destination', destUrl);
+        } else {
+          trySiteFallback();
+        }
+      });
+    },
+
     _createPortalRecord: function (cfg) {
       const self = this;
       const id = 'aw-portal-' + (++this._portalSeq);
       const now = Date.now();
       const expiresAt = now + cfg.ttl * 1000;
+      const palette = this._pickPortalPalette(cfg.color);
+      const seed = Math.random();
 
       const root = document.createElement('a-entity');
       root.setAttribute('data-aw-portal-id', id);
@@ -1671,105 +2841,81 @@
 
       const textures = [];
 
-      const base = document.createElement('a-circle');
-      base.setAttribute('radius', '0.72');
-      base.setAttribute('rotation', '-90 0 0');
-      base.setAttribute('position', '0 0.015 0');
-      base.setAttribute('material', 'color: #101b29; roughness: 0.85; side: double');
-      root.appendChild(base);
+      const proceduralVisuals = buildProceduralPortalVisuals(palette, seed);
+      const proceduralEl = document.createElement('a-entity');
+      proceduralEl.setObject3D('mesh', proceduralVisuals.group);
+      root.appendChild(proceduralEl);
 
-      const portalAccent = cfg.audience !== 'only-me' ? COLOR_SHARED : COLOR_VALID;
-      const baseRim = document.createElement('a-ring');
-      baseRim.setAttribute('radius-inner', '0.66');
-      baseRim.setAttribute('radius-outer', '0.74');
-      baseRim.setAttribute('rotation', '-90 0 0');
-      baseRim.setAttribute('position', '0 0.022 0');
-      baseRim.setAttribute('material', 'color: ' + portalAccent + '; shader: flat; opacity: 0.78; side: double; transparent: true');
-      root.appendChild(baseRim);
+      const customHolder = new THREE.Group();
+      const customEl = document.createElement('a-entity');
+      customEl.setObject3D('mesh', customHolder);
+      root.appendChild(customEl);
 
-      const outerArch = document.createElement('a-torus');
-      outerArch.setAttribute('radius', '0.68');
-      outerArch.setAttribute('radius-tubular', '0.055');
-      outerArch.setAttribute('segments-radial', '14');
-      outerArch.setAttribute('segments-tubular', '48');
-      outerArch.setAttribute('scale', '1 1.55 1');
-      outerArch.setAttribute('position', '0 1.12 0');
-      outerArch.setAttribute('material', 'color: ' + COLOR_FRAME + '; metalness: 0.55; roughness: 0.35; emissive: #0e3b3a; emissiveIntensity: 0.4');
-      root.appendChild(outerArch);
+      const selectionHalo = buildSelectionHaloVisuals(palette.primary);
+      const haloEl = document.createElement('a-entity');
+      haloEl.setObject3D('mesh', selectionHalo.mesh);
+      root.appendChild(haloEl);
 
-      const innerRim = document.createElement('a-torus');
-      innerRim.setAttribute('radius', '0.63');
-      innerRim.setAttribute('radius-tubular', '0.022');
-      innerRim.setAttribute('segments-radial', '10');
-      innerRim.setAttribute('segments-tubular', '44');
-      innerRim.setAttribute('scale', '1 1.55 1');
-      innerRim.setAttribute('position', '0 1.12 0');
-      innerRim.setAttribute('material', 'color: #7cffd5; emissive: #3ef0c2; emissiveIntensity: 0.85; shader: flat');
-      root.appendChild(innerRim);
-
-      const apertureTex = createCanvasTexture(256, 256, drawApertureTexture);
-      if (apertureTex) textures.push(apertureTex);
-      const aperture = document.createElement('a-circle');
-      aperture.setAttribute('class', 'aw-hit');
-      aperture.setAttribute('data-aw-portal-id', id);
-      aperture.setAttribute('data-aw-portal-action', 'aperture');
-      aperture.setAttribute('radius', '0.61');
-      aperture.setAttribute('segments', '36');
-      aperture.setAttribute('scale', '1 1.50 1');
-      aperture.setAttribute('position', '0 1.12 0');
-      aperture.setAttribute('material', 'color: #7cffd5; shader: flat; opacity: 0.72; side: double; transparent: true');
-      applyPlaneCanvasTexture(aperture, apertureTex, 0.78);
-      root.appendChild(aperture);
-
-      const cardTex = createCanvasTexture(768, 224, function () {});
-      if (cardTex) textures.push(cardTex);
-      const card = document.createElement('a-plane');
-      card.setAttribute('width', '1.72');
-      card.setAttribute('height', '0.50');
-      card.setAttribute('position', '0 2.50 0.01');
-      card.setAttribute('material', 'shader: flat; transparent: true');
-      applyPlaneCanvasTexture(card, cardTex, 1);
-      root.appendChild(card);
-
-      const cardBack = document.createElement('a-plane');
-      cardBack.setAttribute('width', '1.72');
-      cardBack.setAttribute('height', '0.50');
-      cardBack.setAttribute('position', '0 2.50 -0.01');
-      cardBack.setAttribute('rotation', '0 180 0');
-      cardBack.setAttribute('material', 'shader: flat; transparent: true');
-      applyPlaneCanvasTexture(cardBack, cardTex, 1);
-      root.appendChild(cardBack);
-
-      const enterTex = createCanvasTexture(320, 112, function (ctx, w, h) {
-        drawButtonTexture(ctx, w, h, 'Enter \u2192', '#26cfa0', '#8cffdf', '#07181d');
+      const hitGeo = new THREE.CircleGeometry(1, 32);
+      hitGeo.scale(PORTAL_RX, PORTAL_RY, 1);
+      const hitMat = new THREE.MeshBasicMaterial({
+        colorWrite: false,
+        depthWrite: false,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide
       });
-      const dismissTex = createCanvasTexture(320, 96, function (ctx, w, h) {
-        drawButtonTexture(ctx, w, h, cfg.isRemote ? 'Hide \u00d7' : 'Dismiss \u00d7', 'rgba(42, 18, 28, 0.94)', '#ff6b7a', '#ffd0d6');
+      const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+      const hitEl = document.createElement('a-entity');
+      hitEl.setAttribute('class', 'aw-hit');
+      hitEl.setAttribute('data-aw-portal-id', id);
+      hitEl.setAttribute('data-aw-portal-action', 'aperture');
+      hitEl.setAttribute('position', '0 ' + PORTAL_CENTER_Y + ' 0');
+      hitEl.setObject3D('mesh', hitMesh);
+      root.appendChild(hitEl);
+
+      const cardTex = createCanvasTexture(768, 176, function () {});
+      if (cardTex) textures.push(cardTex);
+      const nameplateObj = createDoubleSidedTexturedGroup(1.24, 0.285, cardTex, 1);
+      const nameplateEl = document.createElement('a-entity');
+      nameplateEl.setAttribute('position', '0 2.22 0');
+      nameplateEl.setObject3D('mesh', nameplateObj.group);
+      root.appendChild(nameplateEl);
+
+      const actionBarEl = document.createElement('a-entity');
+      actionBarEl.setAttribute('data-aw-portal-actions', id);
+      actionBarEl.setAttribute('position', '0 2.18 0.02');
+      actionBarEl.setAttribute('visible', 'false');
+
+      const enterTex = createCanvasTexture(280, 96, function (ctx, w, h) {
+        drawGlassPillTexture(ctx, w, h, 'Enter \u2192', 'rgba(18, 42, 46, 0.90)', palette.primary, '#eefcff');
+      });
+      const deleteLabel = cfg.isRemote ? 'Hide \u00d7' : 'Delete \u00d7';
+      const deleteTex = createCanvasTexture(280, 96, function (ctx, w, h) {
+        drawGlassPillTexture(ctx, w, h, deleteLabel, 'rgba(46, 14, 24, 0.90)', COLOR_INVALID, '#ffd2d9');
       });
       if (enterTex) textures.push(enterTex);
-      if (dismissTex) textures.push(dismissTex);
+      if (deleteTex) textures.push(deleteTex);
 
-      const enterBtn = document.createElement('a-plane');
-      enterBtn.setAttribute('class', 'aw-hit');
+      const enterPillObj = createDoubleSidedTexturedGroup(0.46, 0.155, enterTex, 1);
+      const enterBtn = document.createElement('a-entity');
+      enterBtn.setAttribute('class', '');
       enterBtn.setAttribute('data-aw-portal-id', id);
       enterBtn.setAttribute('data-aw-portal-action', 'enter');
-      enterBtn.setAttribute('width', '0.50');
-      enterBtn.setAttribute('height', '0.175');
-      enterBtn.setAttribute('position', '1.04 1.44 0.02');
-      enterBtn.setAttribute('material', 'shader: flat; transparent: true; side: double');
-      applyPlaneCanvasTexture(enterBtn, enterTex, 1);
-      root.appendChild(enterBtn);
+      enterBtn.setAttribute('position', '-0.26 0 0');
+      enterBtn.setObject3D('mesh', enterPillObj.group);
+      actionBarEl.appendChild(enterBtn);
 
-      const dismissBtn = document.createElement('a-plane');
-      dismissBtn.setAttribute('class', 'aw-hit');
-      dismissBtn.setAttribute('data-aw-portal-id', id);
-      dismissBtn.setAttribute('data-aw-portal-action', 'dismiss');
-      dismissBtn.setAttribute('width', '0.50');
-      dismissBtn.setAttribute('height', '0.15');
-      dismissBtn.setAttribute('position', '1.04 1.22 0.02');
-      dismissBtn.setAttribute('material', 'shader: flat; transparent: true; side: double');
-      applyPlaneCanvasTexture(dismissBtn, dismissTex, 1);
-      root.appendChild(dismissBtn);
+      const deletePillObj = createDoubleSidedTexturedGroup(0.46, 0.155, deleteTex, 1);
+      const deleteBtn = document.createElement('a-entity');
+      deleteBtn.setAttribute('class', '');
+      deleteBtn.setAttribute('data-aw-portal-id', id);
+      deleteBtn.setAttribute('data-aw-portal-action', 'dismiss');
+      deleteBtn.setAttribute('position', '0.26 0 0');
+      deleteBtn.setObject3D('mesh', deletePillObj.group);
+      actionBarEl.appendChild(deleteBtn);
+
+      root.appendChild(actionBarEl);
 
       const bindXRHit = function (el, action) {
         el.addEventListener('click', function (evt) {
@@ -1778,20 +2924,24 @@
           self._handlePortalAction(id, action, 'xr-click');
         });
         el.addEventListener('raycaster-intersected', function () {
-          if (action !== 'aperture') {
-            el.setAttribute('scale', '1.07 1.07 1');
+          if (action === 'aperture') {
+            self._vrHoverPortalId = id;
+          } else {
+            el.setAttribute('scale', '1.08 1.08 1');
           }
         });
         el.addEventListener('raycaster-intersected-cleared', function () {
-          if (action !== 'aperture') {
+          if (action === 'aperture') {
+            if (self._vrHoverPortalId === id) self._vrHoverPortalId = null;
+          } else {
             el.setAttribute('scale', '1 1 1');
           }
         });
       };
 
-      bindXRHit(aperture, 'aperture');
+      bindXRHit(hitEl, 'aperture');
       bindXRHit(enterBtn, 'enter');
-      bindXRHit(dismissBtn, 'dismiss');
+      bindXRHit(deleteBtn, 'dismiss');
 
       this._containerEl.appendChild(root);
 
@@ -1802,6 +2952,9 @@
         hostname: cfg.hostname,
         displayPath: cfg.displayPath,
         title: cfg.title,
+        color: palette.primary,
+        palette,
+        seed,
         audience: cfg.audience,
         audienceLabel: cfg.audienceLabel,
         isRemote: Boolean(cfg.isRemote),
@@ -1814,15 +2967,33 @@
         createdAt: now,
         expiresAt,
         el: root,
-        apertureEl: aperture,
+        proceduralVisuals,
+        customHolder,
+        customScene: null,
+        mixer: null,
+        hasCustomModel: false,
+        customBlend: 0,
+        modelToken: 0,
+        modelSource: 'procedural',
+        modelUrl: null,
+        selectionHalo,
+        hitEl,
+        hitMesh,
+        nameplateEl,
+        nameplateObj,
+        actionBarEl,
         enterBtnEl: enterBtn,
-        dismissBtnEl: dismissBtn,
+        enterPillObj,
+        deleteBtnEl: deleteBtn,
+        deletePillObj,
         cardTex,
         textures,
+        hoverAmt: 0,
+        selectedAmt: 0,
         hitTargets: [
-          { el: enterBtn, action: 'enter', portalId: id },
-          { el: dismissBtn, action: 'dismiss', portalId: id },
-          { el: aperture, action: 'aperture', portalId: id }
+          { el: enterBtn, action: 'enter', portalId: id, requiresSelected: true },
+          { el: deleteBtn, action: 'dismiss', portalId: id, requiresSelected: true },
+          { el: hitEl, action: 'aperture', portalId: id, requiresSelected: false }
         ],
         wasOutside: false,
         lastLocalZ: null,
@@ -1835,6 +3006,8 @@
 
       this._portals.set(id, portal);
       this._refreshPortalCard(portal, now);
+      this._refreshRaycasters();
+      this._resolveCustomPortalModel(portal);
 
       const snap = snapshotPortal(portal);
       this._emit(portal.isRemote ? 'aw-portal-remote-placed' : 'aw-portal-placed', snap);
@@ -1846,15 +3019,18 @@
       if (portal.el) {
         portal.el.setAttribute('visible', portal.hidden ? 'false' : 'true');
       }
-      const hitEls = [portal.apertureEl, portal.enterBtnEl, portal.dismissBtnEl];
-      for (let i = 0; i < hitEls.length; i++) {
-        const el = hitEls[i];
-        if (!el) continue;
-        if (portal.hidden) {
-          el.setAttribute('class', '');
-        } else {
-          el.setAttribute('class', 'aw-hit');
-        }
+      if (portal.hitEl) {
+        portal.hitEl.setAttribute('class', portal.hidden ? '' : 'aw-hit');
+      }
+      const isSelected = this._selectedPortalId === portal.id && !portal.hidden;
+      if (portal.actionBarEl) {
+        portal.actionBarEl.setAttribute('visible', isSelected ? 'true' : 'false');
+      }
+      if (portal.enterBtnEl) {
+        portal.enterBtnEl.setAttribute('class', isSelected ? 'aw-hit' : '');
+      }
+      if (portal.deleteBtnEl) {
+        portal.deleteBtnEl.setAttribute('class', isSelected ? 'aw-hit' : '');
       }
     },
 
@@ -1873,24 +3049,28 @@
       if (!portal.cardTex) return;
       const rem = portal.expiresAt - now;
       const isShared = portal.audience !== 'only-me';
-      const subtitle = portal.isRemote && portal.ownerLabel
-        ? 'From ' + portal.ownerLabel
-        : null;
-      drawPortalCard(portal.cardTex.ctx, 768, 224, {
+      const isSelected = this._selectedPortalId === portal.id;
+      const accent = rem <= 30000
+        ? '#ffb86c'
+        : (portal.hasCustomModel
+          ? (isSelected ? COLOR_VALID : '#c4dcf8')
+          : (portal.palette ? portal.palette.primary : (isShared ? COLOR_SHARED : COLOR_VALID)));
+
+      drawPortalNameplate(portal.cardTex.ctx, 768, 176, {
         title: portal.title,
         origin: portal.origin,
-        displayPath: portal.displayPath,
-        subtitle,
+        ownerLabel: portal.isRemote && portal.ownerLabel ? portal.ownerLabel : null,
         audienceLabel: portal.audienceLabel,
         isShared,
-        accent: rem <= 30000 ? '#ffb86c' : (isShared ? COLOR_SHARED : COLOR_VALID),
+        isSelected,
+        accent,
         countdown: formatCountdown(rem),
         expiringSoon: rem <= 30000
       });
       portal.cardTex.texture.needsUpdate = true;
     },
 
-    _tickPortals: function (now, _time, dt) {
+    _tickPortals: function (now, tSec, dt) {
       const expiredIds = [];
       const shouldUpdateCountdown = now - this._lastCountdownTick >= 1000;
       if (shouldUpdateCountdown) {
@@ -1898,9 +3078,10 @@
       }
 
       const checkWalk = !this._menuOpen && !this._placing && !this._confirmPortalId && !this._navigating;
-      const viewerPos = checkWalk ? this._getViewerPosition() : null;
+      const viewerPos = this._getViewerPosition();
       const viewerFwd = checkWalk ? this._getCameraForwardXZ() : null;
       const self = this;
+      const smooth = 1 - Math.exp(-dt * 9);
 
       this._portals.forEach(function (portal) {
         if (now >= portal.expiresAt) {
@@ -1912,14 +3093,66 @@
           self._refreshPortalCard(portal, now);
         }
 
-        if (portal.apertureEl && portal.apertureEl.object3D) {
-
-          const mesh = portal.apertureEl.getObject3D('mesh');
-          const map = mesh && mesh.material && mesh.material.map;
-          if (map && map.center) {
-            map.center.set(0.5, 0.5);
-            map.rotation += dt * 0.45;
+        const isSelected = self._selectedPortalId === portal.id;
+        const isPointerHovered = Boolean(
+          (self._hoverPortalHit && self._hoverPortalHit.portalId === portal.id) ||
+          self._vrHoverPortalId === portal.id
+        );
+        let proxHover = 0;
+        if (viewerPos) {
+          const d = distXZ(viewerPos, portal.position);
+          if (d < 2.8) {
+            proxHover = Math.max(0, Math.min(1, (2.8 - d) / 1.8)) * 0.65;
           }
+        }
+        const targetHover = isPointerHovered ? 1 : proxHover;
+        const targetSelected = isSelected ? 1 : 0;
+        portal.hoverAmt += (targetHover - portal.hoverAmt) * smooth;
+        portal.selectedAmt += (targetSelected - portal.selectedAmt) * smooth;
+
+        if (portal.hasCustomModel && portal.customBlend < 1) {
+          portal.customBlend = Math.min(1, portal.customBlend + dt * 2.8);
+          const ease = portal.customBlend * portal.customBlend * (3 - 2 * portal.customBlend);
+          if (portal.customHolder) {
+            portal.customHolder.scale.setScalar(0.92 + 0.08 * ease);
+          }
+          if (portal.customBlend >= 1 && portal.proceduralVisuals && portal.proceduralVisuals.group) {
+            portal.proceduralVisuals.group.visible = false;
+          }
+        }
+
+        const procOpacity = portal.hasCustomModel ? Math.max(0, 1 - portal.customBlend) : 1;
+        if (portal.proceduralVisuals && portal.proceduralVisuals.group && portal.proceduralVisuals.group.visible) {
+          const mats = portal.proceduralVisuals.materials;
+          for (let i = 0; i < mats.length; i++) {
+            const u = mats[i].uniforms;
+            u.uTime.value = tSec;
+            u.uHover.value = portal.hoverAmt;
+            u.uSelected.value = portal.selectedAmt;
+            u.uOpacity.value = procOpacity;
+          }
+        }
+
+        if (portal.mixer) {
+          portal.mixer.update(dt);
+        }
+
+        if (portal.selectionHalo && portal.selectionHalo.mesh) {
+          const haloIntensity = Math.max(
+            portal.selectedAmt,
+            portal.hasCustomModel ? portal.hoverAmt * 0.42 : portal.hoverAmt * 0.22
+          );
+          portal.selectionHalo.mesh.visible = haloIntensity > 0.015;
+          if (portal.selectionHalo.mesh.visible) {
+            portal.selectionHalo.material.uniforms.uTime.value = tSec;
+            portal.selectionHalo.material.uniforms.uIntensity.value = haloIntensity;
+          }
+        }
+
+        if (portal.nameplateEl && portal.nameplateEl.object3D) {
+          const targetY = isSelected ? 2.47 : 2.22;
+          const curY = portal.nameplateEl.object3D.position.y;
+          portal.nameplateEl.object3D.position.y = curY + (targetY - curY) * smooth;
         }
 
         if (!portal.hidden && checkWalk && viewerPos) {
@@ -1958,13 +3191,12 @@
 
       const crossed = (prevZ > 0 && localZ <= 0) || (prevZ < 0 && localZ >= 0);
       if (!crossed) return;
-      if (Math.abs(localX) > 0.62) return;
-      if (Math.abs(viewerPos.y - (portal.position.y + 1.15)) > 1.25) return;
+      if (Math.abs(localX) > PORTAL_RX) return;
+      if (viewerPos.y < portal.position.y - 0.1 || viewerPos.y > portal.position.y + PORTAL_HEIGHT + 0.15) return;
 
       if (viewerFwd) {
         const normalX = Math.sin(portal.rotationY);
         const normalZ = Math.cos(portal.rotationY);
-
         const travelSign = prevZ > 0 ? -1 : 1;
         const dot = viewerFwd.x * (normalX * travelSign) + viewerFwd.z * (normalZ * travelSign);
         if (dot < 0.2) return;
@@ -1986,7 +3218,11 @@
           this.enterPortal(id, { method: method || 'button' });
         }
       } else if (action === 'aperture') {
-        this.openConfirm(id, method || 'aperture');
+        if (this._selectedPortalId === id) {
+          this.openConfirm(id, method || 'aperture');
+        } else {
+          this.selectPortal(id);
+        }
       }
     },
 
@@ -2017,11 +3253,15 @@
             self.cancelPlacement('user');
           } else if (self._confirmPortalId) {
             self.closeConfirm();
+          } else if (self._selectedPortalId) {
+            self.deselectPortal();
           }
         };
         const onGrip = function () {
           if (self._placing) {
             self.rotatePreview(hand === 'right' ? 15 : -15);
+          } else if (self._selectedPortalId) {
+            self.deselectPortal();
           }
         };
 
@@ -2068,8 +3308,28 @@
         this.closeConfirm();
         return;
       }
-      if (!this._placing || this._menuOpen) return;
+
       if (isEditableTarget(evt.target)) return;
+
+      if (!this._placing && !this._menuOpen && !this._confirmPortalId && this._selectedPortalId) {
+        if (evt.key === 'Delete' || evt.key === 'Backspace') {
+          evt.preventDefault();
+          this.dismissPortal(this._selectedPortalId, 'user');
+          return;
+        }
+        if (evt.key === 'Enter') {
+          evt.preventDefault();
+          this.openConfirm(this._selectedPortalId, 'keyboard');
+          return;
+        }
+        if (evt.key === 'Escape') {
+          evt.preventDefault();
+          this.deselectPortal();
+          return;
+        }
+      }
+
+      if (!this._placing || this._menuOpen) return;
 
       if (evt.key === 'Escape') {
         evt.preventDefault();
@@ -2160,7 +3420,6 @@
             this._applyPreviewState(aim.point, aim.aimValid);
           }
           if (down.pointerType === 'touch') {
-
             if (prevPoint && aim && distXZ(prevPoint, aim.point) < 0.65) {
               this.confirmPlacement();
             }
@@ -2175,6 +3434,8 @@
         const hit = this._raycastPortalsDesktop(this._pointerNdc);
         if (hit) {
           this._handlePortalAction(hit.portalId, hit.action, down.pointerType === 'touch' ? 'touch' : 'click');
+        } else if (this._selectedPortalId) {
+          this.deselectPortal();
         }
       }
     },
@@ -2200,15 +3461,25 @@
       if (!this._raycaster || !this.el.camera) return null;
       const meshes = [];
       const meshToTarget = new Map();
+      const selectedId = this._selectedPortalId;
 
       this._portals.forEach(function (portal) {
         if (portal.hidden) return;
         for (let i = 0; i < portal.hitTargets.length; i++) {
           const target = portal.hitTargets[i];
-          const mesh = target.el && target.el.getObject3D && target.el.getObject3D('mesh');
-          if (mesh) {
-            meshes.push(mesh);
-            meshToTarget.set(mesh, target);
+          if (target.requiresSelected && portal.id !== selectedId) continue;
+          const obj = target.el && target.el.getObject3D && target.el.getObject3D('mesh');
+          if (!obj) continue;
+          if (obj.isMesh) {
+            meshes.push(obj);
+            meshToTarget.set(obj, target);
+          } else if (typeof obj.traverse === 'function') {
+            obj.traverse(function (child) {
+              if (child.isMesh) {
+                meshes.push(child);
+                meshToTarget.set(child, target);
+              }
+            });
           }
         }
       });
@@ -2230,7 +3501,7 @@
       const canvas = this._getCanvas();
       if (target) {
         if (target.action !== 'aperture') {
-          target.el.setAttribute('scale', '1.07 1.07 1');
+          target.el.setAttribute('scale', '1.08 1.08 1');
         }
         if (canvas) {
           canvas.style.cursor = 'pointer';
@@ -2415,10 +3686,10 @@
       panel.appendChild(card);
 
       const confirmTex = createCanvasTexture(300, 96, function (ctx, w, h) {
-        drawButtonTexture(ctx, w, h, 'Confirm Enter', '#26cfa0', '#8cffdf', '#07181d');
+        drawGlassPillTexture(ctx, w, h, 'Confirm Enter', '#26cfa0', '#8cffdf', '#07181d');
       });
       const stayTex = createCanvasTexture(300, 96, function (ctx, w, h) {
-        drawButtonTexture(ctx, w, h, 'Stay here', 'rgba(26,38,56,0.95)', '#8fa4bd', '#eef6ff');
+        drawGlassPillTexture(ctx, w, h, 'Stay here', 'rgba(22,34,52,0.95)', '#8fa4bd', '#eef6ff');
       });
       if (confirmTex) textures.push(confirmTex);
       if (stayTex) textures.push(stayTex);
@@ -2451,6 +3722,7 @@
 
       this._containerEl.appendChild(panel);
       this._confirmVRPanel = { el: panel, textures };
+      this._refreshRaycasters();
     },
 
     _destroyVRConfirmPanel: function () {
@@ -2496,9 +3768,6 @@
         hud.style.display = 'none';
       }
 
-      const top = document.createElement('div');
-      top.className = 'aw-portals-hud-top';
-
       const dest = document.createElement('div');
       dest.className = 'aw-portals-hud-dest';
 
@@ -2518,13 +3787,14 @@
       badge.textContent = p.audienceLabel;
       dest.appendChild(badge);
 
-      top.appendChild(dest);
+      hud.appendChild(dest);
 
-      const status = document.createElement('div');
-      status.className = 'aw-portals-status';
-      status.textContent = valid ? '' : '\u2715 ' + p.validation.message;
-      if (!valid) top.appendChild(status);
-      hud.appendChild(top);
+      if (!valid && p.validation && p.validation.message) {
+        const status = document.createElement('div');
+        status.className = 'aw-portals-status';
+        status.textContent = p.validation.message;
+        hud.appendChild(status);
+      }
 
       const actions = document.createElement('div');
       actions.className = 'aw-portals-actions';
@@ -2532,21 +3802,23 @@
       const rotLeft = document.createElement('button');
       rotLeft.type = 'button';
       rotLeft.className = 'aw-portals-btn';
-      rotLeft.textContent = '\u27f2 -15\u00b0';
+      rotLeft.title = 'Rotate left';
+      rotLeft.textContent = '\u27f2';
       rotLeft.addEventListener('click', function () { self.rotatePreview(-15); });
       actions.appendChild(rotLeft);
 
       const rotRight = document.createElement('button');
       rotRight.type = 'button';
       rotRight.className = 'aw-portals-btn';
-      rotRight.textContent = '\u27f3 +15\u00b0';
+      rotRight.title = 'Rotate right';
+      rotRight.textContent = '\u27f3';
       rotRight.addEventListener('click', function () { self.rotatePreview(15); });
       actions.appendChild(rotRight);
 
       const confirmBtn = document.createElement('button');
       confirmBtn.type = 'button';
       confirmBtn.className = 'aw-portals-btn aw-portals-btn-primary';
-      confirmBtn.textContent = 'Place portal';
+      confirmBtn.textContent = 'Place';
       confirmBtn.disabled = !valid;
       confirmBtn.addEventListener('click', function () { self.confirmPlacement(); });
       actions.appendChild(confirmBtn);
@@ -2559,12 +3831,6 @@
       actions.appendChild(cancelBtn);
 
       hud.appendChild(actions);
-
-      const hint = document.createElement('div');
-      hint.className = 'aw-portals-hint';
-      hint.textContent = 'Aim at clear ground \u00b7 Drag to look \u00b7 Scroll or [ ] to rotate \u00b7 Click to place \u00b7 Esc to cancel';
-      hud.appendChild(hint);
-
       this._overlayRoot.appendChild(hud);
     },
 
@@ -2678,7 +3944,7 @@
       const dismissBtn = document.createElement('button');
       dismissBtn.type = 'button';
       dismissBtn.className = 'aw-portals-btn aw-portals-btn-danger';
-      dismissBtn.textContent = portal.isRemote ? 'Hide portal' : 'Dismiss portal';
+      dismissBtn.textContent = portal.isRemote ? 'Hide portal' : 'Delete portal';
       dismissBtn.addEventListener('click', function () {
         self.dismissPortal(portal.id, 'user');
       });
@@ -2869,6 +4135,8 @@
       url: p.url,
       origin: p.origin,
       title: p.title,
+      color: p.color,
+      modelSource: p.modelSource,
       audience: p.audience,
       position: { x: p.position.x, y: p.position.y, z: p.position.z },
       rotationY: p.rotationY,

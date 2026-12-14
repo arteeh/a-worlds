@@ -102,19 +102,6 @@ export const VRM1_FIRST_PERSON_TYPES = Object.freeze([
   'auto', 'both', 'thirdPersonOnly', 'firstPersonOnly'
 ]);
 
-export const AW_SHARING_BUDGETS = Object.freeze({
-  maxBytes: 4 * 1024 * 1024,
-  maxNearbyBytes: 2621440,
-  maxNodes: 256,
-  maxMeshes: 64,
-  maxVertices: 65536,
-  maxTriangles: 50000,
-  maxTextures: 16,
-  maxTextureDimension: 2048,
-  maxTexturePixels: 8 * 1024 * 1024,
-  maxLights: 4
-});
-
 export const AW_SHARING_ALLOWED_EXTENSIONS = Object.freeze(new Set([
   'KHR_materials_unlit',
   'KHR_materials_emissive_strength',
@@ -523,8 +510,7 @@ function hasNestedUri(value, seen = new Set()) {
   return false;
 }
 
-export function inspectVrmBuffer(input, opts = {}) {
-  const budgets = { ...AW_SHARING_BUDGETS, ...(opts.budgets || {}) };
+export function inspectVrmBuffer(input) {
   const errors = [];
   const warnings = [];
   const sharingIssues = [];
@@ -814,46 +800,13 @@ export function inspectVrmBuffer(input, opts = {}) {
   if (cameras.length > 0) {
     sharingIssues.push(`Contains ${cameras.length} camera(s) (rejected by aw-sharing)`);
   }
-  if (byteLength > budgets.maxBytes) {
-    sharingIssues.push(`Size ${(byteLength / 1048576).toFixed(2)} MiB exceeds aw-sharing public-url budget (${(budgets.maxBytes / 1048576).toFixed(2)} MiB)`);
-  }
-  if (nodes.length > budgets.maxNodes) {
-    sharingIssues.push(`Node count ${nodes.length} exceeds aw-sharing budget (${budgets.maxNodes})`);
-  }
-  if (meshes.length > budgets.maxMeshes) {
-    sharingIssues.push(`Mesh count ${meshes.length} exceeds aw-sharing budget (${budgets.maxMeshes})`);
-  }
-  if (totalVertices > budgets.maxVertices) {
-    sharingIssues.push(`Vertex count ${totalVertices} exceeds aw-sharing budget (${budgets.maxVertices})`);
-  }
-  if (totalTriangles > budgets.maxTriangles) {
-    sharingIssues.push(`Triangle count ${totalTriangles} exceeds aw-sharing budget (${budgets.maxTriangles})`);
-  }
-  if (images.length > budgets.maxTextures || textures.length > budgets.maxTextures) {
-    sharingIssues.push(`Texture/image count (${Math.max(images.length, textures.length)}) exceeds aw-sharing budget (${budgets.maxTextures})`);
-  }
-  if (maxTextureDimension > budgets.maxTextureDimension) {
-    sharingIssues.push(`Max texture dimension ${maxTextureDimension}px exceeds aw-sharing budget (${budgets.maxTextureDimension}px)`);
-  }
-  if (totalTexturePixels > budgets.maxTexturePixels) {
-    sharingIssues.push(`Total texture pixels (${totalTexturePixels}) exceeds aw-sharing budget (${budgets.maxTexturePixels})`);
-  }
-  if (lightsCount > budgets.maxLights) {
-    sharingIssues.push(`Light count ${lightsCount} exceeds aw-sharing budget (${budgets.maxLights})`);
-  }
-
-  const sharingPublicReady = errors.length === 0 && sharingIssues.length === 0;
-  const sharingNearbyReady = sharingPublicReady && byteLength <= budgets.maxNearbyBytes;
-  if (sharingPublicReady && !sharingNearbyReady) {
-    warnings.push(`Size ${(byteLength / 1048576).toFixed(2)} MiB fits public-url sharing (<= 4 MiB) but exceeds nearby WebRTC cap (2.5 MiB)`);
-  }
+  const sharingReady = errors.length === 0 && sharingIssues.length === 0;
 
   return {
     ok: errors.length === 0,
     format,
     vrm1Valid: format === 'vrm1' && vrmErrors.length === 0 && nonUniformScaleNodes === 0,
-    sharingPublicReady,
-    sharingNearbyReady,
+    sharingReady,
     stats: {
       byteLength,
       nodes: nodes.length,
@@ -1053,7 +1006,7 @@ function formatReport(filePath, r) {
   const lines = [];
   lines.push(`File: ${filePath}`);
   lines.push(`Format: ${r.format} | Spec OK: ${r.ok ? 'yes' : 'no'} | VRM 1.0 valid: ${r.vrm1Valid ? 'yes' : 'no'}`);
-  lines.push(`A-Worlds sharing: public-url=${r.sharingPublicReady ? 'ready' : 'blocked'}, nearby=${r.sharingNearbyReady ? 'ready' : 'blocked'}`);
+  lines.push(`A-Worlds sharing: ${r.sharingReady ? 'ready' : 'blocked'} (viewers control size limits locally)`);
   const s = r.stats;
   lines.push(
     `Stats: ${(s.byteLength / 1048576).toFixed(2)} MiB, ${s.triangles} tris, ${s.vertices} verts, ` +

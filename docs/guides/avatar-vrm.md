@@ -92,7 +92,7 @@ VRChat avatars commonly use custom Unity shaders (**Poiyomi**, **LilToon**, **Si
 
 ## 7. Optimization and budgets
 
-Compare VRChat's [Avatar Performance Ranking System](https://creators.vrchat.com/avatars/avatar-performance-ranking-system/) (where PC **Good** allows up to 70,000 triangles and Mobile/Quest **Medium** targets ≤ 15,000 triangles) against A-Worlds' **hard `aw-sharing` validation budgets** (`libraries/sharing/README.md`):
+A-Worlds does **not** enforce central size, triangle, or texture budgets — every visitor sets their own **Max avatar size to load** slider locally, and you can stack lighter fallback copies in your **Avatars** fallback list (drag to sort priority) for mobile/Quest visitors. For practical WebXR smoothness, these guidelines align with VRChat's [Avatar Performance Ranking System](https://creators.vrchat.com/avatars/avatar-performance-ranking-system/):
 
 | Metric | VRChat PC Good / Quest Medium | A-Worlds `aw-sharing` hard limit |
 | --- | --- | --- |

@@ -23,12 +23,14 @@ import {
   verifyChallengeProof
 } from './identity.js';
 import {
+  AVATAR_IPC_CHUNK_BYTES,
   base64ToBytes,
   bytesToBase64,
   computeSha256Hex,
   createMemoryAvatarStore,
-  MAX_AVATAR_BYTES,
+  isValidSha256,
   sanitizeAvatarName,
+  sanitizeAvatarStats,
   validateGlbHeader
 } from './avatar-store.js';
 import { createMemoryKeyStore } from './keystore.js';
@@ -58,6 +60,7 @@ import {
   verifyTrustedList
 } from './trusted-lists.js';
 import {
+  addAvatarEntry,
   addOrUpdateContact,
   addSavedSite,
   clearActiveAvatar,
@@ -70,8 +73,10 @@ import {
   listOriginsForHostname,
   normalizeState,
   recordTrustedListError,
+  removeAvatarEntry,
   removeContact,
   removeSavedSite,
+  reorderAvatarEntries,
   removeTrustedList,
   resolveSelectionForOrigin,
   revokeSiteGrant,
@@ -91,6 +96,8 @@ export function createController(env) {
   const signedChallenges = new Map();
   const signRateMap = new Map();
   const mutateRateMap = new Map();
+  const pendingAvatarUploads = new Map();
+  const avatarReadCache = new Map();
   const keyStore = env.keyStore || createMemoryKeyStore();
   const avatarStore = env.avatarStore || createMemoryAvatarStore();
   const nostrStore = env.nostrStore || createMemoryNostrStore();
@@ -100,6 +107,8 @@ export function createController(env) {
   const MAX_SIGNS_PER_MINUTE = 60;
   const MAX_MUTATES_PER_WINDOW = 25;
   const MUTATE_WINDOW_MS = 10_000;
+  const UPLOAD_TTL_MS = 120_000;
+  const READ_CACHE_TTL_MS = 15_000;
 
   function nowMs() {
     return typeof env.now === 'function' ? env.now() : Date.now();
@@ -109,25 +118,44 @@ export function createController(env) {
     return typeof env.clock === 'function' ? env.clock() : new Date(nowMs()).toISOString();
   }
 
-  async function loadAvatarPayloadForState(state) {
-    if (!state || state.guestMode || !state.avatar) return null;
-    try {
-      const rec = await avatarStore.get();
-      if (!rec || !(rec.data instanceof Uint8Array) || rec.data.byteLength === 0 || rec.data.byteLength > MAX_AVATAR_BYTES) {
-        return null;
+  function prunePendingUploads() {
+    const now = nowMs();
+    for (const [key, entry] of pendingAvatarUploads.entries()) {
+      if (now - entry.updatedAt > UPLOAD_TTL_MS) {
+        pendingAvatarUploads.delete(key);
       }
-      if (rec.sha256 !== state.avatar.sha256) {
-        return null;
+    }
+  }
+
+  async function readAvatarRecordCached(sha256) {
+    const now = nowMs();
+    for (const [k, v] of avatarReadCache.entries()) {
+      if (now - v.cachedAt > READ_CACHE_TTL_MS) {
+        avatarReadCache.delete(k);
       }
-      return {
-        sha256: rec.sha256,
-        bytes: rec.bytes,
-        name: rec.name,
-        updatedAt: rec.updatedAt,
-        b64: bytesToBase64(rec.data)
-      };
-    } catch {
-      return null;
+    }
+    const cached = avatarReadCache.get(sha256);
+    if (cached) {
+      cached.cachedAt = now;
+      return cached.record;
+    }
+    const rec = typeof avatarStore.getByHash === 'function'
+      ? await avatarStore.getByHash(sha256)
+      : await avatarStore.get();
+    if (!rec || rec.sha256 !== sha256) return null;
+    if (avatarReadCache.size >= 2) {
+      const oldestKey = avatarReadCache.keys().next().value;
+      if (oldestKey !== undefined) avatarReadCache.delete(oldestKey);
+    }
+    avatarReadCache.set(sha256, { record: rec, cachedAt: now });
+    return rec;
+  }
+
+  function invalidateAvatarReadCache(sha256) {
+    if (sha256) {
+      avatarReadCache.delete(sha256);
+    } else {
+      avatarReadCache.clear();
     }
   }
 
@@ -639,9 +667,7 @@ export function createController(env) {
     const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
     const tabs = await queryExactOriginTabs(exactOrigin);
     if (tabs.length === 0) return 0;
-    const avatarPayload = state.guestMode
-      ? null
-      : (preloadedAvatar !== undefined ? preloadedAvatar : await loadAvatarPayloadForState(state));
+    const avatarPayload = preloadedAvatar !== undefined ? preloadedAvatar : null;
     let delivered = 0;
     for (const tab of tabs) {
       if (state.guestMode || !isApproved) {
@@ -674,7 +700,7 @@ export function createController(env) {
   async function pushStateToAllGrantedOrigins(state, filterFn = null) {
     const origins = listAllTrustedOrigins(state, nowMs());
     if (origins.length === 0) return;
-    const avatarPayload = state.guestMode ? null : await loadAvatarPayloadForState(state);
+    const avatarPayload = null;
     for (const origin of origins) {
       if (filterFn && !filterFn(state.grants[origin])) continue;
       if (!(await hasHostPermission(origin))) continue;
@@ -1080,9 +1106,7 @@ export function createController(env) {
 
         tabRequests.set(tabId, { origin: exactOrigin, capabilities: parsed.capabilities });
 
-        const wantsAvatar = parsed.capabilities.includes('avatar');
-        const avatarPayload = wantsAvatar ? await loadAvatarPayloadForState(state) : null;
-        const resolved = resolveSelectionForOrigin(state, exactOrigin, parsed.capabilities, avatarPayload, nowMs());
+        const resolved = resolveSelectionForOrigin(state, exactOrigin, parsed.capabilities, null, nowMs());
         return {
           response: buildClientResponse({
             nonce: parsed.nonce,
@@ -1090,6 +1114,50 @@ export function createController(env) {
             revision: resolved.revision,
             selection: resolved.selection
           })
+        };
+      }
+
+      if (msg.type === 'aw-ext:page-avatar-chunk') {
+        if (!isValidNonce(msg.nonce)) return { ignore: true };
+        const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
+        if (!isApproved || state.guestMode) {
+          return { reply: { nonce: msg.nonce, ok: false, error: 'Site is not trusted.' } };
+        }
+        const sha256 = typeof msg.sha256 === 'string' ? msg.sha256 : '';
+        if (!isValidSha256(sha256)) {
+          return { reply: { nonce: msg.nonce, ok: false, error: 'Invalid avatar checksum.' } };
+        }
+        const list = Array.isArray(state.avatars) ? state.avatars : (state.avatar ? [state.avatar] : []);
+        const listed = list.find((item) => item.sha256 === sha256);
+        if (!listed) {
+          return { reply: { nonce: msg.nonce, ok: false, error: 'Avatar not found in active list.' } };
+        }
+        const offset = Number.isInteger(msg.offset) && msg.offset >= 0 ? msg.offset : 0;
+        const reqLen = Number.isInteger(msg.length) && msg.length > 0 ? Math.min(msg.length, AVATAR_IPC_CHUNK_BYTES) : AVATAR_IPC_CHUNK_BYTES;
+        let rec;
+        try {
+          rec = await readAvatarRecordCached(sha256);
+        } catch {
+          rec = null;
+        }
+        if (!rec || !(rec.data instanceof Uint8Array)) {
+          return { reply: { nonce: msg.nonce, ok: false, error: 'Avatar binary unavailable.' } };
+        }
+        if (offset >= rec.data.byteLength) {
+          return { reply: { nonce: msg.nonce, ok: false, error: 'Chunk offset out of range.' } };
+        }
+        const end = Math.min(offset + reqLen, rec.data.byteLength);
+        const slice = rec.data.subarray(offset, end);
+        return {
+          reply: {
+            nonce: msg.nonce,
+            ok: true,
+            sha256: rec.sha256,
+            bytes: rec.data.byteLength,
+            offset,
+            length: slice.byteLength,
+            b64: bytesToBase64(slice)
+          }
         };
       }
 
@@ -1111,6 +1179,42 @@ export function createController(env) {
           return { reply: { nonce: parsed.nonce, ok: false, error: 'Site is not trusted.' } };
         }
 
+        if (parsed.action === 'upload-avatar-chunk') {
+          prunePendingUploads();
+          const uploadId = typeof parsed.payload.uploadId === 'string' && /^[a-f0-9]{16,64}$/.test(parsed.payload.uploadId)
+            ? parsed.payload.uploadId
+            : null;
+          const idx = parsed.payload.index;
+          const total = parsed.payload.totalChunks;
+          if (!uploadId || !Number.isInteger(idx) || !Number.isInteger(total) || total < 1 || total > 1024 || idx < 0 || idx >= total) {
+            return { reply: { nonce: parsed.nonce, ok: false, error: 'Invalid avatar upload chunk metadata.' } };
+          }
+          const chunkBytes = base64ToBytes(parsed.payload.b64, AVATAR_IPC_CHUNK_BYTES);
+          if (!chunkBytes || chunkBytes.byteLength === 0) {
+            return { reply: { nonce: parsed.nonce, ok: false, error: 'Invalid avatar chunk payload.' } };
+          }
+          const uploadKey = `${exactOrigin}:${uploadId}`;
+          let entry = pendingAvatarUploads.get(uploadKey);
+          if (!entry) {
+            let originUploads = 0;
+            for (const existing of pendingAvatarUploads.values()) {
+              if (existing.origin === exactOrigin) originUploads++;
+            }
+            if (originUploads >= 4) {
+              return { reply: { nonce: parsed.nonce, ok: false, error: 'Too many concurrent avatar uploads.' } };
+            }
+            entry = { origin: exactOrigin, totalChunks: total, chunks: new Map(), updatedAt: nowMs() };
+            pendingAvatarUploads.set(uploadKey, entry);
+          }
+          if (entry.totalChunks !== total) {
+            pendingAvatarUploads.delete(uploadKey);
+            return { reply: { nonce: parsed.nonce, ok: false, error: 'Avatar upload chunk count mismatch.' } };
+          }
+          entry.chunks.set(idx, chunkBytes);
+          entry.updatedAt = nowMs();
+          return { reply: { nonce: parsed.nonce, ok: true } };
+        }
+
         if (!checkMutateRateLimit(exactOrigin)) {
           return { reply: { nonce: parsed.nonce, ok: false, error: 'Too many changes. Try again shortly.' } };
         }
@@ -1122,12 +1226,37 @@ export function createController(env) {
           res = addSavedSite(state, { url: parsed.payload.url, name: parsed.payload.name }, env.clock);
         } else if (parsed.action === 'remove-saved-site') {
           res = removeSavedSite(state, parsed.payload);
-        } else if (parsed.action === 'set-avatar') {
-          const decoded = base64ToBytes(parsed.payload.b64, MAX_AVATAR_BYTES);
-          if (!decoded) {
-            return { reply: { nonce: parsed.nonce, ok: false, error: 'Invalid or oversized avatar binary.' } };
+        } else if (parsed.action === 'add-avatar' || parsed.action === 'set-avatar') {
+          let decoded = null;
+          if (typeof parsed.payload.uploadId === 'string' && /^[a-f0-9]{16,64}$/.test(parsed.payload.uploadId)) {
+            const uploadKey = `${exactOrigin}:${parsed.payload.uploadId}`;
+            const upload = pendingAvatarUploads.get(uploadKey);
+            pendingAvatarUploads.delete(uploadKey);
+            if (!upload || upload.chunks.size !== upload.totalChunks) {
+              return { reply: { nonce: parsed.nonce, ok: false, error: 'Incomplete avatar upload.' } };
+            }
+            let totalLen = 0;
+            for (let ci = 0; ci < upload.totalChunks; ci++) {
+              const part = upload.chunks.get(ci);
+              if (!part) {
+                return { reply: { nonce: parsed.nonce, ok: false, error: 'Missing avatar upload chunk.' } };
+              }
+              totalLen += part.byteLength;
+            }
+            decoded = new Uint8Array(totalLen);
+            let off = 0;
+            for (let ci = 0; ci < upload.totalChunks; ci++) {
+              const part = upload.chunks.get(ci);
+              decoded.set(part, off);
+              off += part.byteLength;
+            }
+          } else if (typeof parsed.payload.b64 === 'string') {
+            decoded = base64ToBytes(parsed.payload.b64);
           }
-          const headerCheck = validateGlbHeader(decoded, MAX_AVATAR_BYTES);
+          if (!decoded) {
+            return { reply: { nonce: parsed.nonce, ok: false, error: 'Invalid avatar binary.' } };
+          }
+          const headerCheck = validateGlbHeader(decoded);
           if (!headerCheck.ok) {
             return { reply: { nonce: parsed.nonce, ok: false, error: headerCheck.error } };
           }
@@ -1141,15 +1270,27 @@ export function createController(env) {
             return { reply: { nonce: parsed.nonce, ok: false, error: 'Avatar checksum mismatch.' } };
           }
           const name = sanitizeAvatarName(parsed.payload.name) || 'Custom avatar';
+          const stats = sanitizeAvatarStats(parsed.payload.stats);
           const updatedAt = nowIso();
+          const record = {
+            data: decoded,
+            sha256,
+            bytes: decoded.byteLength,
+            name,
+            updatedAt
+          };
+          if (stats) record.stats = stats;
           try {
-            await avatarStore.set({
-              data: decoded,
-              sha256,
-              bytes: decoded.byteLength,
-              name,
-              updatedAt
-            });
+            if (parsed.action === 'set-avatar') {
+              await avatarStore.set(record);
+              invalidateAvatarReadCache();
+            } else if (typeof avatarStore.put === 'function') {
+              await avatarStore.put(record);
+              invalidateAvatarReadCache(sha256);
+            } else {
+              await avatarStore.set(record);
+              invalidateAvatarReadCache();
+            }
           } catch (err) {
             return {
               reply: {
@@ -1159,8 +1300,31 @@ export function createController(env) {
               }
             };
           }
-          res = setActiveAvatar(state, { sha256, bytes: decoded.byteLength, name, updatedAt }, env.clock);
-        } else if (parsed.action === 'clear-avatar') {
+          const meta = { sha256, bytes: decoded.byteLength, name, updatedAt };
+          if (stats) meta.stats = stats;
+          if (parsed.action === 'set-avatar') {
+            res = setActiveAvatar(state, meta, env.clock);
+          } else {
+            const position = parsed.payload.position === 'start' ? 'start' : 'end';
+            res = addAvatarEntry(state, meta, position, env.clock);
+          }
+        } else if (parsed.action === 'remove-avatar') {
+          const targetSha = parsed.payload.sha256;
+          res = removeAvatarEntry(state, targetSha);
+          if (res.ok && res.changed) {
+            invalidateAvatarReadCache(targetSha);
+            try {
+              if (typeof avatarStore.deleteByHash === 'function') {
+                await avatarStore.deleteByHash(targetSha);
+              }
+            } catch {
+
+            }
+          }
+        } else if (parsed.action === 'reorder-avatars') {
+          res = reorderAvatarEntries(state, parsed.payload.order);
+        } else if (parsed.action === 'clear-avatars' || parsed.action === 'clear-avatar') {
+          invalidateAvatarReadCache();
           try {
             await avatarStore.delete();
           } catch {
@@ -1692,6 +1856,8 @@ export function createController(env) {
         }
         revokedTabs.clear();
         mutateRateMap.clear();
+        pendingAvatarUploads.clear();
+        avatarReadCache.clear();
         tabRequests.clear();
         tabPeers.clear();
         pendingRequests.clear();

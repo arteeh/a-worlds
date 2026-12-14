@@ -508,6 +508,42 @@
     };
   }
 
+  function clampSliderValue(val, min, max, step) {
+    let next = typeof val === 'number' && isFinite(val) ? val : min;
+    if (next < min) next = min;
+    if (next > max) next = max;
+    if (typeof step === 'number' && isFinite(step) && step > 0) {
+      const steps = Math.round((next - min) / step);
+      next = min + steps * step;
+      if (next < min) next = min;
+      if (next > max) next = max;
+      next = Math.round(next * 1e6) / 1e6;
+    }
+    return next;
+  }
+
+  function computeSliderValueFromX(canvasX, trackX, trackW, min, max, step) {
+    if (trackW <= 0 || max <= min) {
+      return min;
+    }
+    const frac = Math.max(0, Math.min(1, (canvasX - trackX) / trackW));
+    return clampSliderValue(min + frac * (max - min), min, max, step);
+  }
+
+  function computeSortableDropIndex(dragCenterY, slots, fallbackIndex, totalCount) {
+    if (!Array.isArray(slots) || slots.length === 0 || totalCount <= 1) {
+      return fallbackIndex;
+    }
+    const sorted = slots.slice().sort(function (a, b) { return a.index - b.index; });
+    for (let i = 0; i < sorted.length; i++) {
+      const mid = sorted[i].y + sorted[i].h / 2;
+      if (dragCenterY < mid) {
+        return Math.max(0, Math.min(totalCount - 1, sorted[i].index));
+      }
+    }
+    return Math.max(0, Math.min(totalCount - 1, sorted[sorted.length - 1].index));
+  }
+
   function hitTestRegions(regions, x, y) {
     for (let i = regions.length - 1; i >= 0; i--) {
       const r = regions[i];
@@ -561,6 +597,9 @@
       this._customPanels = [];
       this._lastActivation = { time: 0, regionId: null, source: null };
       this._pointerDown = null;
+      this._sliderDrag = null;
+      this._sortableDrag = null;
+      this._sortableSlots = Object.create(null);
       this._dirtyMain = true;
       this._dirtyKeyboard = true;
       this._canvas = null;
@@ -704,6 +743,8 @@
       this._confirmForgetId = null;
       this._pointerDown = null;
       this._xrDrag = null;
+      this._sliderDrag = null;
+      this._sortableDrag = null;
       this._ensureValidActivePanel();
       this._ensureActiveTabVisible();
       if (!this._isInXr()) {
@@ -742,6 +783,8 @@
       this._activeRaycasters.keyboard.clear();
       this._pointerDown = null;
       this._xrDrag = null;
+      this._sliderDrag = null;
+      this._sortableDrag = null;
       this._suppressNextXrClickUntil = 0;
 
       this._restoreFlatScreenControls();
@@ -1776,12 +1819,30 @@
     _onWindowBlur: function () {
       this._pointerDown = null;
       this._xrDrag = null;
+      this._sliderDrag = null;
+      this._sortableDrag = null;
+      this._cancelWidgetDrags();
+    },
+
+    _cancelWidgetDrags: function () {
+      const had = Boolean(this._sliderDrag || this._sortableDrag);
+      this._sliderDrag = null;
+      this._sortableDrag = null;
+      this._resetCanvasCursor();
+      if (had && this.isOpen) {
+        this._markDirty(true, false);
+        this._renderMain();
+      }
     },
 
     _onEnterVr: function () {
       this._inXr = true;
       this._pointerDown = null;
       this._xrDrag = null;
+      this._sliderDrag = null;
+      this._sortableDrag = null;
+      this._sliderDrag = null;
+      this._sortableDrag = null;
       this._lastActivation = { time: 0, regionId: null, source: null };
       this._restoreFlatScreenControls();
       this._resetCanvasCursor();
@@ -1798,6 +1859,8 @@
     _onExitVr: function () {
       this._inXr = false;
       this._xrDrag = null;
+      this._sliderDrag = null;
+      this._sortableDrag = null;
       this._lastActivation = { time: 0, regionId: null, source: null };
       this._clearXrRayListeners();
       this._updateHudButtonState();
@@ -1981,6 +2044,64 @@
         ? uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H)
         : uvToCanvasPoint(hit.uv, KB_CANVAS_W, KB_CANVAS_H);
       const region = this._regionAtUv(hit.target, hit.uv);
+      if (hit.target === 'main' && region && !region.disabled && region.action === 'custom-slider-track' && region.payload) {
+        const sp = region.payload;
+        const nextVal = computeSliderValueFromX(pt.x, sp.trackX, sp.trackW, sp.min, sp.max, sp.step);
+        this._sliderDrag = {
+          id: sp.id,
+          item: sp.item,
+          trackX: sp.trackX,
+          trackW: sp.trackW,
+          min: sp.min,
+          max: sp.max,
+          step: sp.step,
+          value: nextVal,
+          lastClientX: evt.clientX,
+          lastCanvasX: pt.x,
+          source: 'pointer',
+          pointerId: evt.pointerId,
+          rcEl: null
+        };
+        if (sp.item && typeof sp.item.onInput === 'function') {
+          sp.item.onInput(nextVal, this);
+        }
+        this._pointerDown = null;
+        if (this._canvas && this._canvas.style) {
+          this._canvas.style.cursor = 'ew-resize';
+        }
+        this._markDirty(true, false);
+        this._renderMain();
+        return;
+      }
+
+      if (hit.target === 'main' && region && !region.disabled && region.action === 'custom-sortable-drag' && region.payload && region.payload.count > 1) {
+        const dp = region.payload;
+        this._sortableDrag = {
+          listId: dp.listId,
+          fromIndex: dp.index,
+          toIndex: dp.index,
+          count: dp.count,
+          startCanvasY: pt.y,
+          currentCanvasY: pt.y,
+          lastClientY: evt.clientY,
+          pointerOffsetY: Math.max(0, Math.min(dp.cardH, pt.y - dp.cardY)),
+          cardH: dp.cardH,
+          title: dp.title,
+          subtitle: dp.subtitle,
+          badge: dp.badge,
+          active: false,
+          source: 'pointer',
+          pointerId: evt.pointerId,
+          rcEl: null,
+          onReorder: dp.onReorder
+        };
+        this._pointerDown = null;
+        if (this._canvas && this._canvas.style) {
+          this._canvas.style.cursor = 'grabbing';
+        }
+        return;
+      }
+
       this._pointerDown = {
         pointerId: evt.pointerId,
         clientX: evt.clientX,
@@ -2007,6 +2128,65 @@
         evt.preventDefault();
       }
       const hit = this._raycastDesktopPointer(evt.clientX, evt.clientY);
+
+      if (this._sliderDrag && this._sliderDrag.source === 'pointer') {
+        const sd = this._sliderDrag;
+        if (sd.pointerId === undefined || evt.pointerId === undefined || sd.pointerId === evt.pointerId) {
+          let nextX = sd.lastCanvasX;
+          if (hit && hit.target === 'main') {
+            nextX = uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H).x;
+          } else if (typeof evt.clientX === 'number' && evt.clientX !== sd.lastClientX) {
+            const rect = this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
+            const scaleX = rect && rect.width > 0 ? (MAIN_CANVAS_W / (rect.width * 0.84)) : 1;
+            nextX = sd.lastCanvasX + (evt.clientX - sd.lastClientX) * scaleX;
+          }
+          sd.lastClientX = evt.clientX;
+          sd.lastCanvasX = nextX;
+          const nextVal = computeSliderValueFromX(nextX, sd.trackX, sd.trackW, sd.min, sd.max, sd.step);
+          if (nextVal !== sd.value) {
+            sd.value = nextVal;
+            if (sd.item && typeof sd.item.onInput === 'function') {
+              sd.item.onInput(nextVal, this);
+            }
+          }
+          this._markDirty(true, false);
+          this._renderMain();
+          return;
+        }
+      }
+
+      if (this._sortableDrag && this._sortableDrag.source === 'pointer') {
+        const dd = this._sortableDrag;
+        if (dd.pointerId === undefined || evt.pointerId === undefined || dd.pointerId === evt.pointerId) {
+          let nextY = dd.currentCanvasY;
+          if (hit && hit.target === 'main') {
+            nextY = uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H).y;
+          } else if (typeof evt.clientY === 'number' && evt.clientY !== dd.lastClientY) {
+            const rect = this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
+            const scaleY = rect && rect.height > 0 ? (MAIN_CANVAS_H / (rect.height * 0.78)) : 1;
+            nextY = dd.currentCanvasY + (evt.clientY - dd.lastClientY) * scaleY;
+          }
+          dd.lastClientY = evt.clientY;
+          dd.currentCanvasY = nextY;
+          if (!dd.active && Math.abs(nextY - dd.startCanvasY) > 6) {
+            dd.active = true;
+            this._setHover('main', null);
+          }
+          if (dd.active) {
+            if (nextY < CONTENT_TOP + 34 && this._scrollY > 0) {
+              this._scrollBy(-14);
+            } else if (nextY > CONTENT_BOTTOM - 34 && this._scrollY < this._maxScrollY) {
+              this._scrollBy(14);
+            }
+            const dragCenterY = nextY - dd.pointerOffsetY + dd.cardH / 2;
+            const slots = this._sortableSlots[dd.listId] || [];
+            dd.toIndex = computeSortableDropIndex(dragCenterY, slots, dd.toIndex, dd.count);
+            this._markDirty(true, false);
+            this._renderMain();
+          }
+          return;
+        }
+      }
 
       if (this._pointerDown) {
         const down = this._pointerDown;
@@ -2054,7 +2234,15 @@
       const region = this._regionAtUv(hit.target, hit.uv);
       this._setHover(hit.target, region ? region.id : null);
       if (this._canvas && this._canvas.style) {
-        this._canvas.style.cursor = region ? 'pointer' : '';
+        if (!region) {
+          this._canvas.style.cursor = '';
+        } else if (region.action === 'custom-slider-track') {
+          this._canvas.style.cursor = 'ew-resize';
+        } else if (region.action === 'custom-sortable-drag') {
+          this._canvas.style.cursor = 'grab';
+        } else {
+          this._canvas.style.cursor = 'pointer';
+        }
       }
     },
 
@@ -2069,6 +2257,38 @@
       if (evt.preventDefault) {
         evt.preventDefault();
       }
+      if (this._sliderDrag && this._sliderDrag.source === 'pointer') {
+        const sd = this._sliderDrag;
+        if (sd.pointerId === undefined || evt.pointerId === undefined || sd.pointerId === evt.pointerId) {
+          this._sliderDrag = null;
+          this._resetCanvasCursor();
+          if (sd.item && typeof sd.item.onChange === 'function') {
+            sd.item.onChange(sd.value, this);
+          }
+          this._markDirty(true, false);
+          if (this.isOpen) {
+            this._renderMain();
+          }
+        }
+        return;
+      }
+
+      if (this._sortableDrag && this._sortableDrag.source === 'pointer') {
+        const dd = this._sortableDrag;
+        if (dd.pointerId === undefined || evt.pointerId === undefined || dd.pointerId === evt.pointerId) {
+          this._sortableDrag = null;
+          this._resetCanvasCursor();
+          if (dd.active && dd.toIndex !== dd.fromIndex && typeof dd.onReorder === 'function') {
+            dd.onReorder(dd.fromIndex, dd.toIndex, this);
+          }
+          this._markDirty(true, false);
+          if (this.isOpen) {
+            this._renderMain();
+          }
+        }
+        return;
+      }
+
       if (!this._pointerDown) {
         return;
       }
@@ -2094,6 +2314,7 @@
         evt.stopPropagation();
       }
       this._pointerDown = null;
+      this._cancelWidgetDrags();
     },
 
     _attachXrRayListener: function (rcEl) {
@@ -2172,6 +2393,55 @@
         return;
       }
       const pt = uvToCanvasPoint(uv, MAIN_CANVAS_W, MAIN_CANVAS_H);
+      const region = hitTestRegions(this._regions.main, pt.x, pt.y);
+      if (region && !region.disabled && region.action === 'custom-slider-track' && region.payload) {
+        const sp = region.payload;
+        const nextVal = computeSliderValueFromX(pt.x, sp.trackX, sp.trackW, sp.min, sp.max, sp.step);
+        this._sliderDrag = {
+          id: sp.id,
+          item: sp.item,
+          trackX: sp.trackX,
+          trackW: sp.trackW,
+          min: sp.min,
+          max: sp.max,
+          step: sp.step,
+          value: nextVal,
+          lastClientX: 0,
+          lastCanvasX: pt.x,
+          source: 'xr',
+          pointerId: undefined,
+          rcEl: rcEl || null
+        };
+        if (sp.item && typeof sp.item.onInput === 'function') {
+          sp.item.onInput(nextVal, this);
+        }
+        this._markDirty(true, false);
+        this._renderMain();
+        return;
+      }
+      if (region && !region.disabled && region.action === 'custom-sortable-drag' && region.payload && region.payload.count > 1) {
+        const dp = region.payload;
+        this._sortableDrag = {
+          listId: dp.listId,
+          fromIndex: dp.index,
+          toIndex: dp.index,
+          count: dp.count,
+          startCanvasY: pt.y,
+          currentCanvasY: pt.y,
+          lastClientY: 0,
+          pointerOffsetY: Math.max(0, Math.min(dp.cardH, pt.y - dp.cardY)),
+          cardH: dp.cardH,
+          title: dp.title,
+          subtitle: dp.subtitle,
+          badge: dp.badge,
+          active: false,
+          source: 'xr',
+          pointerId: undefined,
+          rcEl: rcEl || null,
+          onReorder: dp.onReorder
+        };
+        return;
+      }
       this._xrDrag = {
         rcEl: rcEl || null,
         startCanvasX: pt.x,
@@ -2183,6 +2453,38 @@
     },
 
     _endXrDrag: function (rcEl) {
+      if (this._sliderDrag && this._sliderDrag.source === 'xr') {
+        if (!rcEl || !this._sliderDrag.rcEl || this._sliderDrag.rcEl === rcEl) {
+          const sd = this._sliderDrag;
+          this._sliderDrag = null;
+          this._suppressNextXrClickUntil = Date.now() + 250;
+          if (sd.item && typeof sd.item.onChange === 'function') {
+            sd.item.onChange(sd.value, this);
+          }
+          this._markDirty(true, false);
+          if (this.isOpen) {
+            this._renderMain();
+          }
+        }
+        return;
+      }
+      if (this._sortableDrag && this._sortableDrag.source === 'xr') {
+        if (!rcEl || !this._sortableDrag.rcEl || this._sortableDrag.rcEl === rcEl) {
+          const dd = this._sortableDrag;
+          this._sortableDrag = null;
+          if (dd.active) {
+            this._suppressNextXrClickUntil = Date.now() + 250;
+            if (dd.toIndex !== dd.fromIndex && typeof dd.onReorder === 'function') {
+              dd.onReorder(dd.fromIndex, dd.toIndex, this);
+            }
+          }
+          this._markDirty(true, false);
+          if (this.isOpen) {
+            this._renderMain();
+          }
+        }
+        return;
+      }
       if (!this._xrDrag) {
         return;
       }
@@ -2283,7 +2585,12 @@
         return;
       }
       let foundUv = null;
-      const activeDragRc = target === 'main' && this._xrDrag ? this._xrDrag.rcEl : null;
+      const activeDragRc = target === 'main'
+        ? ((this._sliderDrag && this._sliderDrag.rcEl) ||
+          (this._sortableDrag && this._sortableDrag.rcEl) ||
+          (this._xrDrag && this._xrDrag.rcEl) ||
+          null)
+        : null;
       if (activeDragRc && activeDragRc.components && activeDragRc.components.raycaster &&
           typeof activeDragRc.components.raycaster.getIntersection === 'function') {
         const dragInter = activeDragRc.components.raycaster.getIntersection(planeEl);
@@ -2311,6 +2618,40 @@
       }
       this._lastXrUv[target] = { x: foundUv.x, y: foundUv.y };
       const pt = uvToCanvasPoint(foundUv, width, height);
+
+      if (target === 'main' && this._sliderDrag && this._sliderDrag.source === 'xr') {
+        const sd = this._sliderDrag;
+        const nextVal = computeSliderValueFromX(pt.x, sd.trackX, sd.trackW, sd.min, sd.max, sd.step);
+        if (nextVal !== sd.value) {
+          sd.value = nextVal;
+          if (sd.item && typeof sd.item.onInput === 'function') {
+            sd.item.onInput(nextVal, this);
+          }
+          this._markDirty(true, false);
+        }
+        return;
+      }
+
+      if (target === 'main' && this._sortableDrag && this._sortableDrag.source === 'xr') {
+        const dd = this._sortableDrag;
+        dd.currentCanvasY = pt.y;
+        if (!dd.active && Math.abs(pt.y - dd.startCanvasY) > 10) {
+          dd.active = true;
+          this._setHover('main', null);
+        }
+        if (dd.active) {
+          if (pt.y < CONTENT_TOP + 34 && this._scrollY > 0) {
+            this._scrollBy(-14);
+          } else if (pt.y > CONTENT_BOTTOM - 34 && this._scrollY < this._maxScrollY) {
+            this._scrollBy(14);
+          }
+          const dragCenterY = pt.y - dd.pointerOffsetY + dd.cardH / 2;
+          const slots = this._sortableSlots[dd.listId] || [];
+          dd.toIndex = computeSortableDropIndex(dragCenterY, slots, dd.toIndex, dd.count);
+          this._markDirty(true, false);
+        }
+        return;
+      }
 
       if (target === 'main' && this._xrDrag) {
         const drag = this._xrDrag;
@@ -2616,6 +2957,48 @@
         return;
       }
 
+      if (action === 'custom-slider-track' || action === 'custom-sortable-drag') {
+        return;
+      }
+      if (action === 'custom-slider-step') {
+        if (payload && payload.item && !payload.item.disabled) {
+          const item = payload.item;
+          const min = typeof item.min === 'number' && isFinite(item.min) ? item.min : 0;
+          const max = typeof item.max === 'number' && isFinite(item.max) ? item.max : 100;
+          const step = typeof item.step === 'number' && isFinite(item.step) && item.step > 0 ? item.step : 1;
+          const cur = typeof item.value === 'number' && isFinite(item.value) ? item.value : min;
+          const next = clampSliderValue(cur + payload.delta, min, max, step);
+          item.value = next;
+          if (typeof item.onChange === 'function') {
+            item.onChange(next, this);
+          }
+        }
+        this._markDirty(true, false);
+        if (this.isOpen) {
+          this._renderMain();
+        }
+        return;
+      }
+      if (action === 'custom-sortable-move') {
+        if (payload && typeof payload.onReorder === 'function' && payload.fromIndex !== payload.toIndex) {
+          payload.onReorder(payload.fromIndex, payload.toIndex, this);
+        }
+        this._markDirty(true, false);
+        if (this.isOpen) {
+          this._renderMain();
+        }
+        return;
+      }
+      if (action === 'custom-sortable-action') {
+        if (payload && typeof payload.onAction === 'function') {
+          payload.onAction(this);
+        }
+        this._markDirty(true, false);
+        if (this.isOpen) {
+          this._renderMain();
+        }
+        return;
+      }
       if (action === 'custom-button') {
         if (payload && typeof payload.onClick === 'function') {
           payload.onClick(this);
@@ -3359,8 +3742,12 @@
           gap = 8;
         } else if (itemType === 'text') {
           rowH = 62;
-        } else if (itemType === 'button') {
+        } else if (itemType === 'button' || itemType === 'button-row') {
           rowH = 62;
+        } else if (itemType === 'slider') {
+          rowH = 114;
+        } else if (itemType === 'sortable') {
+          rowH = 86;
         } else if (itemType === 'link') {
           rowH = 74;
         }
@@ -3375,6 +3762,22 @@
       }
       if (this._scrollY < 0) {
         this._scrollY = 0;
+      }
+
+      this._sortableSlots = Object.create(null);
+      for (let sr = 0; sr < rows.length; sr++) {
+        const sEntry = rows[sr];
+        if (sEntry.type === 'sortable') {
+          const listId = sEntry.item.listId || 'default';
+          if (!this._sortableSlots[listId]) {
+            this._sortableSlots[listId] = [];
+          }
+          this._sortableSlots[listId].push({
+            index: typeof sEntry.item.index === 'number' ? sEntry.item.index : sr,
+            y: CONTENT_TOP + sEntry.offsetY - this._scrollY,
+            h: sEntry.h
+          });
+        }
       }
 
       this._beginContentClip(ctx);
@@ -3413,11 +3816,280 @@
             h: 58,
             label: item.label || 'Action',
             fontSize: 22,
-            variant: item.primary ? 'primary' : 'secondary',
+            variant: item.primary ? 'primary' : (item.variant || 'secondary'),
             disabled: Boolean(item.disabled),
             action: 'custom-button',
             payload: item
           });
+        } else if (type === 'button-row') {
+          const btns = Array.isArray(item.buttons) ? item.buttons : [];
+          if (btns.length > 0) {
+            const btnGap = 12;
+            let totalWeight = 0;
+            for (let bi = 0; bi < btns.length; bi++) {
+              totalWeight += (typeof btns[bi].weight === 'number' && btns[bi].weight > 0) ? btns[bi].weight : 1;
+            }
+            const availW = 968 - btnGap * (btns.length - 1);
+            let bx = 28;
+            for (let bi = 0; bi < btns.length; bi++) {
+              const b = btns[bi];
+              const wgt = (typeof b.weight === 'number' && b.weight > 0) ? b.weight : 1;
+              const bw = bi === btns.length - 1 ? (28 + 968 - bx) : Math.floor(availW * (wgt / totalWeight));
+              this._drawButton(ctx, 'main', {
+                id: 'custom-btn-' + (b.id || (j + '-' + bi)),
+                x: bx,
+                y: rowY + 2,
+                w: bw,
+                h: 58,
+                label: b.label || 'Action',
+                fontSize: 21,
+                variant: b.primary ? 'primary' : (b.variant || 'secondary'),
+                disabled: Boolean(b.disabled),
+                action: 'custom-button',
+                payload: b
+              });
+              bx += bw + btnGap;
+            }
+          }
+        } else if (type === 'slider') {
+          const sliderId = 'custom-slider-' + (item.id || j);
+          const min = typeof item.min === 'number' && isFinite(item.min) ? item.min : 0;
+          const max = typeof item.max === 'number' && isFinite(item.max) ? item.max : 100;
+          const step = typeof item.step === 'number' && isFinite(item.step) && item.step > 0 ? item.step : 1;
+          const isDraggingThis = Boolean(this._sliderDrag && this._sliderDrag.id === sliderId);
+          const activeVal = isDraggingThis
+            ? this._sliderDrag.value
+            : clampSliderValue(typeof item.value === 'number' ? item.value : min, min, max, step);
+          const frac = max > min ? Math.max(0, Math.min(1, (activeVal - min) / (max - min))) : 0;
+          const valLabel = typeof item.formatValue === 'function'
+            ? String(item.formatValue(activeVal))
+            : (isDraggingThis ? String(activeVal) : String(item.valueText !== undefined ? item.valueText : activeVal));
+
+          fillRoundRect(ctx, 28, rowY, 968, rowH, 14, COLORS.card, isDraggingThis ? COLORS.inputFocus : COLORS.cardBorder, isDraggingThis ? 2 : 1.5);
+
+          ctx.fillStyle = COLORS.text;
+          ctx.font = '600 22px ' + FONT_SANS;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, item.label || 'Setting', 650), 48, rowY + 30);
+
+          ctx.font = '700 20px ' + FONT_SANS;
+          const pillW = Math.min(260, Math.max(104, measureTextWidth(ctx, valLabel) + 32));
+          const pillX = 976 - pillW;
+          fillRoundRect(ctx, pillX, rowY + 12, pillW, 36, 10, COLORS.accentSoft, 'rgba(56, 189, 248, 0.35)', 1);
+          ctx.fillStyle = '#7dd3fc';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(truncateText(ctx, valLabel, pillW - 16), pillX + pillW / 2, rowY + 31);
+
+          this._drawButton(ctx, 'main', {
+            id: sliderId + '-dec',
+            x: 48,
+            y: rowY + 58,
+            w: 52,
+            h: 42,
+            radius: 10,
+            label: '-',
+            fontSize: 26,
+            variant: 'secondary',
+            disabled: Boolean(item.disabled) || activeVal <= min + 1e-6,
+            action: 'custom-slider-step',
+            payload: { item, delta: -step }
+          });
+
+          this._drawButton(ctx, 'main', {
+            id: sliderId + '-inc',
+            x: 924,
+            y: rowY + 58,
+            w: 52,
+            h: 42,
+            radius: 10,
+            label: '+',
+            fontSize: 26,
+            variant: 'secondary',
+            disabled: Boolean(item.disabled) || activeVal >= max - 1e-6,
+            action: 'custom-slider-step',
+            payload: { item, delta: step }
+          });
+
+          const trackX = 122;
+          const trackW = 780;
+          const trackCenterY = rowY + 79;
+          const trackHovered = this._hoveredRegion.main === sliderId && !item.disabled;
+
+          fillRoundRect(ctx, trackX, trackCenterY - 6, trackW, 12, 6, COLORS.inputBg, COLORS.cardBorder, 1);
+          const fillW = Math.max(0, Math.round(trackW * frac));
+          if (fillW > 0) {
+            fillRoundRect(ctx, trackX, trackCenterY - 6, Math.max(12, fillW), 12, 6, isDraggingThis || trackHovered ? COLORS.accentHover : COLORS.accent);
+          }
+
+          const stepCount = step > 0 ? Math.round((max - min) / step) : 0;
+          if (stepCount > 1 && stepCount <= 12) {
+            for (let ti = 0; ti <= stepCount; ti++) {
+              const tx = trackX + (trackW * ti) / stepCount;
+              ctx.beginPath();
+              ctx.arc(tx, trackCenterY, 3, 0, Math.PI * 2);
+              ctx.fillStyle = (ti / stepCount) <= frac + 1e-6 ? 'rgba(248, 250, 252, 0.7)' : 'rgba(148, 163, 184, 0.35)';
+              ctx.fill();
+            }
+          }
+
+          const thumbX = trackX + trackW * frac;
+          const thumbR = isDraggingThis || trackHovered ? 16 : 14;
+          ctx.beginPath();
+          ctx.arc(thumbX, trackCenterY, thumbR, 0, Math.PI * 2);
+          ctx.fillStyle = item.disabled ? COLORS.dim : '#f8fafc';
+          ctx.fill();
+          ctx.lineWidth = isDraggingThis ? 3.5 : 2.5;
+          ctx.strokeStyle = isDraggingThis || trackHovered ? '#38bdf8' : COLORS.accent;
+          ctx.stroke();
+
+          this._addRegion('main', {
+            id: sliderId,
+            x: trackX - 14,
+            y: rowY + 52,
+            w: trackW + 28,
+            h: 54,
+            action: 'custom-slider-track',
+            payload: { id: sliderId, item, trackX, trackW, min, max, step },
+            disabled: Boolean(item.disabled)
+          });
+        } else if (type === 'sortable') {
+          const listId = item.listId || 'default';
+          const itemIdx = typeof item.index === 'number' ? item.index : j;
+          const totalCount = typeof item.count === 'number' ? item.count : 1;
+          const isBeingDragged = Boolean(
+            this._sortableDrag &&
+            this._sortableDrag.active &&
+            this._sortableDrag.listId === listId &&
+            this._sortableDrag.fromIndex === itemIdx
+          );
+          const dragRegionId = 'custom-sort-drag-' + (item.id || j);
+          const dragHovered = this._hoveredRegion.main === dragRegionId && !item.disabled && totalCount > 1;
+
+          if (isBeingDragged) {
+            fillRoundRect(ctx, 28, rowY, 968, rowH, 14, 'rgba(14, 165, 233, 0.1)', 'rgba(56, 189, 248, 0.5)', 2);
+          } else {
+            fillRoundRect(
+              ctx,
+              28,
+              rowY,
+              968,
+              rowH,
+              14,
+              dragHovered ? COLORS.cardHover : COLORS.card,
+              dragHovered ? '#7dd3fc' : COLORS.cardBorder,
+              dragHovered ? 2 : 1.5
+            );
+
+            const gripColor = totalCount > 1 ? (dragHovered ? '#7dd3fc' : COLORS.muted) : COLORS.dim;
+            ctx.fillStyle = gripColor;
+            for (let gy = 0; gy < 3; gy++) {
+              fillRoundRect(ctx, 48, rowY + 29 + gy * 12, 24, 4, 2, gripColor);
+            }
+
+            const badgeText = item.badge || ('#' + (itemIdx + 1));
+            const isPrimary = itemIdx === 0;
+            ctx.font = '700 16px ' + FONT_SANS;
+            const bW = Math.min(130, Math.max(78, measureTextWidth(ctx, badgeText) + 22));
+            fillRoundRect(
+              ctx,
+              90,
+              rowY + 14,
+              bW,
+              28,
+              8,
+              isPrimary ? COLORS.accentSoft : 'rgba(148, 163, 184, 0.16)',
+              isPrimary ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.25)',
+              1
+            );
+            ctx.fillStyle = isPrimary ? '#7dd3fc' : COLORS.muted;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(badgeText, 90 + bW / 2, rowY + 29);
+
+            const titleX = 90 + bW + 14;
+            const titleMaxW = Math.max(120, 686 - titleX);
+            ctx.fillStyle = COLORS.text;
+            ctx.font = '600 21px ' + FONT_SANS;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(truncateText(ctx, item.title || item.label || 'Item', titleMaxW), titleX, rowY + 29);
+
+            if (item.subtitle) {
+              ctx.fillStyle = COLORS.muted;
+              ctx.font = '500 17px ' + FONT_MONO;
+              ctx.fillText(truncateText(ctx, item.subtitle, 594), 90, rowY + 62);
+            }
+
+            if (totalCount > 1) {
+              this._addRegion('main', {
+                id: dragRegionId,
+                x: 28,
+                y: rowY,
+                w: 662,
+                h: rowH,
+                action: 'custom-sortable-drag',
+                payload: {
+                  listId,
+                  index: itemIdx,
+                  count: totalCount,
+                  cardY: rowY,
+                  cardH: rowH,
+                  title: item.title || item.label || 'Item',
+                  subtitle: item.subtitle || '',
+                  badge: badgeText,
+                  onReorder: item.onReorder
+                },
+                disabled: Boolean(item.disabled)
+              });
+            }
+
+            this._drawButton(ctx, 'main', {
+              id: 'custom-sort-up-' + (item.id || j),
+              x: 702,
+              y: rowY + 18,
+              w: 50,
+              h: 50,
+              radius: 10,
+              label: '^',
+              fontSize: 22,
+              variant: 'ghost',
+              disabled: Boolean(item.disabled) || itemIdx <= 0,
+              action: 'custom-sortable-move',
+              payload: { fromIndex: itemIdx, toIndex: itemIdx - 1, onReorder: item.onReorder }
+            });
+
+            this._drawButton(ctx, 'main', {
+              id: 'custom-sort-dn-' + (item.id || j),
+              x: 760,
+              y: rowY + 18,
+              w: 50,
+              h: 50,
+              radius: 10,
+              label: 'v',
+              fontSize: 20,
+              variant: 'ghost',
+              disabled: Boolean(item.disabled) || itemIdx >= totalCount - 1,
+              action: 'custom-sortable-move',
+              payload: { fromIndex: itemIdx, toIndex: itemIdx + 1, onReorder: item.onReorder }
+            });
+
+            this._drawButton(ctx, 'main', {
+              id: 'custom-sort-act-' + (item.id || j),
+              x: 820,
+              y: rowY + 18,
+              w: 156,
+              h: 50,
+              radius: 10,
+              label: item.actionLabel || 'Remove',
+              fontSize: 20,
+              variant: item.actionVariant || 'danger',
+              disabled: Boolean(item.disabled),
+              action: 'custom-sortable-action',
+              payload: item
+            });
+          }
         } else if (type === 'toggle') {
           fillRoundRect(ctx, 28, rowY, 968, rowH, 14, COLORS.card, COLORS.cardBorder, 1.5);
           ctx.fillStyle = COLORS.text;
@@ -3475,6 +4147,42 @@
             action: 'custom-link-save',
             payload: item
           });
+        }
+      }
+
+      if (this._sortableDrag && this._sortableDrag.active) {
+        const dd = this._sortableDrag;
+        const slots = this._sortableSlots[dd.listId] || [];
+        const sorted = slots.slice().sort(function (a, b) { return a.index - b.index; });
+        let lineY = null;
+        for (let si = 0; si < sorted.length; si++) {
+          if (sorted[si].index === dd.toIndex) {
+            lineY = dd.toIndex > dd.fromIndex ? (sorted[si].y + sorted[si].h + 5) : (sorted[si].y - 5);
+            break;
+          }
+        }
+        if (lineY !== null) {
+          fillRoundRect(ctx, 28, lineY - 3, 968, 6, 3, '#38bdf8');
+          ctx.beginPath();
+          ctx.arc(32, lineY, 7, 0, Math.PI * 2);
+          ctx.arc(992, lineY, 7, 0, Math.PI * 2);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fill();
+        }
+        const floatY = Math.max(CONTENT_TOP + 4, Math.min(CONTENT_BOTTOM - dd.cardH - 4, dd.currentCanvasY - dd.pointerOffsetY));
+        fillRoundRect(ctx, 36, floatY, 952, dd.cardH, 14, 'rgba(30, 41, 59, 0.96)', '#38bdf8', 2.5);
+        for (let gy = 0; gy < 3; gy++) {
+          fillRoundRect(ctx, 56, floatY + 29 + gy * 12, 24, 4, 2, '#7dd3fc');
+        }
+        ctx.fillStyle = COLORS.text;
+        ctx.font = '700 21px ' + FONT_SANS;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(truncateText(ctx, dd.title, 760), 100, floatY + 29);
+        if (dd.subtitle) {
+          ctx.fillStyle = '#7dd3fc';
+          ctx.font = '500 17px ' + FONT_MONO;
+          ctx.fillText(truncateText(ctx, dd.subtitle, 760), 100, floatY + 62);
         }
       }
 

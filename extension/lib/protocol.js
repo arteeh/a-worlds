@@ -1,13 +1,17 @@
 import {
+  AVATAR_IPC_CHUNK_BYTES,
   isValidSha256,
-  MAX_AVATAR_BYTES,
-  sanitizeAvatarName
+  MAX_AVATAR_LIST,
+  sanitizeAvatarName,
+  sanitizeAvatarStats
 } from './avatar-store.js';
 
 export {
+  AVATAR_IPC_CHUNK_BYTES,
   isValidSha256,
-  MAX_AVATAR_BYTES,
-  sanitizeAvatarName
+  MAX_AVATAR_LIST,
+  sanitizeAvatarName,
+  sanitizeAvatarStats
 };
 
 export const PROTOCOL_VERSION = 1;
@@ -16,6 +20,8 @@ export const MSG_RESPONSE = 'aw-client:response';
 export const MSG_READY = 'aw-client:ready';
 export const MSG_MUTATE = 'aw-client:mutate';
 export const MSG_MUTATE_REPLY = 'aw-client:mutate-reply';
+export const MSG_AVATAR_CHUNK = 'aw-client:avatar-chunk';
+export const MSG_AVATAR_CHUNK_REPLY = 'aw-client:avatar-chunk-reply';
 
 export const MSG_IDENTITY_STATUS_REQUEST = 'aw-identity:status-request';
 export const MSG_IDENTITY_SIGN_PROOF = 'aw-identity:sign-proof';
@@ -32,6 +38,11 @@ export const ALLOWED_MUTATION_ACTIONS = Object.freeze([
   'update-preferences',
   'add-saved-site',
   'remove-saved-site',
+  'upload-avatar-chunk',
+  'add-avatar',
+  'remove-avatar',
+  'reorder-avatars',
+  'clear-avatars',
   'set-avatar',
   'clear-avatar'
 ]);
@@ -44,6 +55,8 @@ export const DEFAULT_SNAP_ANGLE = 30;
 export const DEFAULT_LISTEN_ENABLED = true;
 export const ALLOWED_PORTAL_AUDIENCES = Object.freeze(['only-me', 'friends', 'anyone-here']);
 export const DEFAULT_PORTAL_AUDIENCE = 'only-me';
+export const DEFAULT_MAX_PEER_AVATAR_BYTES = 20 * 1024 * 1024;
+export const MAX_FINITE_PEER_AVATAR_BYTES = 4 * 1024 * 1024 * 1024;
 
 export const MAX_URL_LENGTH = 2048;
 export const MIN_NAME_LENGTH = 1;
@@ -197,37 +210,70 @@ export function sanitizePortalAudience(value) {
   return value;
 }
 
+export function sanitizeMaxPeerAvatarBytes(value) {
+  if (value === null || value === -1) return -1;
+  const num = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  if (typeof num !== 'number' || !Number.isFinite(num) || !Number.isInteger(num)) return null;
+  if (num === -1) return -1;
+  if (num < 0 || num > MAX_FINITE_PEER_AVATAR_BYTES) return null;
+  return num;
+}
+
 export function sanitizeRevision(value) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return 0;
   return value;
 }
 
-export function sanitizeAvatarSelection(raw) {
+export function sanitizeAvatarMetaEntry(raw) {
   if (!isPlainObject(raw)) return null;
   if (!isValidSha256(raw.sha256)) return null;
-  if (typeof raw.bytes !== 'number' || !Number.isInteger(raw.bytes) || raw.bytes < 20 || raw.bytes > MAX_AVATAR_BYTES) {
-    return null;
-  }
-  if (typeof raw.b64 !== 'string' || raw.b64.length === 0 || (raw.b64.length % 4) !== 0) {
-    return null;
-  }
-  if (!BASE64_RE.test(raw.b64)) return null;
-  const pad = raw.b64.endsWith('==') ? 2 : (raw.b64.endsWith('=') ? 1 : 0);
-  const decodedBytes = (raw.b64.length / 4) * 3 - pad;
-  if (decodedBytes !== raw.bytes || decodedBytes > MAX_AVATAR_BYTES) {
+  if (typeof raw.bytes !== 'number' || !Number.isSafeInteger(raw.bytes) || raw.bytes < 20) {
     return null;
   }
   const name = sanitizeAvatarName(raw.name) || 'Custom avatar';
   const out = {
     sha256: raw.sha256,
     bytes: raw.bytes,
-    name,
-    b64: raw.b64
+    name
   };
+  const stats = sanitizeAvatarStats(raw.stats);
+  if (stats) out.stats = stats;
   if (typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 && raw.updatedAt.length <= 64 && !CONTROL_CHARS_RE.test(raw.updatedAt)) {
     out.updatedAt = raw.updatedAt;
   }
   return out;
+}
+
+export function sanitizeAvatarList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (out.length >= MAX_AVATAR_LIST) break;
+    const clean = sanitizeAvatarMetaEntry(item);
+    if (!clean || seen.has(clean.sha256)) continue;
+    seen.add(clean.sha256);
+    out.push(clean);
+  }
+  return out;
+}
+
+export function sanitizeAvatarSelection(raw) {
+  const base = sanitizeAvatarMetaEntry(raw);
+  if (!base) return null;
+  if (raw.b64 !== undefined) {
+    if (typeof raw.b64 !== 'string' || raw.b64.length === 0 || (raw.b64.length % 4) !== 0) {
+      return null;
+    }
+    if (!BASE64_RE.test(raw.b64)) return null;
+    const pad = raw.b64.endsWith('==') ? 2 : (raw.b64.endsWith('=') ? 1 : 0);
+    const decodedBytes = (raw.b64.length / 4) * 3 - pad;
+    if (decodedBytes !== raw.bytes) {
+      return null;
+    }
+    base.b64 = raw.b64;
+  }
+  return base;
 }
 
 export function sanitizeSavedSitesList(raw) {
@@ -307,6 +353,10 @@ export function sanitizeSelection(raw) {
   const out = {};
   if (!isPlainObject(raw)) return out;
 
+  if (Array.isArray(raw.avatars)) {
+    out.avatars = sanitizeAvatarList(raw.avatars);
+  }
+
   if (isPlainObject(raw.avatar)) {
     const cleanAvatar = sanitizeAvatarSelection(raw.avatar);
     if (cleanAvatar) {
@@ -324,6 +374,8 @@ export function sanitizeSelection(raw) {
     if (listenEnabled !== null) prefs.listenEnabled = listenEnabled;
     const portalAudience = sanitizePortalAudience(raw.preferences.portalAudience);
     if (portalAudience !== null) prefs.portalAudience = portalAudience;
+    const maxPeerAvatarBytes = sanitizeMaxPeerAvatarBytes(raw.preferences.maxPeerAvatarBytes);
+    if (maxPeerAvatarBytes !== null) prefs.maxPeerAvatarBytes = maxPeerAvatarBytes;
     if (Object.keys(prefs).length > 0) {
       out.preferences = prefs;
     }

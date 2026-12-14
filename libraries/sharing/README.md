@@ -1,74 +1,58 @@
-# Local Avatar & Automatic Peer Sync (`aw-sharing`)
+# Local Avatar Fallback List & Automatic Peer Sync (`aw-sharing`)
 
-Local GLB/VRM avatar selection and automatic peer avatar synchronization for A-Worlds scenes using `aw-avatar`, `aw-menu`, optional `window.AWorldsClient` (`client.js`), and optional `window.AWorldsRoom` (`presence.js`).
+Local GLB/VRM avatar fallback list, viewer-controlled performance limit, and automatic peer avatar synchronization for A-Worlds scenes using `aw-avatar`, `aw-menu`, optional `window.AWorldsClient` (`client.js`), and optional `window.AWorldsRoom` (`presence.js`).
 
-- **One local GLB or VRM file, no hosting required:** Visitors choose a local `.glb` or `.vrm` file in the `aw-menu` **Avatars** tab (**Choose GLB/VRM file**) or revert to the built-in floating robot head (**Use guest**). Only the sanitized filename label (never the local filesystem path) and byte size are shown.
-- **Notice at selection:** The Avatars tab clearly notes that others in a room can see and potentially copy the chosen rendered model.
-- **Validate and strip before replacing:** Every selected file is validated via `parseAndValidateGlb` and reconstructed via `stripAndReconstructGlb` (stripping `asset.generator`/`copyright`, all `extras`, embedded cameras, VRM `meta`/thumbnails, unreferenced images/accessors/bufferViews/gaps, and PNG/JPEG/WebP metadata chunks while preserving sanitized humanoid bone names) before replacing the active avatar. On validation failure, a short error is shown and the previous avatar remains unchanged.
-- **Local browser storage:**
-  - **Trusted sites with A-Worlds Helper:** Persists the single active validated+stripped binary in extension IndexedDB via `window.AWorldsClient.setAvatar` / `clearAvatar` and syncs automatically across open trusted tabs.
-  - **Guest / extension-free / solo sites:** Persists the single active validated+stripped binary in site-local IndexedDB (`aw-avatar-local-v1`), falling back cleanly to in-memory session storage on unavailable IndexedDB or `QuotaExceededError` with a short notice.
-  - **Solo sites (no `AWorldsRoom`):** Works cleanly for local avatar picking and mirror display with zero network transport.
-- **Automatic peer rendering (wire protocol v2, no sharing workflow):**
-  - No `public-url` mode, no remote asset fetches, and no manual offer/accept/decline/download UI.
-  - When wearing a validated local avatar in a room, automatically announces `{ v: 2, t: 'avatar', sha256, bytes, chunks, chunkSize }` (or `{ v: 2, t: 'guest' }` when wearing guest) to current peers, late joiners (`aw-peer-join` / `aw-peer-channel-open`), and on reconnect (`aw-room-ready`).
-  - Peers automatically send `{ v: 2, t: 'req', sha256 }` when they do not already have that digest loaded, receive voice-safe paced chunks (`{ v: 2, t: 'chunk', sha256, i, n, b64 }`), verify `sha256`, re-validate and strip via `stripAndReconstructGlb`, apply via `blob:` URL to the remote rig's `[aw-avatar]`, and revoke stale `blob:` URLs cleanly.
-  - Handles mid-transfer swaps, guest resets, reconnects, peer departure, and peer block/hide cleanly while enforcing strict budgets, backpressure retries, concurrency/memory limits, control rate limits, and safe guest fallback on malformed assets.
+- **Prioritized avatar fallback list (drag to sort):** Visitors can add one or more local `.glb` or `.vrm` files in the `aw-menu` **Avatars** tab (**+ Add avatar (GLB/VRM)**), drag cards (or use move buttons) to sort priority, remove individual avatars, or revert to the built-in floating robot head (**Use guest**). The `#1` avatar is worn locally; lighter copies below it serve as fallbacks for visitors with tighter limits (such as standalone Quest headsets).
+- **No central size/triangle/texture budgets:** A-Worlds does not enforce central file-size, triangle, vertex, morph-target, texture-count, or texture-pixel caps. Instead, every file is validated for structural safety and stripped via `stripAndReconstructGlb` (removing `asset.generator`/`copyright`, `extras`, embedded cameras, VRM `meta`/thumbnails, unreferenced data, external URIs, and image metadata chunks while preserving sanitized humanoid bone names).
+- **Viewer-controlled max avatar size slider:** Each visitor sets their own **Max avatar size to load** slider (`Off (guest only)`, `2 MiB`, `5 MiB`, `10 MiB`, `20 MiB` default, `50 MiB`, `100 MiB`, `250 MiB`, `Unlimited`). Moving the slider re-evaluates all peers in the room immediately: peers automatically resolve to their highest-priority fallback under your limit, or fall back to the default guest robot if none fit.
+- **Local browser storage & extension sync:**
+  - **Trusted sites with A-Worlds Helper:** Persists your ordered avatar binaries in extension IndexedDB via chunked IPC (`window.AWorldsClient.addAvatar` / `removeAvatar` / `reorderAvatars` / `clearAvatars`) and syncs both your avatar list and `maxPeerAvatarBytes` preference across open trusted tabs.
+  - **Guest / extension-free / solo sites:** Persists your ordered avatar list in site-local IndexedDB (`aw-avatar-local-v1`) and your peer size limit in `localStorage` (`aw-sharing:peer-limit:v1`), falling back cleanly to in-memory session storage on unavailable IndexedDB or `QuotaExceededError`.
+- **Automatic peer negotiation (wire protocol v3, backward-compatible with v2):**
+  - Announces `{ v: 3, t: 'avatars', list: [{ sha256, bytes, chunks, chunkSize }, ...] }` (or `{ v: 3, t: 'guest' }`) to current peers, late joiners, and on reconnect.
+  - Receivers inspect the announced list locally against their `maxPeerAvatarBytes` limit, pick the first fitting fallback without downloading oversized variants, request `{ v: 3, t: 'req', sha256 }`, receive paced chunks, verify `sha256` and structural safety, and apply via `blob:` URL.
 
 ## Dependencies
 
 - **Runtime:** A-Frame `1.8.0`, `aw-avatar`, and optionally `aw-menu`, `window.AWorldsClient` (`client.js`), and `window.AWorldsRoom` (`presence.js`) — all loaded as classic scripts with zero npm dependencies.
-
-## Minimal usage
-
-```html
-<a-scene aw-menu aw-sharing>
-  <a-entity id="rig" aw-avatar>
-    <a-entity id="camera" camera></a-entity>
-    <a-entity id="left"></a-entity>
-    <a-entity id="right"></a-entity>
-  </a-entity>
-</a-scene>
-```
 
 ## Schema (`aw-sharing` on `<a-scene>`)
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
 | `rig` | `string` | `#rig` | Selector for the local rig carrying `aw-avatar`. |
-| `maxBytes` | `int` | `4194304` | Maximum allowed GLB/VRM byte size (4 MiB). |
-| `maxNearbyBytes` | `int` | `4194304` | Maximum allowed reconstructed GLB/VRM size (4 MiB) for local storage and peer transfer. |
-| `maxTriangles` | `int` | `50000` | Maximum triangle count across all primitives. |
-| `maxTextureDimension` | `int` | `2048` | Maximum width or height per embedded PNG/JPEG/WebP texture. |
-| `maxLights` | `int` | `4` | Maximum `KHR_lights_punctual` definitions and node light instances. |
-| `chunkIntervalMs` | `int` | `25` | Minimum delay between outgoing chunks to avoid interfering with voice. |
+| `chunkIntervalMs` | `int` | `10` | Minimum delay between outgoing chunk bursts to avoid interfering with voice. |
 
-## Wire Protocol (`v: 2`, `kind: 'avatar'`)
+## Wire Protocol (`v: 3`, `kind: 'avatar'`)
 
-- `{ v: 2, t: 'avatar', sha256, bytes, chunks, chunkSize }` — automatic announcement of the active stripped local GLB/VRM.
-- `{ v: 2, t: 'guest' }` — automatic announcement of guest robot fallback.
-- `{ v: 2, t: 'req', sha256 }` — automatic chunk request from a peer that does not already have `sha256` loaded.
-- `{ v: 2, t: 'chunk', sha256, i, n, b64 }` — paced base64 chunk (`<= 12 KiB` JSON payload, default 6 KiB raw chunk).
+- `{ v: 3, t: 'avatars', list: [{ sha256, bytes, chunks, chunkSize }, ...] }` — ordered candidate list of stripped local GLB/VRM avatars (primary first, fallbacks after). Legacy `{ v: 2, t: 'avatar', ... }` announcements are also accepted.
+- `{ v: 3, t: 'guest' }` — announcement of guest robot fallback.
+- `{ v: 3, t: 'req', sha256 }` — request for the specific avatar digest chosen by the receiver.
+- `{ v: 3, t: 'chunk', sha256, i, n, b64 }` — paced base64 chunk (`<= 12 KiB` JSON payload, default 8 KiB raw chunk).
 
 ## API & Events
 
 **Component methods** (`sceneEl.components['aw-sharing']`):
-- `chooseFile()` — opens the native `.glb`/`.vrm` file chooser.
-- `selectLocalAvatarFile(file)` / `selectLocalAvatarBytes(bytes, name?)` — validates, strips, stores, applies, and announces a local GLB/VRM avatar.
-- `useGuest()` — clears stored local avatar, revokes `blob:` URL, resets local `[aw-avatar]` to guest robot, and announces `{ v: 2, t: 'guest' }`.
-- `getState()` — returns `{ localAvatar, loaded, incomingCount, incomingQueued, outgoingCount, outgoingQueued, isProcessing, storageNotice, lastError }`.
+- `chooseFile()` — opens the native multi-file `.glb`/`.vrm` chooser.
+- `addLocalAvatarFile(file)` / `addLocalAvatarFiles(files)` / `addLocalAvatarBytes(bytes, name?)` — validates, strips, appends to the avatar list, persists, and announces.
+- `removeLocalAvatar(sha256)` — removes a single avatar from the list.
+- `reorderLocalAvatars(fromIndex, toIndex)` — moves an avatar to a new priority slot.
+- `useGuest()` — clears the local avatar list, resets to guest robot, and announces `{ v: 3, t: 'guest' }`.
+- `setMaxPeerAvatarBytes(bytes)` / `getMaxPeerAvatarBytes()` — updates or reads the viewer's max remote avatar size (`-1` for Unlimited, `0` for Guest only, positive integer bytes).
+- `getState()` — returns `{ localAvatar, localAvatars, maxPeerAvatarBytes, skippedByLimit, loaded, incomingCount, incomingQueued, outgoingCount, outgoingQueued, isProcessing, storageNotice, lastError }`.
 
 **Scene events:**
-- `aw-avatar-local-change` — `{ avatar: { sha256, bytes, name, source } | null }`
-- `aw-avatar-applied` — `{ id, sha256, bytes, stats }`
+- `aw-avatar-local-change` — `{ avatar, avatars }`
+- `aw-avatar-received` — `{ id, sha256, bytes, stats }`
 - `aw-avatar-rejected` — `{ id?, local?, code?, reason }`
 - `aw-avatar-sent` — `{ id, sha256, bytes }`
+- `aw-avatar-limit-change` — `{ maxPeerAvatarBytes }`
 
 **Global helpers (`window.AWorldsSharing`):**
-- `WIRE_VERSION`, `DEFAULT_BUDGETS`, `ALLOWED_EXTENSIONS`, `MAX_WIRE_JSON_BYTES`
-- `parseAndValidateGlb(bytes, budgets?)`
-- `validateGlb(bytes, budgets?)`
-- `stripAndReconstructGlb(bytes, budgets?)`
+- `WIRE_VERSION`, `PEER_LIMIT_STOPS`, `DEFAULT_MAX_PEER_AVATAR_BYTES`, `ALLOWED_EXTENSIONS`, `MAX_WIRE_JSON_BYTES`
+- `parseAndValidateGlb(bytes, options?)`
+- `validateGlb(bytes, options?)`
+- `stripAndReconstructGlb(bytes, options?)`
 - `inspectImageBytes(bytes)` / `stripImageMetadata(bytes, mimeType)`
 - `sha256Hex(bytes)`
 - `sanitizeAvatarName(raw)`

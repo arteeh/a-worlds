@@ -1,6 +1,6 @@
 const DEFAULT_DB_NAME = 'aw-avatar-store';
 const DEFAULT_STORE_NAME = 'avatars';
-const DEFAULT_RECORD_KEY = 'active';
+const LEGACY_RECORD_KEY = 'active';
 const GLB_MAGIC = 0x46546c67;
 const GLB_VERSION = 2;
 const CHUNK_JSON = 0x4e4f534a;
@@ -9,7 +9,8 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 const CONTROL_CHARS_RE = /[\p{Cc}]/u;
 
-export const MAX_AVATAR_BYTES = 4 * 1024 * 1024;
+export const MAX_AVATAR_LIST = 16;
+export const AVATAR_IPC_CHUNK_BYTES = 3 * 1024 * 1024;
 
 export function isValidSha256(value) {
   return typeof value === 'string' && SHA256_RE.test(value);
@@ -21,6 +22,20 @@ export function sanitizeAvatarName(raw) {
   const stripped = base.replace(CONTROL_CHARS_RE, '').trim();
   if (!stripped) return null;
   return stripped.slice(0, MAX_NAME_LENGTH);
+}
+
+export function sanitizeAvatarStats(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  const keys = ['triangles', 'vertices', 'textures', 'texturePixels', 'meshes', 'materials', 'joints'];
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = raw[k];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && Math.floor(v) === v) {
+      out[k] = v;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 export function toUint8Array(input) {
@@ -44,15 +59,16 @@ export function bytesToBase64(input) {
   return btoa(bin);
 }
 
-export function base64ToBytes(b64, maxBytes = MAX_AVATAR_BYTES) {
+export function base64ToBytes(b64, maxBytes) {
   if (typeof b64 !== 'string' || b64.length === 0 || (b64.length % 4) !== 0) return null;
   if (!BASE64_RE.test(b64)) return null;
   const pad = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
   const est = (b64.length / 4) * 3 - pad;
-  if (est <= 0 || (typeof maxBytes === 'number' && est > maxBytes)) return null;
+  const hasCap = typeof maxBytes === 'number' && Number.isFinite(maxBytes);
+  if (est <= 0 || (hasCap && est > maxBytes)) return null;
   try {
     const bin = atob(b64);
-    if (bin.length === 0 || (typeof maxBytes === 'number' && bin.length > maxBytes)) return null;
+    if (bin.length === 0 || (hasCap && bin.length > maxBytes)) return null;
     const out = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) {
       out[i] = bin.charCodeAt(i);
@@ -63,13 +79,13 @@ export function base64ToBytes(b64, maxBytes = MAX_AVATAR_BYTES) {
   }
 }
 
-export function validateGlbHeader(input, maxBytes = MAX_AVATAR_BYTES) {
+export function validateGlbHeader(input, maxBytes) {
   const bytes = toUint8Array(input);
   if (!bytes || bytes.byteLength < 20) {
     return { ok: false, error: 'Avatar binary is too small to be a valid GLB/VRM file.' };
   }
-  if (bytes.byteLength > maxBytes) {
-    return { ok: false, error: 'Avatar binary exceeds the maximum byte budget.' };
+  if (typeof maxBytes === 'number' && Number.isFinite(maxBytes) && bytes.byteLength > maxBytes) {
+    return { ok: false, error: 'Avatar binary exceeds the configured byte limit.' };
   }
   if ((bytes.byteLength % 4) !== 0) {
     return { ok: false, error: 'Avatar GLB byte length must be 4-byte aligned.' };
@@ -108,17 +124,17 @@ export async function computeSha256Hex(input, cryptoObj = globalThis.crypto) {
   return hex;
 }
 
-function normalizeStoredRecord(record, maxBytes) {
+function normalizeStoredRecord(record) {
   if (!record || typeof record !== 'object') return null;
   const data = toUint8Array(record.data);
-  if (!data || data.byteLength === 0 || data.byteLength > maxBytes) return null;
+  if (!data || data.byteLength === 0) return null;
   if (!isValidSha256(record.sha256)) return null;
   if (record.bytes !== data.byteLength) return null;
-  const header = validateGlbHeader(data, maxBytes);
+  const header = validateGlbHeader(data);
   if (!header.ok) return null;
   const copy = new Uint8Array(data.byteLength);
   copy.set(data);
-  return {
+  const out = {
     data: copy,
     sha256: record.sha256,
     bytes: copy.byteLength,
@@ -127,11 +143,14 @@ function normalizeStoredRecord(record, maxBytes) {
       ? record.updatedAt
       : new Date().toISOString()
   };
+  const stats = sanitizeAvatarStats(record.stats);
+  if (stats) out.stats = stats;
+  return out;
 }
 
 function mapStorageError(err) {
   if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
-    return new Error('Browser storage quota exceeded. Free space or choose a smaller avatar.');
+    return new Error('Browser storage quota exceeded. Free space or remove unused avatars.');
   }
   return err instanceof Error ? err : new Error('Failed to store avatar in IndexedDB.');
 }
@@ -139,8 +158,6 @@ function mapStorageError(err) {
 export function createIndexedDbAvatarStore({
   dbName = DEFAULT_DB_NAME,
   storeName = DEFAULT_STORE_NAME,
-  recordKey = DEFAULT_RECORD_KEY,
-  maxBytes = MAX_AVATAR_BYTES,
   idb = typeof indexedDB !== 'undefined' ? indexedDB : null
 } = {}) {
   let dbPromise = null;
@@ -181,10 +198,12 @@ export function createIndexedDbAvatarStore({
         return;
       }
       let result;
-      req.onsuccess = () => {
-        result = req.result;
-      };
-      req.onerror = () => reject(mapStorageError(req.error));
+      if (req && typeof req === 'object') {
+        req.onsuccess = () => {
+          result = req.result;
+        };
+        req.onerror = () => reject(mapStorageError(req.error));
+      }
       tx.oncomplete = () => resolve(result);
       tx.onerror = () => reject(mapStorageError(tx.error));
       tx.onabort = () => reject(mapStorageError(tx.error));
@@ -192,26 +211,80 @@ export function createIndexedDbAvatarStore({
   }
 
   return {
-    maxBytes,
-    async get() {
-      const rec = await runTx('readonly', (store) => store.get(recordKey));
-      return normalizeStoredRecord(rec, maxBytes);
+    async getByHash(sha256) {
+      if (!isValidSha256(sha256)) return null;
+      const direct = await runTx('readonly', (store) => store.get(sha256));
+      const cleanDirect = normalizeStoredRecord(direct);
+      if (cleanDirect && cleanDirect.sha256 === sha256) return cleanDirect;
+      const legacy = await runTx('readonly', (store) => store.get(LEGACY_RECORD_KEY));
+      const cleanLegacy = normalizeStoredRecord(legacy);
+      if (cleanLegacy && cleanLegacy.sha256 === sha256) return cleanLegacy;
+      return null;
     },
-    async set(record) {
-      const clean = normalizeStoredRecord(record, maxBytes);
+    async put(record) {
+      const clean = normalizeStoredRecord(record);
       if (!clean) {
-        throw new Error('Invalid or oversized avatar binary.');
+        throw new Error('Invalid avatar binary.');
       }
-      await runTx('readwrite', (store) => {
-        store.clear();
-        return store.put(clean, recordKey);
-      });
-      return {
+      await runTx('readwrite', (store) => store.put(clean, clean.sha256));
+      const meta = {
         sha256: clean.sha256,
         bytes: clean.bytes,
         name: clean.name,
         updatedAt: clean.updatedAt
       };
+      if (clean.stats) meta.stats = clean.stats;
+      return meta;
+    },
+    async deleteByHash(sha256) {
+      if (!isValidSha256(sha256)) return;
+      await runTx('readwrite', (store) => {
+        store.delete(sha256);
+        return store.delete(LEGACY_RECORD_KEY);
+      });
+    },
+    async pruneExcept(keepSet) {
+      const keys = await runTx('readonly', (store) => store.getAllKeys());
+      if (!Array.isArray(keys)) return;
+      const toDelete = keys.filter((k) => typeof k !== 'string' || !keepSet.has(k));
+      if (toDelete.length === 0) return;
+      await runTx('readwrite', (store) => {
+        for (const k of toDelete) {
+          store.delete(k);
+        }
+        return null;
+      });
+    },
+    async get() {
+      const legacy = await runTx('readonly', (store) => store.get(LEGACY_RECORD_KEY));
+      const clean = normalizeStoredRecord(legacy);
+      if (clean) return clean;
+      const all = await runTx('readonly', (store) => store.getAll());
+      if (Array.isArray(all)) {
+        for (const item of all) {
+          const norm = normalizeStoredRecord(item);
+          if (norm) return norm;
+        }
+      }
+      return null;
+    },
+    async set(record) {
+      const clean = normalizeStoredRecord(record);
+      if (!clean) {
+        throw new Error('Invalid avatar binary.');
+      }
+      await runTx('readwrite', (store) => {
+        store.clear();
+        return store.put(clean, clean.sha256);
+      });
+      const meta = {
+        sha256: clean.sha256,
+        bytes: clean.bytes,
+        name: clean.name,
+        updatedAt: clean.updatedAt
+      };
+      if (clean.stats) meta.stats = clean.stats;
+      return meta;
     },
     async delete() {
       await runTx('readwrite', (store) => store.clear());
@@ -219,28 +292,62 @@ export function createIndexedDbAvatarStore({
   };
 }
 
-export function createMemoryAvatarStore({ maxBytes = MAX_AVATAR_BYTES } = {}) {
-  let current = null;
+export function createMemoryAvatarStore() {
+  const map = new Map();
   return {
-    maxBytes,
-    async get() {
-      return normalizeStoredRecord(current, maxBytes);
+    async getByHash(sha256) {
+      if (!isValidSha256(sha256)) return null;
+      return normalizeStoredRecord(map.get(sha256));
     },
-    async set(record) {
-      const clean = normalizeStoredRecord(record, maxBytes);
+    async put(record) {
+      const clean = normalizeStoredRecord(record);
       if (!clean) {
-        throw new Error('Invalid or oversized avatar binary.');
+        throw new Error('Invalid avatar binary.');
       }
-      current = clean;
-      return {
+      map.set(clean.sha256, clean);
+      const meta = {
         sha256: clean.sha256,
         bytes: clean.bytes,
         name: clean.name,
         updatedAt: clean.updatedAt
       };
+      if (clean.stats) meta.stats = clean.stats;
+      return meta;
+    },
+    async deleteByHash(sha256) {
+      if (!isValidSha256(sha256)) return;
+      map.delete(sha256);
+    },
+    async pruneExcept(keepSet) {
+      for (const k of Array.from(map.keys())) {
+        if (!keepSet.has(k)) map.delete(k);
+      }
+    },
+    async get() {
+      for (const rec of map.values()) {
+        const clean = normalizeStoredRecord(rec);
+        if (clean) return clean;
+      }
+      return null;
+    },
+    async set(record) {
+      const clean = normalizeStoredRecord(record);
+      if (!clean) {
+        throw new Error('Invalid avatar binary.');
+      }
+      map.clear();
+      map.set(clean.sha256, clean);
+      const meta = {
+        sha256: clean.sha256,
+        bytes: clean.bytes,
+        name: clean.name,
+        updatedAt: clean.updatedAt
+      };
+      if (clean.stats) meta.stats = clean.stats;
+      return meta;
     },
     async delete() {
-      current = null;
+      map.clear();
     }
   };
 }

@@ -16,6 +16,8 @@
   const MSG_READY = 'aw-client:ready';
   const MSG_MUTATE = 'aw-client:mutate';
   const MSG_MUTATE_REPLY = 'aw-client:mutate-reply';
+  const MSG_AVATAR_CHUNK = 'aw-client:avatar-chunk';
+  const MSG_AVATAR_CHUNK_REPLY = 'aw-client:avatar-chunk-reply';
 
   const MSG_ID_STATUS_REQ = 'aw-identity:status-request';
   const MSG_ID_SIGN_PROOF = 'aw-identity:sign-proof';
@@ -29,6 +31,7 @@
   const KNOWN_CAPABILITIES = ['avatar', 'preferences', 'savedSites', 'destination'];
   const NONCE_RE = /^[0-9a-f]{32}$/;
   const GESTURE_WINDOW_MS = 15000;
+  const UPLOAD_GESTURE_WINDOW_MS = 120000;
 
   let latestNonce = null;
   let latestCapabilities = [];
@@ -46,8 +49,9 @@
     window.addEventListener(evtName, onTrustedGesture, true);
   }
 
-  function hasUserGesture() {
-    return lastTrustedGestureAt > 0 && Date.now() - lastTrustedGestureAt <= GESTURE_WINDOW_MS;
+  function hasUserGesture(windowMs) {
+    const limit = typeof windowMs === 'number' ? windowMs : GESTURE_WINDOW_MS;
+    return lastTrustedGestureAt > 0 && Date.now() - lastTrustedGestureAt <= limit;
   }
 
   function postToPage(payload) {
@@ -72,8 +76,13 @@
   function filterSelection(selection, caps) {
     const out = {};
     if (!selection || typeof selection !== 'object') return out;
-    if (caps.includes('avatar') && selection.avatar && typeof selection.avatar === 'object') {
-      out.avatar = selection.avatar;
+    if (caps.includes('avatar')) {
+      if (Array.isArray(selection.avatars)) {
+        out.avatars = selection.avatars;
+      }
+      if (selection.avatar && typeof selection.avatar === 'object') {
+        out.avatar = selection.avatar;
+      }
     }
     if (caps.includes('preferences') && selection.preferences && typeof selection.preferences === 'object') {
       out.preferences = selection.preferences;
@@ -148,9 +157,31 @@
       return;
     }
 
+    if (data.type === MSG_AVATAR_CHUNK) {
+      if (typeof data.nonce !== 'string' || !NONCE_RE.test(data.nonce)) return;
+      sendToWorker({
+        type: 'aw-ext:page-avatar-chunk',
+        version: data.version,
+        nonce: data.nonce,
+        sha256: data.sha256,
+        offset: data.offset,
+        length: data.length
+      }).then((reply) => {
+        if (!reply || reply.ignore || !reply.reply) return;
+        if (reply.reply.nonce !== data.nonce) return;
+        postToPage({
+          type: MSG_AVATAR_CHUNK_REPLY,
+          version: PROTOCOL_VERSION,
+          ...reply.reply
+        });
+      });
+      return;
+    }
+
     if (data.type === MSG_MUTATE) {
       if (typeof data.nonce !== 'string' || !NONCE_RE.test(data.nonce)) return;
-      if (!hasUserGesture()) {
+      const isUploadAction = data.action === 'upload-avatar-chunk' || data.action === 'add-avatar' || data.action === 'set-avatar';
+      if (!hasUserGesture(isUploadAction ? UPLOAD_GESTURE_WINDOW_MS : GESTURE_WINDOW_MS)) {
         postToPage({
           type: MSG_MUTATE_REPLY,
           version: PROTOCOL_VERSION,

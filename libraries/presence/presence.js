@@ -10,7 +10,7 @@
   const CHANNEL_ID = 64;
   const CHANNEL_LABEL = 'aw-room';
   const MAX_MESSAGE_BYTES = 16384;
-  const MAX_BUFFERED_AMOUNT = 65536;
+  const MAX_BUFFERED_AMOUNT = 262144;
   const POSE_INTERVAL_MS = 80;
   const POSE_KEEPALIVE_MS = 1000;
   const INTERP_RATE = 14;

@@ -6,33 +6,27 @@
   const CHUNK_JSON = 0x4e4f534a;
   const CHUNK_BIN = 0x004e4942;
 
-  const WIRE_VERSION = 2;
-  const MAX_WIRE_JSON_BYTES = 12288;
-  const DEFAULT_CHUNK_BYTES = 8192;
+  const WIRE_VERSION = 3;
+  const LEGACY_WIRE_VERSION = 2;
+  const MAX_AVATAR_LIST = 16;
+  const DEFAULT_MAX_PEER_AVATAR_BYTES = 20 * 1024 * 1024;
+  const MAX_FINITE_PEER_AVATAR_BYTES = 4 * 1024 * 1024 * 1024;
+  const PEER_LIMIT_STOPS = Object.freeze([
+    0,
+    2 * 1024 * 1024,
+    5 * 1024 * 1024,
+    10 * 1024 * 1024,
+    20 * 1024 * 1024,
+    50 * 1024 * 1024,
+    100 * 1024 * 1024,
+    250 * 1024 * 1024,
+    -1
+  ]);
+  const LOCAL_PEER_LIMIT_KEY = 'aw-sharing:peer-limit:v1';
+  const MAX_WIRE_JSON_BYTES = 15360;
+  const DEFAULT_CHUNK_BYTES = 10240;
 
-  const DEFAULT_BUDGETS = Object.freeze({
-    maxBytes: 4 * 1024 * 1024,
-    maxNearbyBytes: 4 * 1024 * 1024,
-    maxJsonBytes: 512 * 1024,
-    maxNodes: 256,
-    maxMeshes: 64,
-    maxPrimitives: 128,
-    maxVertices: 65536,
-    maxTriangles: 50000,
-    maxMorphTargets: 16,
-    maxMaterials: 32,
-    maxSkins: 8,
-    maxJoints: 160,
-    maxAnimations: 16,
-    maxAccessors: 512,
-    maxBufferViews: 512,
-    maxTextures: 16,
-    maxTextureDimension: 2048,
-    maxTexturePixels: 8 * 1024 * 1024,
-    maxLights: 4,
-    maxLightIntensity: 50,
-    maxLightRange: 10
-  });
+
 
   const ALLOWED_EXTENSIONS = Object.freeze({
     KHR_materials_unlit: true,
@@ -82,16 +76,53 @@
   const HEX_SHA256_RE = /^[0-9a-f]{64}$/;
   const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
-  function mergeBudgets(overrides) {
-    const out = {};
-    const keys = Object.keys(DEFAULT_BUDGETS);
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      const defVal = DEFAULT_BUDGETS[k];
-      const ov = overrides && overrides[k];
-      out[k] = (typeof ov === 'number' && isFinite(ov) && ov >= 0) ? Math.min(ov, defVal * 2) : defVal;
+  function resolveOptionalMaxBytes(options) {
+    if (!options || typeof options !== 'object') return Infinity;
+    const raw = options.maxBytes;
+    if (raw === -1 || raw === null || raw === undefined) return Infinity;
+    if (typeof raw === 'number' && isFinite(raw) && raw >= 0) return raw;
+    return Infinity;
+  }
+
+  function sanitizePeerLimitBytes(raw) {
+    if (raw === null || raw === -1 || raw === Infinity) return -1;
+    if (typeof raw !== 'number' || !isFinite(raw)) return null;
+    const n = Math.floor(raw);
+    if (n === -1) return -1;
+    if (n < 0 || n > MAX_FINITE_PEER_AVATAR_BYTES) return null;
+    return n;
+  }
+
+  function peerLimitToStopIndex(limitBytes) {
+    if (limitBytes === -1 || limitBytes === Infinity) return PEER_LIMIT_STOPS.length - 1;
+    if (limitBytes <= 0) return 0;
+    let bestIdx = 0;
+    let bestDiff = Infinity;
+    for (let i = 0; i < PEER_LIMIT_STOPS.length - 1; i++) {
+      const diff = Math.abs(PEER_LIMIT_STOPS[i] - limitBytes);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
     }
-    return out;
+    return bestIdx;
+  }
+
+  function formatPeerLimitLabel(limitBytes) {
+    if (limitBytes === -1 || limitBytes === Infinity) return 'Unlimited';
+    if (limitBytes === 0) return 'Off (guest only)';
+    if (limitBytes >= 1024 * 1024) {
+      const mib = limitBytes / (1024 * 1024);
+      return (Math.abs(mib - Math.round(mib)) < 0.05 ? Math.round(mib) : mib.toFixed(1)) + ' MiB';
+    }
+    return formatBytes(limitBytes);
+  }
+
+  function formatCompactCount(n) {
+    if (typeof n !== 'number' || !isFinite(n) || n < 0) return '';
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+    if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+    return String(Math.round(n));
   }
 
   function toUint8Array(input) {
@@ -469,14 +500,14 @@
     return null;
   }
 
-  function parseAndValidateGlb(input, budgetOverrides) {
-    const budgets = mergeBudgets(budgetOverrides);
+  function parseAndValidateGlb(input, options) {
+    const maxBytes = resolveOptionalMaxBytes(options);
     const bytes = toUint8Array(input);
     if (!bytes || bytes.byteLength < 12) {
       return { ok: false, code: 'MALFORMED', reason: 'GLB smaller than 12-byte header' };
     }
-    if (bytes.byteLength > budgets.maxBytes) {
-      return { ok: false, code: 'BUDGET_BYTES', reason: 'GLB exceeds byte budget (' + bytes.byteLength + ' > ' + budgets.maxBytes + ')' };
+    if (bytes.byteLength > maxBytes) {
+      return { ok: false, code: 'LIMIT_BYTES', reason: 'GLB exceeds size limit (' + formatBytes(bytes.byteLength) + ' > ' + formatBytes(maxBytes) + ')' };
     }
     if ((bytes.byteLength % 4) !== 0) {
       return { ok: false, code: 'MALFORMED', reason: 'GLB byte length is not 4-byte aligned' };
@@ -499,9 +530,6 @@
     const jsonType = dv.getUint32(16, true);
     if (jsonType !== CHUNK_JSON || (jsonLen % 4) !== 0 || jsonLen === 0) {
       return { ok: false, code: 'MALFORMED', reason: 'First GLB chunk must be aligned JSON' };
-    }
-    if (jsonLen > budgets.maxJsonBytes) {
-      return { ok: false, code: 'BUDGET_JSON', reason: 'GLB JSON chunk exceeds budget' };
     }
     if (20 + jsonLen > bytes.byteLength) {
       return { ok: false, code: 'MALFORMED', reason: 'GLB JSON chunk out of bounds' };
@@ -588,9 +616,6 @@
 
     const bufferViews = json.bufferViews || [];
     if (!Array.isArray(bufferViews)) return { ok: false, code: 'MALFORMED', reason: 'Malformed bufferViews' };
-    if (bufferViews.length > budgets.maxBufferViews) {
-      return { ok: false, code: 'BUDGET_BUFFERVIEWS', reason: 'Too many bufferViews' };
-    }
     for (let bvi = 0; bvi < bufferViews.length; bvi++) {
       const bv = bufferViews[bvi];
       if (!bv || typeof bv !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid bufferView' };
@@ -613,9 +638,6 @@
 
     const accessors = json.accessors || [];
     if (!Array.isArray(accessors)) return { ok: false, code: 'MALFORMED', reason: 'Malformed accessors' };
-    if (accessors.length > budgets.maxAccessors) {
-      return { ok: false, code: 'BUDGET_ACCESSORS', reason: 'Too many accessors' };
-    }
     for (let ai = 0; ai < accessors.length; ai++) {
       const acc = accessors[ai];
       if (!acc || typeof acc !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid accessor' };
@@ -668,18 +690,14 @@
 
     const meshes = json.meshes || [];
     if (!Array.isArray(meshes)) return { ok: false, code: 'MALFORMED', reason: 'Malformed meshes' };
-    if (meshes.length > budgets.maxMeshes) {
-      return { ok: false, code: 'BUDGET_MESHES', reason: 'Mesh count exceeds budget' };
-    }
     const materials = json.materials || [];
-    if (!Array.isArray(materials) || materials.length > budgets.maxMaterials) {
-      return { ok: false, code: 'BUDGET_MATERIALS', reason: 'Material count invalid or exceeds budget' };
+    if (!Array.isArray(materials)) {
+      return { ok: false, code: 'MALFORMED', reason: 'Malformed materials' };
     }
 
     let totalPrimitives = 0;
     let totalVertices = 0;
     let totalTriangles = 0;
-    let totalIndices = 0;
     let totalMorphTargets = 0;
     for (let mi = 0; mi < meshes.length; mi++) {
       const mesh = meshes[mi];
@@ -696,9 +714,6 @@
         const pExtErr = checkExtensionsObject(prim.extensions);
         if (pExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: pExtErr };
         totalPrimitives++;
-        if (totalPrimitives > budgets.maxPrimitives) {
-          return { ok: false, code: 'BUDGET_PRIMITIVES', reason: 'Primitive count exceeds budget' };
-        }
         const mode = prim.mode === undefined ? 4 : prim.mode;
         if (!isSafeInt(mode) || mode > 6) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid primitive mode' };
@@ -716,9 +731,6 @@
         }
         const vCount = accessors[posAccIdx].count;
         totalVertices += vCount;
-        if (totalVertices > budgets.maxVertices) {
-          return { ok: false, code: 'BUDGET_VERTICES', reason: 'Vertex count exceeds budget' };
-        }
         let drawCount = vCount;
         if (prim.indices !== undefined) {
           if (!isSafeInt(prim.indices) || prim.indices >= accessors.length) {
@@ -726,27 +738,17 @@
           }
           drawCount = accessors[prim.indices].count;
         }
-        totalIndices += drawCount;
-        if (totalIndices > budgets.maxTriangles * 3) {
-          return { ok: false, code: 'BUDGET_TRIANGLES', reason: 'Index/geometry count exceeds triangle budget' };
-        }
         let tris;
         if (mode === 4) tris = Math.floor(drawCount / 3);
         else if (mode === 5 || mode === 6) tris = Math.max(0, drawCount - 2);
         else tris = Math.floor(drawCount / 3);
         totalTriangles += tris;
-        if (totalTriangles > budgets.maxTriangles) {
-          return { ok: false, code: 'BUDGET_TRIANGLES', reason: 'Triangle count exceeds budget' };
-        }
         if (prim.material !== undefined && (!isSafeInt(prim.material) || prim.material >= materials.length)) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid primitive material index' };
         }
         if (prim.targets !== undefined) {
           if (!Array.isArray(prim.targets)) return { ok: false, code: 'MALFORMED', reason: 'Malformed morph targets' };
           totalMorphTargets += prim.targets.length;
-          if (totalMorphTargets > budgets.maxMorphTargets) {
-            return { ok: false, code: 'BUDGET_MORPHS', reason: 'Morph target count exceeds budget' };
-          }
           for (let ti = 0; ti < prim.targets.length; ti++) {
             const tgt = prim.targets[ti];
             if (!tgt || typeof tgt !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid morph target' };
@@ -769,9 +771,6 @@
         return { ok: false, code: 'MALFORMED', reason: 'Malformed KHR_lights_punctual' };
       }
       lightDefs = lp.lights;
-      if (lightDefs.length > budgets.maxLights) {
-        return { ok: false, code: 'BUDGET_LIGHTS', reason: 'Light count exceeds budget' };
-      }
       for (let li = 0; li < lightDefs.length; li++) {
         const lt = lightDefs[li];
         if (!lt || typeof lt !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid light entry' };
@@ -779,12 +778,12 @@
           return { ok: false, code: 'MALFORMED', reason: 'Unsupported light type' };
         }
         const intensity = lt.intensity === undefined ? 1 : lt.intensity;
-        if (typeof intensity !== 'number' || !isFinite(intensity) || intensity < 0 || intensity > budgets.maxLightIntensity) {
-          return { ok: false, code: 'BUDGET_LIGHTS', reason: 'Light intensity exceeds budget' };
+        if (typeof intensity !== 'number' || !isFinite(intensity) || intensity < 0) {
+          return { ok: false, code: 'MALFORMED', reason: 'Invalid light intensity' };
         }
         if (lt.range !== undefined) {
-          if (typeof lt.range !== 'number' || !isFinite(lt.range) || lt.range <= 0 || lt.range > budgets.maxLightRange) {
-            return { ok: false, code: 'BUDGET_LIGHTS', reason: 'Light range exceeds budget' };
+          if (typeof lt.range !== 'number' || !isFinite(lt.range) || lt.range <= 0) {
+            return { ok: false, code: 'MALFORMED', reason: 'Invalid light range' };
           }
         }
         if (lt.color !== undefined) {
@@ -801,12 +800,12 @@
     }
 
     const nodes = json.nodes || [];
-    if (!Array.isArray(nodes) || nodes.length > budgets.maxNodes) {
-      return { ok: false, code: 'BUDGET_NODES', reason: 'Node count invalid or exceeds budget' };
+    if (!Array.isArray(nodes)) {
+      return { ok: false, code: 'MALFORMED', reason: 'Malformed nodes' };
     }
     const skins = json.skins || [];
-    if (!Array.isArray(skins) || skins.length > budgets.maxSkins) {
-      return { ok: false, code: 'BUDGET_SKINS', reason: 'Skin count invalid or exceeds budget' };
+    if (!Array.isArray(skins)) {
+      return { ok: false, code: 'MALFORMED', reason: 'Malformed skins' };
     }
     const parentOf = new Int32Array(nodes.length);
     parentOf.fill(-1);
@@ -831,9 +830,6 @@
           return { ok: false, code: 'MALFORMED', reason: 'Invalid node light index' };
         }
         lightInstances++;
-        if (lightInstances > budgets.maxLights) {
-          return { ok: false, code: 'BUDGET_LIGHTS', reason: 'Light instance count exceeds budget' };
-        }
       }
       if (node.children !== undefined) {
         if (!Array.isArray(node.children)) return { ok: false, code: 'MALFORMED', reason: 'Invalid node children' };
@@ -884,9 +880,6 @@
         return { ok: false, code: 'MALFORMED', reason: 'Invalid skin' };
       }
       totalJoints += sk.joints.length;
-      if (totalJoints > budgets.maxJoints) {
-        return { ok: false, code: 'BUDGET_JOINTS', reason: 'Joint count exceeds budget' };
-      }
       for (let ji = 0; ji < sk.joints.length; ji++) {
         if (!isSafeInt(sk.joints[ji]) || sk.joints[ji] >= nodes.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid skin joint node index' };
@@ -899,8 +892,8 @@
     }
 
     const animations = json.animations || [];
-    if (!Array.isArray(animations) || animations.length > budgets.maxAnimations) {
-      return { ok: false, code: 'BUDGET_ANIMATIONS', reason: 'Animation count invalid or exceeds budget' };
+    if (!Array.isArray(animations)) {
+      return { ok: false, code: 'MALFORMED', reason: 'Malformed animations' };
     }
     for (let ani = 0; ani < animations.length; ani++) {
       const anim = animations[ani];
@@ -947,11 +940,9 @@
     if (!Array.isArray(images) || !Array.isArray(textures) || !Array.isArray(samplers)) {
       return { ok: false, code: 'MALFORMED', reason: 'Malformed images/textures/samplers' };
     }
-    if (images.length > budgets.maxTextures || textures.length > budgets.maxTextures) {
-      return { ok: false, code: 'BUDGET_TEXTURES', reason: 'Texture/image count exceeds budget' };
-    }
 
     let totalPixels = 0;
+    let maxTextureDimension = 0;
     const imageInfos = [];
     for (let ii = 0; ii < images.length; ii++) {
       const img = images[ii];
@@ -973,14 +964,12 @@
       if (img.mimeType && img.mimeType !== info.mimeType) {
         return { ok: false, code: 'MALFORMED_IMAGE', reason: 'Image mimeType does not match binary header' };
       }
-      if (info.width < 1 || info.height < 1 ||
-        info.width > budgets.maxTextureDimension || info.height > budgets.maxTextureDimension) {
-        return { ok: false, code: 'BUDGET_TEXTURE_DIM', reason: 'Texture dimension exceeds budget (' + info.width + 'x' + info.height + ')' };
+      if (info.width < 1 || info.height < 1) {
+        return { ok: false, code: 'MALFORMED_IMAGE', reason: 'Invalid texture dimensions (' + info.width + 'x' + info.height + ')' };
       }
+      if (info.width > maxTextureDimension) maxTextureDimension = info.width;
+      if (info.height > maxTextureDimension) maxTextureDimension = info.height;
       totalPixels += info.width * info.height;
-      if (totalPixels > budgets.maxTexturePixels) {
-        return { ok: false, code: 'BUDGET_TEXTURE_PIXELS', reason: 'Total decoded texture pixels exceed budget' };
-      }
       imageInfos.push(info);
     }
 
@@ -1019,6 +1008,7 @@
         primitives: totalPrimitives,
         vertices: totalVertices,
         triangles: totalTriangles,
+        morphTargets: totalMorphTargets,
         materials: materials.length,
         skins: skins.length,
         joints: totalJoints,
@@ -1026,6 +1016,7 @@
         textures: textures.length,
         images: images.length,
         texturePixels: totalPixels,
+        maxTextureDimension,
         lights: lightDefs.length,
         lightInstances
       },
@@ -1037,8 +1028,8 @@
     };
   }
 
-  function validateGlb(input, budgetOverrides) {
-    const res = parseAndValidateGlb(input, budgetOverrides);
+  function validateGlb(input, options) {
+    const res = parseAndValidateGlb(input, options);
     if (!res.ok) return res;
     return { ok: true, stats: res.stats };
   }
@@ -1114,9 +1105,8 @@
     }
   }
 
-  function stripAndReconstructGlb(input, budgetOverrides) {
-    const budgets = mergeBudgets(budgetOverrides);
-    const res = parseAndValidateGlb(input, budgets);
+  function stripAndReconstructGlb(input, options) {
+    const res = parseAndValidateGlb(input, options);
     if (!res.ok) return res;
 
     const origBytes = toUint8Array(input).byteLength;
@@ -1395,7 +1385,7 @@
       }
     }
 
-    const verify = parseAndValidateGlb(out, budgets);
+    const verify = parseAndValidateGlb(out, options);
     if (!verify.ok) {
       return { ok: false, code: 'RECONSTRUCT_FAILED', reason: 'Reconstructed GLB failed validation: ' + verify.reason };
     }
@@ -1417,7 +1407,9 @@
 
   const LOCAL_DB_NAME = 'aw-avatar-local-v1';
   const LOCAL_STORE_NAME = 'avatars';
-  const LOCAL_RECORD_KEY = 'active';
+  const LOCAL_LEGACY_KEY = 'active';
+  const LOCAL_LIST_KEY = 'list';
+  const LOCAL_BIN_PREFIX = 'bin:';
   const MAX_AVATAR_NAME_LENGTH = 48;
   const CONTROL_CHARS_RE = /[\p{Cc}]/u;
 
@@ -1429,21 +1421,58 @@
     return cleaned.slice(0, MAX_AVATAR_NAME_LENGTH);
   }
 
+  function sanitizeAvatarStats(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out = {};
+    const keys = ['triangles', 'vertices', 'textures', 'texturePixels', 'meshes', 'materials', 'joints'];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const v = raw[k];
+      if (typeof v === 'number' && isFinite(v) && v >= 0 && Math.floor(v) === v) {
+        out[k] = v;
+      }
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  }
+
   function isQuotaError(err) {
     return Boolean(err && (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014));
+  }
+
+  function readLocalPeerLimit(storage) {
+    try {
+      const st = storage || (global.localStorage || null);
+      if (!st || typeof st.getItem !== 'function') return DEFAULT_MAX_PEER_AVATAR_BYTES;
+      const raw = st.getItem(LOCAL_PEER_LIMIT_KEY);
+      if (raw === null || raw === '') return DEFAULT_MAX_PEER_AVATAR_BYTES;
+      const parsed = Number(raw);
+      const clean = sanitizePeerLimitBytes(parsed);
+      return clean !== null ? clean : DEFAULT_MAX_PEER_AVATAR_BYTES;
+    } catch (_err) {
+      return DEFAULT_MAX_PEER_AVATAR_BYTES;
+    }
+  }
+
+  function writeLocalPeerLimit(limitBytes, storage) {
+    try {
+      const st = storage || (global.localStorage || null);
+      if (!st || typeof st.setItem !== 'function') return;
+      st.setItem(LOCAL_PEER_LIMIT_KEY, String(limitBytes));
+    } catch (_err) {
+
+    }
   }
 
   function createLocalAvatarStore(options) {
     const opts = options || {};
     const dbName = opts.dbName || LOCAL_DB_NAME;
     const storeName = opts.storeName || LOCAL_STORE_NAME;
-    const recordKey = opts.recordKey || LOCAL_RECORD_KEY;
     const idb = opts.indexedDB !== undefined
       ? opts.indexedDB
       : (typeof global.indexedDB !== 'undefined' ? global.indexedDB : null);
 
     let dbPromise = null;
-    let memoryRecord = null;
+    let memoryList = [];
 
     function openDb() {
       if (!idb || typeof idb.open !== 'function') {
@@ -1489,8 +1518,10 @@
             return;
           }
           let result;
-          req.onsuccess = function () { result = req.result; };
-          req.onerror = function () { reject(req.error || new Error('IndexedDB request failed')); };
+          if (req && typeof req === 'object') {
+            req.onsuccess = function () { result = req.result; };
+            req.onerror = function () { reject(req.error || new Error('IndexedDB request failed')); };
+          }
           tx.oncomplete = function () { resolve(result); };
           tx.onerror = function () { reject(tx.error || new Error('IndexedDB transaction failed')); };
           tx.onabort = function () { reject(tx.error || new Error('IndexedDB transaction aborted')); };
@@ -1505,91 +1536,152 @@
       if (typeof rec.sha256 !== 'string' || !HEX_SHA256_RE.test(rec.sha256)) return null;
       const copy = new Uint8Array(view.byteLength);
       copy.set(view);
-      return {
+      const out = {
         data: copy,
         sha256: rec.sha256,
         bytes: copy.byteLength,
         name: sanitizeAvatarName(rec.name) || 'Custom avatar',
         updatedAt: typeof rec.updatedAt === 'string' && rec.updatedAt ? rec.updatedAt : new Date().toISOString()
       };
+      const stats = sanitizeAvatarStats(rec.stats);
+      if (stats) out.stats = stats;
+      return out;
+    }
+
+    function cloneMemoryList() {
+      return memoryList.map(function (item) {
+        return normalizeRecord(item);
+      }).filter(Boolean);
+    }
+
+    function getList() {
+      if (!idb) {
+        return Promise.resolve(cloneMemoryList());
+      }
+      return runTx('readonly', function (store) {
+        return store.get(LOCAL_LIST_KEY);
+      }).then(function (listRec) {
+        if (listRec && Array.isArray(listRec.order)) {
+          const order = listRec.order.filter(function (h) { return typeof h === 'string' && HEX_SHA256_RE.test(h); });
+          return Promise.all(order.map(function (h) {
+            return runTx('readonly', function (store) {
+              return store.get(LOCAL_BIN_PREFIX + h);
+            }).then(function (rec) {
+              return normalizeRecord(rec);
+            }).catch(function () {
+              return null;
+            });
+          })).then(function (items) {
+            const valid = items.filter(Boolean);
+            memoryList = valid;
+            return valid;
+          });
+        }
+        return runTx('readonly', function (store) {
+          return store.get(LOCAL_LEGACY_KEY);
+        }).then(function (legacy) {
+          const clean = normalizeRecord(legacy);
+          if (clean) {
+            memoryList = [clean];
+            return [clean];
+          }
+          return cloneMemoryList();
+        });
+      }).catch(function () {
+        return cloneMemoryList();
+      });
+    }
+
+    function saveList(items) {
+      const cleanList = [];
+      const seen = Object.create(null);
+      for (let i = 0; i < (items || []).length && cleanList.length < MAX_AVATAR_LIST; i++) {
+        const clean = normalizeRecord(items[i]);
+        if (!clean || seen[clean.sha256]) continue;
+        seen[clean.sha256] = true;
+        cleanList.push(clean);
+      }
+      memoryList = cleanList;
+      if (!idb) {
+        return Promise.resolve({
+          persisted: false,
+          fallback: 'memory',
+          reason: 'Local storage unavailable; avatars kept for this session only.'
+        });
+      }
+      const keepKeys = new Set([LOCAL_LIST_KEY]);
+      const order = [];
+      for (let i = 0; i < cleanList.length; i++) {
+        order.push(cleanList[i].sha256);
+        keepKeys.add(LOCAL_BIN_PREFIX + cleanList[i].sha256);
+      }
+      return runTx('readonly', function (store) {
+        return store.getAllKeys();
+      }).catch(function () {
+        return [];
+      }).then(function (existingKeys) {
+        const toDelete = Array.isArray(existingKeys)
+          ? existingKeys.filter(function (k) { return !keepKeys.has(k); })
+          : [];
+        return runTx('readwrite', function (store) {
+          for (let i = 0; i < cleanList.length; i++) {
+            const item = cleanList[i];
+            store.put(item, LOCAL_BIN_PREFIX + item.sha256);
+          }
+          store.put({ order }, LOCAL_LIST_KEY);
+          for (let d = 0; d < toDelete.length; d++) {
+            store.delete(toDelete[d]);
+          }
+          return null;
+        });
+      }).then(function () {
+        return { persisted: true };
+      }).catch(function (err) {
+        return {
+          persisted: false,
+          fallback: 'memory',
+          reason: isQuotaError(err)
+            ? 'Browser storage is full; avatars kept for this session only.'
+            : 'Could not persist avatars; kept for this session only.'
+        };
+      });
+    }
+
+    function clear() {
+      memoryList = [];
+      if (!idb) return Promise.resolve();
+      return runTx('readwrite', function (store) {
+        return store.clear();
+      }).catch(function () {});
     }
 
     return {
+      getList,
+      saveList,
+      clear,
       get: function () {
-        if (!idb) {
-          return Promise.resolve(normalizeRecord(memoryRecord));
-        }
-        return runTx('readonly', function (store) {
-          return store.get(recordKey);
-        }).then(function (rec) {
-          const clean = normalizeRecord(rec);
-          if (clean) {
-            memoryRecord = clean;
-            return clean;
-          }
-          return normalizeRecord(memoryRecord);
-        }).catch(function () {
-          return normalizeRecord(memoryRecord);
-        });
+        return getList().then(function (list) { return list.length > 0 ? list[0] : null; });
       },
-
       set: function (rec) {
-        const clean = normalizeRecord(rec);
-        if (!clean) {
-          return Promise.resolve({ persisted: false, fallback: 'none', reason: 'Invalid avatar record.' });
-        }
-        memoryRecord = clean;
-        if (!idb) {
-          return Promise.resolve({
-            persisted: false,
-            fallback: 'memory',
-            reason: 'Local storage unavailable; avatar kept for this session only.'
-          });
-        }
-        return runTx('readwrite', function (store) {
-          store.clear();
-          return store.put(clean, recordKey);
-        }).then(function () {
-          return { persisted: true };
-        }).catch(function (err) {
-          return {
-            persisted: false,
-            fallback: 'memory',
-            reason: isQuotaError(err)
-              ? 'Browser storage is full; avatar kept for this session only.'
-              : 'Could not persist avatar; kept for this session only.'
-          };
-        });
+        return saveList(rec ? [rec] : []);
       },
-
-      delete: function () {
-        memoryRecord = null;
-        if (!idb) return Promise.resolve();
-        return runTx('readwrite', function (store) {
-          return store.clear();
-        }).catch(function () {});
-      }
+      delete: clear
     };
   }
 
   function createSharingController(options) {
     const opts = options || {};
-    const budgets = mergeBudgets(opts.budgets);
-    const effectiveMaxBytes = Math.min(budgets.maxBytes, budgets.maxNearbyBytes);
-    const activeBudgets = Object.assign({}, budgets, { maxBytes: effectiveMaxBytes });
-    const chunkSize = isSafeInt(opts.chunkSize) && opts.chunkSize >= 512 && opts.chunkSize <= 8192
+    const chunkSize = isSafeInt(opts.chunkSize) && opts.chunkSize >= 512 && opts.chunkSize <= 10240
       ? opts.chunkSize
       : DEFAULT_CHUNK_BYTES;
     const chunkIntervalMs = typeof opts.chunkIntervalMs === 'number' && opts.chunkIntervalMs >= 0
       ? opts.chunkIntervalMs : 10;
-    const maxBackpressureRetries = typeof opts.maxBackpressureRetries === 'number' ? opts.maxBackpressureRetries : 40;
+    const maxBackpressureRetries = typeof opts.maxBackpressureRetries === 'number' ? opts.maxBackpressureRetries : 120;
     const maxConcurrentOutgoing = typeof opts.maxConcurrentOutgoing === 'number' ? opts.maxConcurrentOutgoing : 2;
     const maxConcurrentIncoming = typeof opts.maxConcurrentIncoming === 'number' ? opts.maxConcurrentIncoming : 3;
-    const maxTotalIncomingBytes = typeof opts.maxTotalIncomingBytes === 'number'
-      ? opts.maxTotalIncomingBytes : 12 * 1024 * 1024;
     const transferTimeoutMs = typeof opts.transferTimeoutMs === 'number' ? opts.transferTimeoutMs : 30000;
     const controlWindowMs = typeof opts.controlWindowMs === 'number' ? opts.controlWindowMs : 10000;
-    const maxControlPerWindow = typeof opts.maxControlPerWindow === 'number' ? opts.maxControlPerWindow : 16;
+    const maxControlPerWindow = typeof opts.maxControlPerWindow === 'number' ? opts.maxControlPerWindow : 24;
     const maxReqRetries = typeof opts.maxReqRetries === 'number' ? opts.maxReqRetries : 3;
     const reqRetryDelayMs = typeof opts.reqRetryDelayMs === 'number' ? opts.reqRetryDelayMs : 500;
 
@@ -1608,7 +1700,13 @@
     const emitEvent = opts.emitEvent || function () {};
     const onStateChange = opts.onStateChange || function () {};
 
-    let localAvatar = null;
+    let maxPeerAvatarBytes = opts.maxPeerAvatarBytes !== undefined
+      ? (sanitizePeerLimitBytes(opts.maxPeerAvatarBytes) ?? DEFAULT_MAX_PEER_AVATAR_BYTES)
+      : readLocalPeerLimit(opts.localStorage);
+
+    let localAvatars = [];
+    let localAvatarSource = 'local';
+    let localPrimarySha = null;
     let localBlobUrl = null;
     let localGen = 0;
     let isProcessing = false;
@@ -1618,6 +1716,8 @@
     let destroyed = false;
 
     const peerAnnouncements = new Map();
+    const peerFailedHashes = new Map();
+    const peerSkippedByLimit = new Set();
     const peerLoaded = new Map();
     const incomingTransfers = new Map();
     let incomingQueue = [];
@@ -1656,29 +1756,25 @@
     }
 
     function revokeLocalBlobUrl() {
-      const prev = localBlobUrl;
-      localBlobUrl = null;
-      revokeBlobUrl(prev);
+      if (localBlobUrl) {
+        const old = localBlobUrl;
+        localBlobUrl = null;
+        localPrimarySha = null;
+        revokeBlobUrl(old);
+      }
     }
 
     function isClientTrusted() {
       const client = getClient();
-      return Boolean(client && typeof client.isTrusted === 'function' && client.isTrusted());
-    }
-
-    function safeSend(peerId, payload) {
-      const room = getRoom();
-      if (!room || typeof room.send !== 'function') return false;
-      if (typeof room.isBlocked === 'function' && room.isBlocked(peerId)) return false;
-      const encoded = JSON.stringify(payload);
-      if (encoded.length > MAX_WIRE_JSON_BYTES) return false;
-      return !!room.send(peerId, 'avatar', payload);
+      if (!client || typeof client.getState !== 'function') return false;
+      const st = client.getState();
+      return Boolean(st && st.trusted);
     }
 
     function isKnownUnblockedPeer(peerId) {
+      if (!peerId || typeof peerId !== 'string') return false;
       const room = getRoom();
-      if (!room || typeof peerId !== 'string' || !peerId) return false;
-      if (typeof room.localId === 'function' && peerId === room.localId()) return false;
+      if (!room) return false;
       if (typeof room.isBlocked === 'function' && room.isBlocked(peerId)) return false;
       if (typeof room.peers === 'function') {
         const list = room.peers();
@@ -1687,20 +1783,29 @@
       return true;
     }
 
-    function checkControlRate(peerId) {
-      const t = nowFn();
-      const list = controlRate.get(peerId) || [];
-      const cutoff = t - controlWindowMs;
-      const kept = [];
-      for (let i = 0; i < list.length; i++) {
-        if (list[i] >= cutoff) kept.push(list[i]);
-      }
-      if (kept.length >= maxControlPerWindow) {
-        controlRate.set(peerId, kept);
+    function safeSend(peerId, payload) {
+      const room = getRoom();
+      if (!room || typeof room.send !== 'function') return false;
+      if (typeof room.isBlocked === 'function' && room.isBlocked(peerId)) return false;
+      try {
+        const encoded = JSON.stringify(payload);
+        if (encoded.length > MAX_WIRE_JSON_BYTES) return false;
+        return !!room.send(peerId, 'avatar', payload);
+      } catch (_e) {
         return false;
       }
-      kept.push(t);
-      controlRate.set(peerId, kept);
+    }
+
+    function allowControlMessage(peerId) {
+      const t = nowFn();
+      let arr = controlRate.get(peerId);
+      if (!arr) {
+        arr = [];
+        controlRate.set(peerId, arr);
+      }
+      while (arr.length > 0 && t - arr[0] > controlWindowMs) arr.shift();
+      if (arr.length >= maxControlPerWindow) return false;
+      arr.push(t);
       return true;
     }
 
@@ -1708,6 +1813,11 @@
       let sum = 0;
       incomingTransfers.forEach(function (tr) { sum += tr.totalBytes; });
       return sum;
+    }
+
+    function effectiveIncomingMemoryCap() {
+      if (maxPeerAvatarBytes === -1) return 256 * 1024 * 1024;
+      return Math.max(64 * 1024 * 1024, maxPeerAvatarBytes * 2);
     }
 
     function clearReqRetry(peerId) {
@@ -1751,9 +1861,20 @@
       outgoingQueue = [];
     }
 
+    function findLocalAvatarByHash(sha256) {
+      for (let i = 0; i < localAvatars.length; i++) {
+        if (localAvatars[i].sha256 === sha256) return localAvatars[i];
+      }
+      return null;
+    }
+
     function resetPeerAvatar(peerId, keepAnnouncement) {
       cancelIncoming(peerId);
-      if (!keepAnnouncement) peerAnnouncements.delete(peerId);
+      if (!keepAnnouncement) {
+        peerAnnouncements.delete(peerId);
+        peerFailedHashes.delete(peerId);
+        peerSkippedByLimit.delete(peerId);
+      }
       const loaded = peerLoaded.get(peerId);
       if (loaded) {
         revokeBlobUrl(loaded.blobUrl);
@@ -1765,14 +1886,23 @@
     }
 
     function buildLocalWireMessage() {
-      if (localAvatar && localAvatar.bytes && localAvatar.sha256) {
+      const shareable = [];
+      for (let i = 0; i < localAvatars.length; i++) {
+        const a = localAvatars[i];
+        if (a && a.bytes && a.sha256) {
+          shareable.push({
+            sha256: a.sha256,
+            bytes: a.size,
+            chunks: a.totalChunks,
+            chunkSize: a.chunkSize
+          });
+        }
+      }
+      if (shareable.length > 0) {
         return {
           v: WIRE_VERSION,
-          t: 'avatar',
-          sha256: localAvatar.sha256,
-          bytes: localAvatar.size,
-          chunks: localAvatar.totalChunks,
-          chunkSize: localAvatar.chunkSize
+          t: 'avatars',
+          list: shareable
         };
       }
       return { v: WIRE_VERSION, t: 'guest' };
@@ -1795,239 +1925,436 @@
       }
     }
 
-    function setLocalAvatarActive(record, source, shouldApplyLocalDom) {
-      const totalChunks = Math.ceil(record.data.byteLength / chunkSize);
-      const prevSha = localAvatar ? localAvatar.sha256 : null;
-      const prevSource = localAvatar ? localAvatar.source : null;
+    function listSignature(list) {
+      let s = '';
+      for (let i = 0; i < list.length; i++) {
+        s += list[i].sha256 + ':' + (list[i].bytes ? '1' : '0') + ';';
+      }
+      return s;
+    }
 
-      if (prevSha && prevSha === record.sha256 && prevSource === source) {
-        localAvatar.name = record.name;
-        lastError = '';
-        notify();
-        return;
+    function makeLocalEntry(record, source) {
+      const data = record.data || null;
+      const byteLen = data ? data.byteLength : record.bytes;
+      return {
+        bytes: data,
+        size: byteLen,
+        sha256: record.sha256,
+        name: sanitizeAvatarName(record.name) || 'Custom avatar',
+        stats: sanitizeAvatarStats(record.stats),
+        updatedAt: record.updatedAt || new Date().toISOString(),
+        totalChunks: Math.max(1, Math.ceil(byteLen / chunkSize)),
+        chunkSize,
+        source
+      };
+    }
+
+    function setLocalAvatarList(records, source, shouldApplyLocalDom) {
+      const prevSig = listSignature(localAvatars);
+      const prevSource = localAvatarSource;
+      const nextList = [];
+      const seen = Object.create(null);
+      for (let i = 0; i < records.length && nextList.length < MAX_AVATAR_LIST; i++) {
+        const rec = records[i];
+        if (!rec || !HEX_SHA256_RE.test(rec.sha256) || seen[rec.sha256]) continue;
+        seen[rec.sha256] = true;
+        nextList.push(makeLocalEntry(rec, source));
       }
 
-      cancelAllOutgoing();
+      const nextSig = listSignature(nextList);
+      localAvatars = nextList;
+      localAvatarSource = source;
+
+      const primary = localAvatars.length > 0 ? localAvatars[0] : null;
       if (shouldApplyLocalDom) {
-        const nextUrl = createBlobUrl(record.data);
-        const prevUrl = localBlobUrl;
-        localBlobUrl = nextUrl;
-        applyLocalAvatar(nextUrl);
-        revokeBlobUrl(prevUrl);
+        if (primary && primary.bytes) {
+          if (localPrimarySha !== primary.sha256 || !localBlobUrl) {
+            const nextUrl = createBlobUrl(primary.bytes);
+            const prevUrl = localBlobUrl;
+            localBlobUrl = nextUrl;
+            localPrimarySha = primary.sha256;
+            applyLocalAvatar(nextUrl);
+            revokeBlobUrl(prevUrl);
+          }
+        } else {
+          revokeLocalBlobUrl();
+          applyLocalAvatar('');
+        }
       } else {
         revokeLocalBlobUrl();
       }
 
-      localAvatar = {
-        bytes: record.data,
-        size: record.data.byteLength,
-        sha256: record.sha256,
-        name: record.name,
-        totalChunks,
-        chunkSize,
-        source
-      };
-      lastError = '';
-      broadcastLocalState();
-      emitEvent('aw-avatar-local-change', {
-        avatar: {
-          sha256: localAvatar.sha256,
-          bytes: localAvatar.size,
-          name: localAvatar.name,
-          source: localAvatar.source
+      outgoingTransfers.forEach(function (tr, peerId) {
+        if (!findLocalAvatarByHash(tr.sha256)) {
+          cancelOutgoing(peerId);
         }
       });
+
+      if (prevSig !== nextSig || prevSource !== source) {
+        broadcastLocalState();
+        emitEvent('aw-avatar-local-change', {
+          avatar: primary ? {
+            sha256: primary.sha256,
+            bytes: primary.size,
+            name: primary.name,
+            stats: primary.stats,
+            source: primary.source
+          } : null,
+          avatars: localAvatars.map(function (a) {
+            return {
+              sha256: a.sha256,
+              bytes: a.size,
+              name: a.name,
+              stats: a.stats,
+              source: a.source
+            };
+          })
+        });
+      }
+
+      lastError = '';
       notify();
     }
 
     function clearLocalAvatarState(shouldResetLocalDom) {
-      const hadAvatar = localAvatar !== null;
+      const hadAny = localAvatars.length > 0;
       cancelAllOutgoing();
       revokeLocalBlobUrl();
-      localAvatar = null;
+      localAvatars = [];
       if (shouldResetLocalDom) {
         applyLocalAvatar('');
       }
-      if (hadAvatar) {
+      if (hadAny) {
         broadcastLocalState();
       }
-      emitEvent('aw-avatar-local-change', { avatar: null });
+      emitEvent('aw-avatar-local-change', { avatar: null, avatars: [] });
       notify();
     }
 
-    function selectLocalAvatarBytes(rawInput, rawName) {
-      const gen = ++localGen;
-      const bytesView = toUint8Array(rawInput);
-      if (!bytesView || bytesView.byteLength === 0) {
-        lastError = 'Selected file is empty.';
+    function persistLocalList(entries) {
+      const records = entries.filter(function (e) { return Boolean(e.bytes); }).map(function (e) {
+        return {
+          data: e.bytes,
+          sha256: e.sha256,
+          bytes: e.size,
+          name: e.name,
+          stats: e.stats,
+          updatedAt: e.updatedAt
+        };
+      });
+      return localStore.saveList(records).then(function (saveRes) {
+        if (destroyed) return;
+        storageNotice = saveRes && saveRes.persisted === false && saveRes.reason ? saveRes.reason : '';
         notify();
-        return Promise.resolve({ ok: false, code: 'EMPTY', reason: lastError });
-      }
-      if (bytesView.byteLength > effectiveMaxBytes) {
-        lastError = 'File is too large (' + formatBytes(bytesView.byteLength) + '; max ' + formatBytes(effectiveMaxBytes) + ').';
+      });
+    }
+
+    function addLocalAvatarBytes(rawBytes, rawName, addOpts) {
+      const bytesView = toUint8Array(rawBytes);
+      if (!bytesView || bytesView.byteLength < 20) {
+        lastError = 'File is not a valid GLB/VRM avatar.';
         notify();
-        return Promise.resolve({ ok: false, code: 'BUDGET_BYTES', reason: lastError });
+        return Promise.resolve({ ok: false, code: 'MALFORMED', reason: lastError });
       }
-
-      const name = sanitizeAvatarName(rawName) || 'Custom avatar';
-      isProcessing = true;
-      lastError = '';
-      notify();
-
-      const sRes = stripAndReconstructGlb(bytesView, activeBudgets);
+      if (localAvatars.length >= MAX_AVATAR_LIST) {
+        lastError = 'Avatar list is full (max ' + MAX_AVATAR_LIST + ' avatars). Remove one first.';
+        notify();
+        return Promise.resolve({ ok: false, code: 'LIST_FULL', reason: lastError });
+      }
+      const sRes = stripAndReconstructGlb(bytesView);
       if (!sRes.ok) {
-        isProcessing = false;
-        lastError = sRes.reason || 'Invalid GLB/VRM avatar file.';
-        emitEvent('aw-avatar-rejected', { local: true, code: sRes.code, reason: lastError });
+        lastError = sRes.reason || 'Avatar failed validation.';
         notify();
         return Promise.resolve({ ok: false, code: sRes.code, reason: lastError });
       }
 
+      const name = sanitizeAvatarName(rawName) || 'Custom avatar';
+      const replaceMode = Boolean(addOpts && addOpts.replace);
+      const gen = ++localGen;
+      isProcessing = true;
+      lastError = '';
+      storageNotice = '';
+      notify();
+
       return sha256Hex(sRes.bytes).then(function (sha256) {
         if (destroyed || gen !== localGen) {
           isProcessing = false;
-          notify();
-          return { ok: false, reason: 'Superseded' };
+          return { ok: false, reason: 'Superseded by newer selection' };
         }
-        const updatedAt = new Date(nowFn()).toISOString();
+        const nowStr = new Date().toISOString();
+        const stats = sanitizeAvatarStats(sRes.stats);
         const record = {
           data: sRes.bytes,
           sha256,
           bytes: sRes.bytes.byteLength,
           name,
-          updatedAt
+          stats,
+          updatedAt: nowStr
         };
 
         if (isClientTrusted()) {
           const client = getClient();
-          return client.setAvatar({
-            data: record.data,
-            sha256: record.sha256,
-            name: record.name
-          }).then(function (reply) {
-            if (destroyed || gen !== localGen) {
+          const fn = replaceMode && client && typeof client.setAvatar === 'function'
+            ? client.setAvatar
+            : (client && typeof client.addAvatar === 'function' ? client.addAvatar : null);
+          if (fn) {
+            return fn(record).then(function (reply) {
+              if (destroyed || gen !== localGen) {
+                isProcessing = false;
+                return { ok: false, reason: 'Superseded by newer selection' };
+              }
               isProcessing = false;
-              notify();
-              return { ok: false, reason: 'Superseded' };
-            }
-            isProcessing = false;
-            if (!reply || !reply.ok) {
-              lastError = (reply && reply.error) || 'Could not save avatar.';
-              notify();
-              return { ok: false, reason: lastError };
-            }
-            storageNotice = '';
-            setLocalAvatarActive(record, 'extension', false);
-            return {
-              ok: true,
-              sha256: record.sha256,
-              bytes: record.bytes,
-              name: record.name,
-              stats: sRes.stats,
-              stripped: sRes.stripped
-            };
-          });
+              if (!reply || !reply.ok) {
+                lastError = (reply && reply.error) || 'Could not save avatar in A-Worlds Helper.';
+                notify();
+                return { ok: false, reason: lastError };
+              }
+              storageNotice = '';
+              const nextRecords = replaceMode
+                ? [record]
+                : localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(function (a) {
+                  return { data: a.bytes, sha256: a.sha256, bytes: a.size, name: a.name, stats: a.stats, updatedAt: a.updatedAt };
+                }).concat([record]);
+              setLocalAvatarList(nextRecords, 'extension', false);
+              return { ok: true, sha256, bytes: record.bytes, stats };
+            });
+          }
         }
 
-        return localStore.set(record).then(function (storeRes) {
+        const existingRecords = replaceMode
+          ? []
+          : localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(function (a) {
+            return { data: a.bytes, sha256: a.sha256, bytes: a.size, name: a.name, stats: a.stats, updatedAt: a.updatedAt };
+          });
+        existingRecords.push(record);
+
+        return localStore.saveList(existingRecords).then(function (saveRes) {
           if (destroyed || gen !== localGen) {
             isProcessing = false;
-            notify();
-            return { ok: false, reason: 'Superseded' };
+            return { ok: false, reason: 'Superseded by newer selection' };
           }
           isProcessing = false;
-          storageNotice = storeRes && storeRes.persisted ? '' : ((storeRes && storeRes.reason) || '');
-          setLocalAvatarActive(record, 'local', true);
+          storageNotice = saveRes && saveRes.persisted === false && saveRes.reason ? saveRes.reason : '';
+          setLocalAvatarList(existingRecords, 'local', true);
           return {
             ok: true,
-            sha256: record.sha256,
+            sha256,
             bytes: record.bytes,
-            name: record.name,
-            persisted: Boolean(storeRes && storeRes.persisted),
-            stats: sRes.stats,
-            stripped: sRes.stripped
+            stats,
+            persisted: Boolean(saveRes && saveRes.persisted)
           };
         });
       }).catch(function (err) {
         isProcessing = false;
-        lastError = (err && err.message) ? err.message : 'Could not load selected avatar.';
+        lastError = (err && err.message) ? err.message : 'Failed to process avatar.';
         notify();
         return { ok: false, reason: lastError };
       });
     }
 
-    function selectLocalAvatarFile(file) {
+    function readFileAsBytes(file) {
+      if (typeof file.arrayBuffer === 'function') {
+        return file.arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+      }
+      if (typeof FileReader !== 'undefined') {
+        return new Promise(function (resolve, reject) {
+          const fr = new FileReader();
+          fr.onload = function () { resolve(new Uint8Array(fr.result)); };
+          fr.onerror = function () { reject(fr.error || new Error('Failed to read file')); };
+          fr.readAsArrayBuffer(file);
+        });
+      }
+      return Promise.reject(new Error('File reading unavailable in this browser.'));
+    }
+
+    function addLocalAvatarFile(file, addOpts) {
       if (!file) {
-        return Promise.resolve({ ok: false, cancelled: true });
+        return Promise.resolve({ ok: false, reason: 'No file selected.' });
       }
-      if (typeof file.size === 'number' && file.size === 0) {
-        lastError = 'Selected file is empty.';
+      isProcessing = true;
+      lastError = '';
+      notify();
+      return readFileAsBytes(file).then(function (bytes) {
+        return addLocalAvatarBytes(bytes, file.name || 'Custom avatar', addOpts);
+      }).catch(function (err) {
+        isProcessing = false;
+        lastError = (err && err.message) ? err.message : 'Could not read selected file.';
         notify();
-        return Promise.resolve({ ok: false, code: 'EMPTY', reason: lastError });
+        return { ok: false, reason: lastError };
+      });
+    }
+
+    function addLocalAvatarFiles(files) {
+      const list = files ? Array.prototype.slice.call(files) : [];
+      if (list.length === 0) return Promise.resolve([]);
+      const results = [];
+      let chain = Promise.resolve();
+      for (let i = 0; i < list.length; i++) {
+        (function (f) {
+          chain = chain.then(function () {
+            return addLocalAvatarFile(f).then(function (res) {
+              results.push(res);
+            });
+          });
+        })(list[i]);
       }
-      if (typeof file.size === 'number' && file.size > effectiveMaxBytes) {
-        lastError = 'File is too large (' + formatBytes(file.size) + '; max ' + formatBytes(effectiveMaxBytes) + ').';
-        notify();
-        return Promise.resolve({ ok: false, code: 'BUDGET_BYTES', reason: lastError });
-      }
-      if (typeof file.arrayBuffer !== 'function') {
-        lastError = 'File reading is not supported in this browser.';
-        notify();
-        return Promise.resolve({ ok: false, reason: lastError });
+      return chain.then(function () { return results; });
+    }
+
+    function selectLocalAvatarBytes(rawBytes, rawName) {
+      return addLocalAvatarBytes(rawBytes, rawName, { replace: false });
+    }
+
+    function selectLocalAvatarFile(file) {
+      return addLocalAvatarFile(file, { replace: false });
+    }
+
+    function removeLocalAvatar(sha256) {
+      if (typeof sha256 !== 'string' || !HEX_SHA256_RE.test(sha256)) {
+        return Promise.resolve({ ok: false, reason: 'Invalid avatar checksum.' });
       }
       const gen = ++localGen;
       isProcessing = true;
       lastError = '';
       notify();
-      return file.arrayBuffer().then(function (buf) {
-        if (destroyed || gen !== localGen) {
-          isProcessing = false;
-          notify();
-          return { ok: false, reason: 'Superseded' };
+
+      if (isClientTrusted()) {
+        const client = getClient();
+        if (client && typeof client.removeAvatar === 'function') {
+          return client.removeAvatar(sha256).then(function (reply) {
+            if (destroyed || gen !== localGen) {
+              isProcessing = false;
+              return { ok: false, reason: 'Superseded' };
+            }
+            isProcessing = false;
+            if (!reply || !reply.ok) {
+              lastError = (reply && reply.error) || 'Could not remove avatar.';
+              notify();
+              return { ok: false, reason: lastError };
+            }
+            const remaining = localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(function (a) {
+              return { data: a.bytes, sha256: a.sha256, bytes: a.size, name: a.name, stats: a.stats, updatedAt: a.updatedAt };
+            });
+            setLocalAvatarList(remaining, 'extension', false);
+            return { ok: true };
+          });
         }
-        return selectLocalAvatarBytes(new Uint8Array(buf), file.name);
-      }).catch(function () {
-        isProcessing = false;
-        lastError = 'Could not read selected file.';
-        notify();
-        return { ok: false, reason: lastError };
+      }
+
+      const nextList = localAvatars.filter(function (a) { return a.sha256 !== sha256; });
+      isProcessing = false;
+      const records = nextList.map(function (a) {
+        return { data: a.bytes, sha256: a.sha256, bytes: a.size, name: a.name, stats: a.stats, updatedAt: a.updatedAt };
       });
+      setLocalAvatarList(records, 'local', true);
+      return persistLocalList(localAvatars).then(function () { return { ok: true }; });
+    }
+
+    function reorderLocalAvatars(fromIndex, toIndex) {
+      if (
+        typeof fromIndex !== 'number' || typeof toIndex !== 'number' ||
+        fromIndex < 0 || fromIndex >= localAvatars.length ||
+        toIndex < 0 || toIndex >= localAvatars.length ||
+        fromIndex === toIndex
+      ) {
+        return Promise.resolve({ ok: false, reason: 'Invalid reorder indices.' });
+      }
+      const nextOrder = localAvatars.slice();
+      const moved = nextOrder.splice(fromIndex, 1)[0];
+      nextOrder.splice(toIndex, 0, moved);
+      const orderHashes = nextOrder.map(function (a) { return a.sha256; });
+      return reorderLocalAvatarsByHash(orderHashes);
+    }
+
+    function reorderLocalAvatarsByHash(orderHashes) {
+      if (!Array.isArray(orderHashes) || orderHashes.length === 0) {
+        return Promise.resolve({ ok: false, reason: 'Invalid order.' });
+      }
+      const byHash = new Map();
+      for (let i = 0; i < localAvatars.length; i++) {
+        byHash.set(localAvatars[i].sha256, localAvatars[i]);
+      }
+      const next = [];
+      const seen = new Set();
+      for (let i = 0; i < orderHashes.length; i++) {
+        const h = orderHashes[i];
+        if (byHash.has(h) && !seen.has(h)) {
+          seen.add(h);
+          next.push(byHash.get(h));
+        }
+      }
+      for (let i = 0; i < localAvatars.length; i++) {
+        if (!seen.has(localAvatars[i].sha256)) {
+          seen.add(localAvatars[i].sha256);
+          next.push(localAvatars[i]);
+        }
+      }
+
+      const records = next.map(function (a) {
+        return { data: a.bytes, sha256: a.sha256, bytes: a.size, name: a.name, stats: a.stats, updatedAt: a.updatedAt };
+      });
+      const hashes = records.map(function (r) { return r.sha256; });
+
+      if (isClientTrusted()) {
+        const client = getClient();
+        if (client && typeof client.reorderAvatars === 'function') {
+          setLocalAvatarList(records, 'extension', false);
+          return client.reorderAvatars(hashes).then(function (reply) {
+            if (!reply || !reply.ok) {
+              lastError = (reply && reply.error) || 'Could not reorder avatars.';
+              notify();
+              return { ok: false, reason: lastError };
+            }
+            return { ok: true };
+          });
+        }
+      }
+
+      setLocalAvatarList(records, 'local', true);
+      return persistLocalList(localAvatars).then(function () { return { ok: true }; });
     }
 
     function useGuest() {
       const gen = ++localGen;
+      isProcessing = true;
       lastError = '';
       storageNotice = '';
+      notify();
+
       if (isClientTrusted()) {
         const client = getClient();
-        isProcessing = true;
-        notify();
-        return client.clearAvatar().then(function (reply) {
-          if (destroyed || gen !== localGen) {
+        const clearFn = client && (typeof client.clearAvatars === 'function' ? client.clearAvatars : client.clearAvatar);
+        if (typeof clearFn === 'function') {
+          return clearFn().then(function (reply) {
+            if (destroyed || gen !== localGen) {
+              isProcessing = false;
+              return { ok: false, reason: 'Superseded' };
+            }
             isProcessing = false;
-            notify();
-            return { ok: false, reason: 'Superseded' };
-          }
-          isProcessing = false;
-          if (!reply || !reply.ok) {
-            lastError = (reply && reply.error) || 'Could not reset avatar to guest.';
+            if (!reply || !reply.ok) {
+              lastError = (reply && reply.error) || 'Could not reset avatar to guest.';
+              notify();
+              return { ok: false, reason: lastError };
+            }
+            return localStore.clear().then(function () {
+              clearLocalAvatarState(false);
+              return { ok: true };
+            });
+          }).catch(function (err) {
+            isProcessing = false;
+            lastError = (err && err.message) ? err.message : 'Could not reset avatar to guest.';
             notify();
             return { ok: false, reason: lastError };
-          }
-          return localStore.delete().then(function () {
-            clearLocalAvatarState(false);
-            return { ok: true };
           });
-        }).catch(function (err) {
-          isProcessing = false;
-          lastError = (err && err.message) ? err.message : 'Could not reset avatar to guest.';
-          notify();
-          return { ok: false, reason: lastError };
-        });
+        }
       }
 
-      return localStore.delete().then(function () {
-        if (destroyed || gen !== localGen) return { ok: false, reason: 'Superseded' };
+      return localStore.clear().then(function () {
+        if (destroyed || gen !== localGen) {
+          isProcessing = false;
+          return { ok: false, reason: 'Superseded' };
+        }
+        isProcessing = false;
         clearLocalAvatarState(true);
         return { ok: true };
       });
@@ -2039,37 +2366,86 @@
       }
       localRestoreAttempted = true;
       const gen = ++localGen;
-      return localStore.get().then(function (rec) {
-        if (destroyed || gen !== localGen || isClientTrusted() || !rec) {
+      return localStore.getList().then(function (list) {
+        if (destroyed || gen !== localGen || isClientTrusted() || !Array.isArray(list) || list.length === 0) {
           return { ok: false };
         }
-        const sRes = stripAndReconstructGlb(rec.data, activeBudgets);
-        if (!sRes.ok) {
-          return localStore.delete().then(function () { return { ok: false }; });
+        const validated = [];
+        let chain = Promise.resolve();
+        for (let i = 0; i < list.length; i++) {
+          (function (rec) {
+            chain = chain.then(function () {
+              const sRes = stripAndReconstructGlb(rec.data);
+              if (!sRes.ok) return;
+              return sha256Hex(sRes.bytes).then(function (actualHash) {
+                validated.push({
+                  data: sRes.bytes,
+                  sha256: actualHash,
+                  bytes: sRes.bytes.byteLength,
+                  name: sanitizeAvatarName(rec.name) || 'Custom avatar',
+                  stats: sanitizeAvatarStats(sRes.stats) || rec.stats || null,
+                  updatedAt: rec.updatedAt
+                });
+              });
+            });
+          })(list[i]);
         }
-        return sha256Hex(sRes.bytes).then(function (actualHash) {
-          if (destroyed || gen !== localGen || isClientTrusted()) {
-            return { ok: false };
+        return chain.then(function () {
+          if (destroyed || gen !== localGen || isClientTrusted()) return { ok: false };
+          if (validated.length === 0) {
+            return localStore.clear().then(function () { return { ok: false }; });
           }
-          const finalRecord = {
-            data: sRes.bytes,
-            sha256: actualHash,
-            bytes: sRes.bytes.byteLength,
-            name: sanitizeAvatarName(rec.name) || 'Custom avatar',
-            updatedAt: rec.updatedAt
-          };
-          setLocalAvatarActive(finalRecord, 'local', true);
-          return { ok: true, sha256: actualHash, bytes: finalRecord.bytes };
+          setLocalAvatarList(validated, 'local', true);
+          return { ok: true, count: validated.length };
         });
       }).catch(function () {
         return { ok: false };
       });
     }
 
-    function syncFromClient(clientState, avatarData) {
+    function applyClientPreferences(prefs) {
+      if (!prefs || typeof prefs !== 'object') return;
+      if (prefs.maxPeerAvatarBytes !== undefined) {
+        const clean = sanitizePeerLimitBytes(prefs.maxPeerAvatarBytes);
+        if (clean !== null && clean !== maxPeerAvatarBytes) {
+          maxPeerAvatarBytes = clean;
+          writeLocalPeerLimit(clean, opts.localStorage);
+          reevaluateAllPeers();
+          notify();
+        }
+      }
+    }
+
+    function setMaxPeerAvatarBytes(rawBytes) {
+      const clean = sanitizePeerLimitBytes(rawBytes);
+      if (clean === null) return false;
+      const changed = clean !== maxPeerAvatarBytes;
+      maxPeerAvatarBytes = clean;
+      writeLocalPeerLimit(clean, opts.localStorage);
+      if (changed) {
+        reevaluateAllPeers();
+        emitEvent('aw-avatar-limit-change', { maxPeerAvatarBytes: clean });
+      }
+      const client = getClient();
+      if (client && typeof client.updatePreferences === 'function') {
+        client.updatePreferences({ maxPeerAvatarBytes: clean });
+      }
+      notify();
+      return true;
+    }
+
+    function getMaxPeerAvatarBytes() {
+      return maxPeerAvatarBytes;
+    }
+
+    function syncFromClient(clientState, avatarListOrSingle) {
       if (destroyed) return;
       const client = getClient();
       const state = clientState || (client && typeof client.getState === 'function' ? client.getState() : null);
+
+      if (state && state.selection && state.selection.preferences) {
+        applyClientPreferences(state.selection.preferences);
+      }
 
       if (!state) {
         restoreFromLocalStore();
@@ -2078,38 +2454,82 @@
 
       if (state.trusted) {
         localRestoreAttempted = true;
-        const dataRec = avatarData !== undefined
-          ? avatarData
-          : (client && typeof client.getAvatarData === 'function' ? client.getAvatarData() : null);
-
-        if (dataRec && dataRec.data) {
-          if (localAvatar && localAvatar.source === 'extension' && localAvatar.sha256 === dataRec.sha256) {
-            localAvatar.name = sanitizeAvatarName(dataRec.name) || localAvatar.name;
-            notify();
-            return;
-          }
-          const gen = ++localGen;
-          const sRes = stripAndReconstructGlb(dataRec.data, activeBudgets);
-          if (!sRes.ok) {
-            lastError = sRes.reason || 'Stored extension avatar failed validation.';
-            clearLocalAvatarState(false);
-            return;
-          }
-          sha256Hex(sRes.bytes).then(function (hash) {
-            if (destroyed || gen !== localGen || !isClientTrusted()) return;
-            storageNotice = '';
-            setLocalAvatarActive({
-              data: sRes.bytes,
-              sha256: hash,
-              bytes: sRes.bytes.byteLength,
-              name: sanitizeAvatarName(dataRec.name) || 'Custom avatar',
-              updatedAt: dataRec.updatedAt
-            }, 'extension', false);
-          }).catch(function () {});
+        let list;
+        if (Array.isArray(avatarListOrSingle)) {
+          list = avatarListOrSingle;
+        } else if (avatarListOrSingle && avatarListOrSingle.data) {
+          list = [avatarListOrSingle];
+        } else if (client && typeof client.getAvatarList === 'function') {
+          list = client.getAvatarList();
+        } else if (client && typeof client.getAvatarData === 'function') {
+          const single = client.getAvatarData();
+          list = single ? [single] : [];
         } else {
+          list = [];
+        }
+
+        if (list.length === 0) {
           storageNotice = '';
           clearLocalAvatarState(false);
+          return;
         }
+
+        const existingByHash = new Map();
+        for (let i = 0; i < localAvatars.length; i++) {
+          if (localAvatars[i].bytes) existingByHash.set(localAvatars[i].sha256, localAvatars[i]);
+        }
+
+        const gen = ++localGen;
+        const processed = [];
+        let chain = Promise.resolve();
+        for (let i = 0; i < list.length && i < MAX_AVATAR_LIST; i++) {
+          (function (item) {
+            chain = chain.then(function () {
+              if (!item || !HEX_SHA256_RE.test(item.sha256)) return;
+              const cached = existingByHash.get(item.sha256);
+              if (cached && cached.bytes) {
+                processed.push({
+                  data: cached.bytes,
+                  sha256: cached.sha256,
+                  bytes: cached.size,
+                  name: sanitizeAvatarName(item.name) || cached.name,
+                  stats: cached.stats || sanitizeAvatarStats(item.stats),
+                  updatedAt: item.updatedAt || cached.updatedAt
+                });
+                return;
+              }
+              if (!item.data) {
+                processed.push({
+                  data: null,
+                  sha256: item.sha256,
+                  bytes: item.bytes,
+                  name: sanitizeAvatarName(item.name) || 'Custom avatar',
+                  stats: sanitizeAvatarStats(item.stats),
+                  updatedAt: item.updatedAt
+                });
+                return;
+              }
+              const sRes = stripAndReconstructGlb(item.data);
+              if (!sRes.ok) return;
+              return sha256Hex(sRes.bytes).then(function (hash) {
+                processed.push({
+                  data: sRes.bytes,
+                  sha256: hash,
+                  bytes: sRes.bytes.byteLength,
+                  name: sanitizeAvatarName(item.name) || 'Custom avatar',
+                  stats: sanitizeAvatarStats(sRes.stats) || sanitizeAvatarStats(item.stats),
+                  updatedAt: item.updatedAt
+                });
+              });
+            });
+          })(list[i]);
+        }
+
+        chain.then(function () {
+          if (destroyed || gen !== localGen || !isClientTrusted()) return;
+          storageNotice = '';
+          setLocalAvatarList(processed, 'extension', false);
+        }).catch(function () {});
         return;
       }
 
@@ -2126,23 +2546,24 @@
     }
 
     function pumpOutgoingQueue() {
-      if (destroyed || !localAvatar || !localAvatar.bytes) return;
+      if (destroyed || localAvatars.length === 0) return;
       while (outgoingTransfers.size < maxConcurrentOutgoing && outgoingQueue.length > 0) {
         const next = outgoingQueue.shift();
         if (!isKnownUnblockedPeer(next.peerId)) continue;
-        if (next.sha256 !== localAvatar.sha256) continue;
+        const target = findLocalAvatarByHash(next.sha256);
+        if (!target || !target.bytes) continue;
         if (outgoingTransfers.has(next.peerId)) continue;
-        startOutgoingTransfer(next.peerId);
+        startOutgoingTransfer(next.peerId, target);
       }
     }
 
-    function startOutgoingTransfer(peerId) {
-      if (!localAvatar || !localAvatar.bytes) return;
+    function startOutgoingTransfer(peerId, avatarEntry) {
+      if (!avatarEntry || !avatarEntry.bytes) return;
       const tr = {
-        sha256: localAvatar.sha256,
-        bytes: localAvatar.bytes,
-        totalChunks: localAvatar.totalChunks,
-        chunkSize: localAvatar.chunkSize,
+        sha256: avatarEntry.sha256,
+        bytes: avatarEntry.bytes,
+        totalChunks: avatarEntry.totalChunks,
+        chunkSize: avatarEntry.chunkSize,
         nextIdx: 0,
         retries: 0,
         timer: null
@@ -2152,7 +2573,7 @@
       function step() {
         tr.timer = null;
         if (destroyed || outgoingTransfers.get(peerId) !== tr) return;
-        if (!localAvatar || localAvatar.sha256 !== tr.sha256 || !isKnownUnblockedPeer(peerId)) {
+        if (!findLocalAvatarByHash(tr.sha256) || !isKnownUnblockedPeer(peerId)) {
           outgoingTransfers.delete(peerId);
           pumpOutgoingQueue();
           return;
@@ -2164,8 +2585,7 @@
           return;
         }
         let sentAny = false;
-        let blocked = false;
-        for (let burst = 0; burst < 3 && tr.nextIdx < tr.totalChunks; burst++) {
+        for (let burst = 0; burst < 16 && tr.nextIdx < tr.totalChunks; burst++) {
           const start = tr.nextIdx * tr.chunkSize;
           const end = Math.min(start + tr.chunkSize, tr.bytes.byteLength);
           const slice = tr.bytes.subarray(start, end);
@@ -2182,7 +2602,6 @@
             tr.retries = 0;
             sentAny = true;
           } else {
-            blocked = true;
             break;
           }
         }
@@ -2190,7 +2609,7 @@
           outgoingTransfers.delete(peerId);
           emitEvent('aw-avatar-sent', { id: peerId, sha256: tr.sha256, bytes: tr.bytes.byteLength });
           pumpOutgoingQueue();
-        } else if (!blocked && sentAny) {
+        } else if (sentAny) {
           tr.timer = setTimer(step, chunkIntervalMs);
         } else {
           tr.retries++;
@@ -2207,18 +2626,99 @@
       tr.timer = setTimer(step, 0);
     }
 
+    function fitsPeerLimit(byteSize) {
+      if (maxPeerAvatarBytes === -1) return true;
+      if (maxPeerAvatarBytes === 0) return false;
+      return byteSize <= maxPeerAvatarBytes;
+    }
+
+    function selectBestCandidateForPeer(peerId) {
+      const list = peerAnnouncements.get(peerId);
+      if (!Array.isArray(list) || list.length === 0) return { candidate: null, skippedByLimit: false };
+      const failed = peerFailedHashes.get(peerId);
+      let hadUnfailed = false;
+      for (let i = 0; i < list.length; i++) {
+        const entry = list[i];
+        if (failed && failed.has(entry.sha256)) continue;
+        hadUnfailed = true;
+        if (fitsPeerLimit(entry.bytes)) {
+          return { candidate: entry, skippedByLimit: false };
+        }
+      }
+      return { candidate: null, skippedByLimit: hadUnfailed };
+    }
+
+    function evaluatePeerAvatar(peerId) {
+      if (destroyed || !isKnownUnblockedPeer(peerId)) return;
+      const pick = selectBestCandidateForPeer(peerId);
+      const selected = pick.candidate;
+      const loaded = peerLoaded.get(peerId);
+
+      if (!selected) {
+        if (pick.skippedByLimit) {
+          peerSkippedByLimit.add(peerId);
+          emitEvent('aw-avatar-rejected', {
+            id: peerId,
+            code: 'LIMIT_BYTES',
+            reason: 'Peer avatars exceed max avatar size (' + formatPeerLimitLabel(maxPeerAvatarBytes) + ')'
+          });
+        } else {
+          peerSkippedByLimit.delete(peerId);
+        }
+        resetPeerAvatar(peerId, true);
+        return;
+      }
+
+      peerSkippedByLimit.delete(peerId);
+
+      if (loaded && loaded.sha256 === selected.sha256) {
+        cancelIncoming(peerId);
+        notify();
+        return;
+      }
+
+      if (loaded && !fitsPeerLimit(loaded.bytes)) {
+        revokeBlobUrl(loaded.blobUrl);
+        peerLoaded.delete(peerId);
+        applyRemoteAvatar(peerId, '');
+      }
+
+      const active = incomingTransfers.get(peerId);
+      if (active && active.sha256 === selected.sha256) {
+        return;
+      }
+
+      cancelIncoming(peerId);
+      incomingQueue.push({
+        peerId,
+        sha256: selected.sha256,
+        bytes: selected.bytes,
+        chunks: selected.chunks,
+        chunkSize: selected.chunkSize,
+        retries: 0
+      });
+      pumpIncomingQueue();
+      notify();
+    }
+
+    function reevaluateAllPeers() {
+      peerAnnouncements.forEach(function (_list, peerId) {
+        evaluatePeerAvatar(peerId);
+      });
+    }
+
     function scheduleIncomingRetry(entry) {
       if (destroyed || !isKnownUnblockedPeer(entry.peerId)) return;
-      const latest = peerAnnouncements.get(entry.peerId);
-      if (!latest || latest.sha256 !== entry.sha256) return;
+      const pick = selectBestCandidateForPeer(entry.peerId);
+      if (!pick.candidate || pick.candidate.sha256 !== entry.sha256) return;
       if (entry.retries >= maxReqRetries) return;
       clearReqRetry(entry.peerId);
       const nextEntry = Object.assign({}, entry, { retries: (entry.retries || 0) + 1 });
       const timer = setTimer(function () {
         reqRetryTimers.delete(entry.peerId);
         if (destroyed || !isKnownUnblockedPeer(entry.peerId)) return;
-        const cur = peerAnnouncements.get(entry.peerId);
-        if (!cur || cur.sha256 !== nextEntry.sha256) return;
+        const curPick = selectBestCandidateForPeer(entry.peerId);
+        if (!curPick.candidate || curPick.candidate.sha256 !== nextEntry.sha256) return;
         const loaded = peerLoaded.get(entry.peerId);
         if (loaded && loaded.sha256 === nextEntry.sha256) return;
         if (incomingTransfers.has(entry.peerId)) return;
@@ -2231,6 +2731,7 @@
 
     function pumpIncomingQueue() {
       if (destroyed) return;
+      const memCap = effectiveIncomingMemoryCap();
       let idx = 0;
       while (idx < incomingQueue.length && incomingTransfers.size < maxConcurrentIncoming) {
         const entry = incomingQueue[idx];
@@ -2238,8 +2739,8 @@
           incomingQueue.splice(idx, 1);
           continue;
         }
-        const latest = peerAnnouncements.get(entry.peerId);
-        if (!latest || latest.sha256 !== entry.sha256) {
+        const pick = selectBestCandidateForPeer(entry.peerId);
+        if (!pick.candidate || pick.candidate.sha256 !== entry.sha256) {
           incomingQueue.splice(idx, 1);
           continue;
         }
@@ -2252,7 +2753,7 @@
           incomingQueue.splice(idx, 1);
           continue;
         }
-        if (totalIncomingBufferedBytes() + entry.bytes > maxTotalIncomingBytes) {
+        if (incomingTransfers.size > 0 && totalIncomingBufferedBytes() + entry.bytes > memCap) {
           idx++;
           continue;
         }
@@ -2300,26 +2801,39 @@
       notify();
     }
 
+    function markPeerHashFailedAndRetry(peerId, sha256, code, reason) {
+      let set = peerFailedHashes.get(peerId);
+      if (!set) {
+        set = new Set();
+        peerFailedHashes.set(peerId, set);
+      }
+      set.add(sha256);
+      emitEvent('aw-avatar-rejected', { id: peerId, code, reason });
+      evaluatePeerAvatar(peerId);
+    }
+
     function verifyAndApplyRemoteBytes(peerId, bytes, entry, expectedGen) {
       const gen = expectedGen !== undefined ? expectedGen : currentPeerGen(peerId);
       if (bytes.byteLength !== entry.bytes) {
-        resetPeerAvatar(peerId, true);
-        emitEvent('aw-avatar-rejected', { id: peerId, code: 'SIZE_MISMATCH', reason: 'Avatar byte length mismatch' });
+        markPeerHashFailedAndRetry(peerId, entry.sha256, 'SIZE_MISMATCH', 'Avatar byte length mismatch');
         return Promise.resolve({ ok: false, code: 'SIZE_MISMATCH' });
+      }
+      if (!fitsPeerLimit(bytes.byteLength)) {
+        evaluatePeerAvatar(peerId);
+        return Promise.resolve({ ok: false, code: 'LIMIT_BYTES' });
       }
       return sha256Hex(bytes).then(function (actualHash) {
         if (destroyed || gen !== currentPeerGen(peerId) || !isKnownUnblockedPeer(peerId)) {
           return { ok: false, reason: 'Transfer cancelled or peer departed' };
         }
         if (actualHash !== entry.sha256) {
-          resetPeerAvatar(peerId, true);
-          emitEvent('aw-avatar-rejected', { id: peerId, code: 'HASH_MISMATCH', reason: 'SHA-256 content hash mismatch' });
+          markPeerHashFailedAndRetry(peerId, entry.sha256, 'HASH_MISMATCH', 'SHA-256 content hash mismatch');
           return { ok: false, code: 'HASH_MISMATCH' };
         }
-        const sRes = stripAndReconstructGlb(bytes, activeBudgets);
+        const limitOpt = maxPeerAvatarBytes === -1 ? {} : { maxBytes: maxPeerAvatarBytes };
+        const sRes = stripAndReconstructGlb(bytes, limitOpt);
         if (!sRes.ok) {
-          resetPeerAvatar(peerId, true);
-          emitEvent('aw-avatar-rejected', { id: peerId, code: sRes.code, reason: sRes.reason });
+          markPeerHashFailedAndRetry(peerId, entry.sha256, sRes.code, sRes.reason);
           return { ok: false, code: sRes.code, reason: sRes.reason };
         }
         let blobUrl;
@@ -2338,35 +2852,73 @@
         const prev = peerLoaded.get(peerId);
         peerLoaded.set(peerId, {
           sha256: entry.sha256,
-          bytes: sRes.bytes.byteLength,
-          blobUrl
+          blobUrl,
+          bytes: sRes.bytes.byteLength
         });
         applyRemoteAvatar(peerId, blobUrl);
-        if (prev) revokeBlobUrl(prev.blobUrl);
-        emitEvent('aw-avatar-applied', {
+        if (prev && prev.blobUrl !== blobUrl) {
+          revokeBlobUrl(prev.blobUrl);
+        }
+        emitEvent('aw-avatar-received', {
           id: peerId,
           sha256: entry.sha256,
           bytes: sRes.bytes.byteLength,
           stats: sRes.stats
         });
         notify();
-        return { ok: true, sha256: entry.sha256, stats: sRes.stats };
-      }).catch(function (err) {
-        resetPeerAvatar(peerId, true);
-        const msg = (err && err.message) ? err.message : 'Avatar verification failed';
-        emitEvent('aw-avatar-rejected', { id: peerId, reason: msg });
-        return { ok: false, reason: msg };
+        return { ok: true, sha256: entry.sha256, bytes: sRes.bytes.byteLength };
+      }).catch(function () {
+        if (!destroyed && gen === currentPeerGen(peerId)) {
+          resetPeerAvatar(peerId, true);
+        }
+        return { ok: false, reason: 'Verification failed' };
       });
     }
 
+    function parseAnnouncedCandidate(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      if (typeof raw.sha256 !== 'string' || !HEX_SHA256_RE.test(raw.sha256)) return null;
+      if (!isSafeInt(raw.bytes) || raw.bytes < 20) return null;
+      if (!isSafeInt(raw.chunkSize) || raw.chunkSize < 512 || raw.chunkSize > 10240) return null;
+      const expectedChunks = Math.ceil(raw.bytes / raw.chunkSize);
+      if (!isSafeInt(raw.chunks) || raw.chunks !== expectedChunks) return null;
+      return {
+        sha256: raw.sha256,
+        bytes: raw.bytes,
+        chunks: raw.chunks,
+        chunkSize: raw.chunkSize
+      };
+    }
+
     function handlePeerJoin(peerId) {
-      if (destroyed || !isKnownUnblockedPeer(peerId)) return;
+      if (destroyed || !peerId) return;
       announceToPeer(peerId);
     }
 
     function handlePeerChannelOpen(peerId) {
-      if (destroyed || !isKnownUnblockedPeer(peerId)) return;
+      if (destroyed || !peerId) return;
       announceToPeer(peerId);
+      if (peerAnnouncements.has(peerId)) {
+        evaluatePeerAvatar(peerId);
+      }
+    }
+
+    function handlePeerLeave(peerId) {
+      if (!peerId) return;
+      cancelOutgoing(peerId);
+      resetPeerAvatar(peerId, false);
+      controlRate.delete(peerId);
+      peerGen.delete(peerId);
+    }
+
+    function handlePeerBlock(peerId, blocked) {
+      if (!peerId) return;
+      if (blocked) {
+        cancelOutgoing(peerId);
+        resetPeerAvatar(peerId, false);
+      } else {
+        announceToPeer(peerId);
+      }
     }
 
     function handleRoomReady() {
@@ -2383,42 +2935,26 @@
       incomingQueue = [];
       reqRetryTimers.forEach(function (timer) { clearTimer(timer); });
       reqRetryTimers.clear();
-      peerLoaded.forEach(function (loaded, peerId) {
+      peerLoaded.forEach(function (loaded) {
         revokeBlobUrl(loaded.blobUrl);
-        applyRemoteAvatar(peerId, '');
       });
       peerLoaded.clear();
       peerAnnouncements.clear();
+      peerFailedHashes.clear();
+      peerSkippedByLimit.clear();
       controlRate.clear();
       peerGen.clear();
       notify();
     }
 
-    function handlePeerLeave(peerId) {
-      cancelOutgoing(peerId);
-      resetPeerAvatar(peerId, false);
-      controlRate.delete(peerId);
-      peerGen.delete(peerId);
-    }
-
-    function handlePeerBlock(peerId, blocked) {
-      if (blocked) {
-        cancelOutgoing(peerId);
-        resetPeerAvatar(peerId, false);
-      } else if (isKnownUnblockedPeer(peerId)) {
-        announceToPeer(peerId);
-      }
-    }
-
     function handlePeerMessage(peerId, data) {
       if (destroyed || !isKnownUnblockedPeer(peerId)) return;
-      if (!data || typeof data !== 'object' || data.v !== WIRE_VERSION || typeof data.t !== 'string') {
-        return;
-      }
-      const t = data.t;
+      if (!data || typeof data !== 'object') return;
+      if (data.v !== WIRE_VERSION && data.v !== LEGACY_WIRE_VERSION) return;
 
+      const t = data.t;
       if (t !== 'chunk') {
-        if (!checkControlRate(peerId)) return;
+        if (!allowControlMessage(peerId)) return;
       }
 
       if (t === 'guest') {
@@ -2426,47 +2962,39 @@
         return;
       }
 
-      if (t === 'avatar') {
-        if (typeof data.sha256 !== 'string' || !HEX_SHA256_RE.test(data.sha256)) return;
-        if (!isSafeInt(data.bytes) || data.bytes < 20 || data.bytes > effectiveMaxBytes) {
+      if (t === 'avatars') {
+        if (!Array.isArray(data.list)) return;
+        const parsedList = [];
+        const seen = Object.create(null);
+        for (let i = 0; i < data.list.length && parsedList.length < MAX_AVATAR_LIST; i++) {
+          const item = parseAnnouncedCandidate(data.list[i]);
+          if (!item || seen[item.sha256]) continue;
+          seen[item.sha256] = true;
+          parsedList.push(item);
+        }
+        if (parsedList.length === 0) {
           resetPeerAvatar(peerId, false);
-          emitEvent('aw-avatar-rejected', { id: peerId, code: 'BUDGET_BYTES', reason: 'Peer avatar exceeds byte budget' });
           return;
         }
-        if (!isSafeInt(data.chunkSize) || data.chunkSize < 512 || data.chunkSize > 8192) return;
-        const expectedChunks = Math.ceil(data.bytes / data.chunkSize);
-        if (!isSafeInt(data.chunks) || data.chunks !== expectedChunks || data.chunks > 2048) return;
+        peerAnnouncements.set(peerId, parsedList);
+        peerFailedHashes.delete(peerId);
+        evaluatePeerAvatar(peerId);
+        return;
+      }
 
-        const ann = {
-          peerId,
-          sha256: data.sha256,
-          bytes: data.bytes,
-          chunks: data.chunks,
-          chunkSize: data.chunkSize,
-          retries: 0
-        };
-        peerAnnouncements.set(peerId, ann);
-
-        const loaded = peerLoaded.get(peerId);
-        if (loaded && loaded.sha256 === ann.sha256) {
-          cancelIncoming(peerId);
-          return;
-        }
-        const active = incomingTransfers.get(peerId);
-        if (active && active.sha256 === ann.sha256) {
-          return;
-        }
-
-        cancelIncoming(peerId);
-        incomingQueue.push(ann);
-        pumpIncomingQueue();
-        notify();
+      if (t === 'avatar') {
+        const single = parseAnnouncedCandidate(data);
+        if (!single) return;
+        peerAnnouncements.set(peerId, [single]);
+        peerFailedHashes.delete(peerId);
+        evaluatePeerAvatar(peerId);
         return;
       }
 
       if (t === 'req') {
-        if (!localAvatar || !localAvatar.bytes) return;
-        if (typeof data.sha256 !== 'string' || data.sha256 !== localAvatar.sha256) return;
+        if (typeof data.sha256 !== 'string' || !HEX_SHA256_RE.test(data.sha256)) return;
+        const requested = findLocalAvatarByHash(data.sha256);
+        if (!requested || !requested.bytes) return;
         const activeOut = outgoingTransfers.get(peerId);
         if (activeOut) {
           if (activeOut.sha256 === data.sha256) return;
@@ -2490,20 +3018,17 @@
         if (!tr) return;
         if (data.sha256 !== tr.sha256 || data.n !== tr.totalChunks) return;
         if (!isSafeInt(data.i) || data.i >= tr.totalChunks) {
-          resetPeerAvatar(peerId, true);
-          emitEvent('aw-avatar-rejected', { id: peerId, code: 'MALFORMED', reason: 'Invalid chunk index' });
+          markPeerHashFailedAndRetry(peerId, tr.sha256, 'MALFORMED', 'Invalid chunk index');
           return;
         }
         if (tr.chunks[data.i] !== undefined) return;
         const decoded = base64ToBytes(data.b64, tr.chunkSize);
         if (!decoded || decoded.byteLength === 0) {
-          resetPeerAvatar(peerId, true);
-          emitEvent('aw-avatar-rejected', { id: peerId, code: 'MALFORMED', reason: 'Malformed or oversized chunk' });
+          markPeerHashFailedAndRetry(peerId, tr.sha256, 'MALFORMED', 'Malformed or oversized chunk');
           return;
         }
         if (tr.receivedBytes + decoded.byteLength > tr.totalBytes) {
-          resetPeerAvatar(peerId, true);
-          emitEvent('aw-avatar-rejected', { id: peerId, code: 'SIZE_MISMATCH', reason: 'Chunk stream exceeded declared size' });
+          markPeerHashFailedAndRetry(peerId, tr.sha256, 'SIZE_MISMATCH', 'Chunk stream exceeded declared size');
           return;
         }
         tr.chunks[data.i] = decoded;
@@ -2526,8 +3051,7 @@
         incomingTransfers.delete(peerId);
         pumpIncomingQueue();
         if (tr.receivedBytes !== tr.totalBytes) {
-          resetPeerAvatar(peerId, true);
-          emitEvent('aw-avatar-rejected', { id: peerId, code: 'SIZE_MISMATCH', reason: 'Reassembled size mismatch' });
+          markPeerHashFailedAndRetry(peerId, tr.sha256, 'SIZE_MISMATCH', 'Reassembled size mismatch');
           return;
         }
         const merged = new Uint8Array(tr.totalBytes);
@@ -2540,18 +3064,38 @@
       }
     }
 
+    function formatAvatarSubtitle(entry) {
+      const parts = [formatBytes(entry.size)];
+      if (entry.stats) {
+        if (typeof entry.stats.triangles === 'number' && entry.stats.triangles > 0) {
+          parts.push(formatCompactCount(entry.stats.triangles) + ' tris');
+        }
+        if (typeof entry.stats.textures === 'number' && entry.stats.textures > 0) {
+          parts.push(entry.stats.textures + ' tex');
+        }
+      }
+      if (!entry.bytes) {
+        parts.push('loading...');
+      }
+      return parts.join(' · ');
+    }
+
     function getMenuItems() {
+      const primary = localAvatars.length > 0 ? localAvatars[0] : null;
+      const fallbackCount = Math.max(0, localAvatars.length - 1);
+      const wearingText = primary
+        ? ('Wearing: ' + primary.name + ' (' + formatBytes(primary.size) + ')' +
+          (fallbackCount > 0 ? (' · ' + fallbackCount + (fallbackCount === 1 ? ' fallback' : ' fallbacks')) : ''))
+        : 'Wearing: Guest (floating robot head)';
+
       const items = [
-        { type: 'heading', text: 'Your avatar' },
+        { type: 'heading', text: 'Your avatars' },
+        { type: 'text', text: wearingText },
         {
           type: 'text',
-          text: localAvatar
-            ? 'Current: ' + localAvatar.name + ' (' + formatBytes(localAvatar.size) + ')'
-            : 'Current: Guest (floating robot head)'
-        },
-        {
-          type: 'text',
-          text: 'Others in a room can see and potentially copy your chosen model.'
+          text: localAvatars.length > 1
+            ? 'Drag cards to sort priority. Visitors load the first one under their size limit.'
+            : 'Add lighter fallback copies below for mobile or Quest visitors.'
         }
       ];
 
@@ -2564,21 +3108,78 @@
       }
 
       items.push({
-        type: 'button',
-        id: 'avatar-choose-file',
-        label: isProcessing ? 'Validating avatar...' : 'Choose GLB/VRM file',
-        primary: true,
-        disabled: isProcessing,
-        onClick: function () { openFileChooserImpl(); }
+        type: 'button-row',
+        buttons: [
+          {
+            id: 'avatar-add-file',
+            label: isProcessing ? 'Processing avatar...' : '+ Add avatar (GLB/VRM)',
+            primary: true,
+            weight: 1.65,
+            disabled: isProcessing || localAvatars.length >= MAX_AVATAR_LIST,
+            onClick: function () { openFileChooserImpl(); }
+          },
+          {
+            id: 'avatar-use-guest',
+            label: localAvatars.length > 0 ? 'Use guest' : 'Using guest',
+            variant: 'secondary',
+            weight: 1,
+            disabled: isProcessing || localAvatars.length === 0,
+            onClick: function () { useGuest(); }
+          }
+        ]
       });
 
+      for (let i = 0; i < localAvatars.length; i++) {
+        const entry = localAvatars[i];
+        items.push({
+          type: 'sortable',
+          id: 'avatar-slot-' + entry.sha256.slice(0, 12),
+          listId: 'avatar-fallbacks',
+          index: i,
+          count: localAvatars.length,
+          badge: i === 0 ? '#1 Primary' : ('#' + (i + 1) + ' Fallback'),
+          title: entry.name,
+          subtitle: formatAvatarSubtitle(entry),
+          actionLabel: 'Remove',
+          actionVariant: 'danger',
+          disabled: isProcessing,
+          onAction: function () { removeLocalAvatar(entry.sha256); },
+          onReorder: function (fromIdx, toIdx) { reorderLocalAvatars(fromIdx, toIdx); }
+        });
+      }
+
+      items.push({ type: 'heading', text: 'Other people\'s avatars' });
+
+      const stopIdx = peerLimitToStopIndex(maxPeerAvatarBytes);
       items.push({
-        type: 'button',
-        id: 'avatar-use-guest',
-        label: localAvatar ? 'Use guest' : 'Using guest',
-        disabled: isProcessing || !localAvatar,
-        onClick: function () { useGuest(); }
+        type: 'slider',
+        id: 'avatar-max-peer-bytes',
+        label: 'Max avatar size to load',
+        min: 0,
+        max: PEER_LIMIT_STOPS.length - 1,
+        step: 1,
+        value: stopIdx,
+        valueText: formatPeerLimitLabel(maxPeerAvatarBytes),
+        formatValue: function (idx) {
+          const clamped = Math.max(0, Math.min(PEER_LIMIT_STOPS.length - 1, Math.round(idx)));
+          return formatPeerLimitLabel(PEER_LIMIT_STOPS[clamped]);
+        },
+        onChange: function (idx) {
+          const clamped = Math.max(0, Math.min(PEER_LIMIT_STOPS.length - 1, Math.round(idx)));
+          setMaxPeerAvatarBytes(PEER_LIMIT_STOPS[clamped]);
+        }
       });
+
+      const loadedCount = peerLoaded.size;
+      const skippedCount = peerSkippedByLimit.size;
+      let peerSummary = 'Avatars above this size fall back to a lighter version or the default robot.';
+      if (loadedCount > 0 || skippedCount > 0) {
+        const parts = [];
+        if (loadedCount > 0) parts.push(loadedCount + (loadedCount === 1 ? ' custom avatar loaded' : ' custom avatars loaded'));
+        if (skippedCount > 0) parts.push(skippedCount + ' over limit (showing default)');
+        peerSummary = parts.join(' · ');
+      }
+      items.push({ type: 'text', text: peerSummary });
 
       return items;
     }
@@ -2588,14 +3189,29 @@
       peerLoaded.forEach(function (l, id) {
         loaded.push({ peerId: id, sha256: l.sha256, bytes: l.bytes });
       });
+      const primary = localAvatars.length > 0 ? localAvatars[0] : null;
       return {
-        localAvatar: localAvatar ? {
-          sha256: localAvatar.sha256,
-          bytes: localAvatar.size,
-          name: localAvatar.name,
-          source: localAvatar.source,
-          chunks: localAvatar.totalChunks
+        localAvatar: primary ? {
+          sha256: primary.sha256,
+          bytes: primary.size,
+          name: primary.name,
+          stats: primary.stats,
+          source: primary.source,
+          chunks: primary.totalChunks
         } : null,
+        localAvatars: localAvatars.map(function (a) {
+          return {
+            sha256: a.sha256,
+            bytes: a.size,
+            name: a.name,
+            stats: a.stats,
+            source: a.source,
+            chunks: a.totalChunks,
+            loaded: Boolean(a.bytes)
+          };
+        }),
+        maxPeerAvatarBytes,
+        skippedByLimit: Array.from(peerSkippedByLimit),
         loaded,
         incomingCount: incomingTransfers.size,
         incomingQueued: incomingQueue.length,
@@ -2624,14 +3240,25 @@
       });
       peerLoaded.clear();
       peerAnnouncements.clear();
+      peerFailedHashes.clear();
+      peerSkippedByLimit.clear();
       controlRate.clear();
       peerGen.clear();
     }
 
     return {
+      addLocalAvatarFile,
+      addLocalAvatarFiles,
+      addLocalAvatarBytes,
+      removeLocalAvatar,
+      reorderLocalAvatars,
+      reorderLocalAvatarsByHash,
       selectLocalAvatarFile,
       selectLocalAvatarBytes,
       useGuest,
+      setMaxPeerAvatarBytes,
+      getMaxPeerAvatarBytes,
+      applyClientPreferences,
       syncFromClient,
       restoreFromLocalStore,
       handlePeerJoin,
@@ -2651,11 +3278,6 @@
     AFRAME.registerComponent('aw-sharing', {
       schema: {
         rig: { type: 'string', default: '#rig' },
-        maxBytes: { type: 'int', default: DEFAULT_BUDGETS.maxBytes },
-        maxNearbyBytes: { type: 'int', default: DEFAULT_BUDGETS.maxNearbyBytes },
-        maxTriangles: { type: 'int', default: DEFAULT_BUDGETS.maxTriangles },
-        maxTextureDimension: { type: 'int', default: DEFAULT_BUDGETS.maxTextureDimension },
-        maxLights: { type: 'int', default: DEFAULT_BUDGETS.maxLights },
         chunkIntervalMs: { type: 'int', default: 10 }
       },
 
@@ -2671,15 +3293,16 @@
           if (!doc || typeof doc.createElement !== 'function') return null;
           const input = doc.createElement('input');
           input.type = 'file';
+          input.multiple = true;
           input.accept = '.glb,.vrm,model/gltf-binary';
           input.style.display = 'none';
           input.setAttribute('aria-hidden', 'true');
           input.tabIndex = -1;
           self._onFileChange = function () {
-            const file = input.files && input.files[0];
+            const files = input.files ? Array.prototype.slice.call(input.files) : [];
             input.value = '';
-            if (!file || !self._controller) return;
-            self._controller.selectLocalAvatarFile(file);
+            if (files.length === 0 || !self._controller) return;
+            self._controller.addLocalAvatarFiles(files);
           };
           self._onFileCancel = function () {
             input.value = '';
@@ -2701,78 +3324,69 @@
         };
 
         this._controller = createSharingController({
-          budgets: {
-            maxBytes: this.data.maxBytes,
-            maxNearbyBytes: this.data.maxNearbyBytes,
-            maxTriangles: this.data.maxTriangles,
-            maxTextureDimension: this.data.maxTextureDimension,
-            maxLights: this.data.maxLights
-          },
           chunkIntervalMs: this.data.chunkIntervalMs,
           getRoom: function () { return global.AWorldsRoom || null; },
           getClient: function () { return global.AWorldsClient || null; },
           openFileChooser: this._openFileChooser,
-          applyLocalAvatar: function (src) {
-            const rig = scene.querySelector(self.data.rig);
-            if (!rig || typeof rig.setAttribute !== 'function') return;
-            rig.setAttribute('aw-avatar', 'src', src || '');
+          applyLocalAvatar: function (blobUrl) {
+            const rigEl = self.data.rig && global.document
+              ? global.document.querySelector(self.data.rig)
+              : null;
+            if (!rigEl) return;
+            rigEl.setAttribute('aw-avatar', 'src', blobUrl || '');
           },
-          applyRemoteAvatar: function (peerId, src) {
+          applyRemoteAvatar: function (peerId, blobUrl) {
             const room = global.AWorldsRoom;
-            if (!room) return;
-            const rig = typeof room.rig === 'function'
-              ? room.rig(peerId)
-              : (typeof room.getPeerRig === 'function' ? room.getPeerRig(peerId) : null);
-            if (!rig || typeof rig.setAttribute !== 'function') return;
-            rig.setAttribute('aw-avatar', 'src', src || '');
+            const rigEl = room && typeof room.rig === 'function' ? room.rig(peerId) : null;
+            if (!rigEl) return;
+            rigEl.setAttribute('aw-avatar', 'src', blobUrl || '');
           },
           emitEvent: function (name, detail) {
-            scene.emit(name, detail, false);
+            scene.emit(name, detail, true);
           },
           onStateChange: function () {
             self._syncMenu();
           }
         });
 
-        this._onClientChange = function (e) {
-          if (!self._controller) return;
-          const client = global.AWorldsClient;
-          const avatarData = client && typeof client.getAvatarData === 'function'
-            ? client.getAvatarData()
-            : null;
-          self._controller.syncFromClient(e && e.detail ? e.detail : null, avatarData);
+        this._onPeerJoin = function (evt) {
+          const id = evt && evt.detail && evt.detail.id;
+          if (id) self._controller.handlePeerJoin(id);
         };
-        this._onPeerJoin = function (e) {
-          const d = e && e.detail;
-          if (d && d.id && self._controller) self._controller.handlePeerJoin(d.id);
+        this._onPeerChannelOpen = function (evt) {
+          const id = evt && evt.detail && evt.detail.id;
+          if (id) self._controller.handlePeerChannelOpen(id);
         };
-        this._onPeerChannelOpen = function (e) {
-          const d = e && e.detail;
-          if (d && d.id && self._controller) self._controller.handlePeerChannelOpen(d.id);
+        this._onPeerLeave = function (evt) {
+          const id = evt && evt.detail && evt.detail.id;
+          if (id) self._controller.handlePeerLeave(id);
         };
-        this._onPeerLeave = function (e) {
-          const d = e && e.detail;
-          if (d && d.id && self._controller) self._controller.handlePeerLeave(d.id);
+        this._onPeerBlock = function (evt) {
+          const d = evt && evt.detail;
+          if (d && d.id) self._controller.handlePeerBlock(d.id, Boolean(d.blocked));
         };
-        this._onPeerBlock = function (e) {
-          const d = e && e.detail;
-          if (d && d.id && self._controller) self._controller.handlePeerBlock(d.id, !!d.blocked);
-        };
-        this._onPeerMessage = function (e) {
-          const d = e && e.detail;
-          if (d && d.kind === 'avatar' && d.id && self._controller) {
+        this._onPeerMessage = function (evt) {
+          const d = evt && evt.detail;
+          if (d && d.kind === 'avatar' && d.id) {
             self._controller.handlePeerMessage(d.id, d.data);
           }
         };
         this._onRoomReady = function () {
-          self._registerMenuPanel();
-          if (self._controller) self._controller.handleRoomReady();
+          self._controller.handleRoomReady();
         };
         this._onRoomDisconnect = function () {
-          if (self._controller) self._controller.handleRoomDisconnect();
+          self._controller.handleRoomDisconnect();
         };
-        this._onComponentInitialized = function (e) {
-          if (e && e.detail && e.detail.name === 'aw-menu') {
+        this._onClientChange = function (evt) {
+          const client = global.AWorldsClient;
+          const st = (evt && evt.detail) || (client && typeof client.getState === 'function' ? client.getState() : null);
+          const avatarList = client && typeof client.getAvatarList === 'function'
+            ? client.getAvatarList()
+            : (client && typeof client.getAvatarData === 'function' && client.getAvatarData() ? [client.getAvatarData()] : []);
+          self._controller.syncFromClient(st, avatarList);
+        };
+        this._onComponentInitialized = function (evt) {
+          if (evt && evt.detail && evt.detail.name === 'aw-menu') {
             self._registerMenuPanel();
           }
         };
@@ -2780,14 +3394,14 @@
           self._registerMenuPanel();
           self._syncInitialClient();
         };
-
         this._syncInitialClient = function () {
-          if (!self._controller) return;
           const client = global.AWorldsClient;
           if (client && typeof client.getState === 'function') {
             const st = client.getState();
-            const avatarData = typeof client.getAvatarData === 'function' ? client.getAvatarData() : null;
-            self._controller.syncFromClient(st, avatarData);
+            const avatarList = typeof client.getAvatarList === 'function'
+              ? client.getAvatarList()
+              : (typeof client.getAvatarData === 'function' && client.getAvatarData() ? [client.getAvatarData()] : []);
+            self._controller.syncFromClient(st, avatarList);
           } else {
             self._controller.syncFromClient(null, null);
           }
@@ -2833,6 +3447,21 @@
       chooseFile: function () {
         this._openFileChooser();
       },
+      addLocalAvatarFile: function (file) {
+        return this._controller.addLocalAvatarFile(file);
+      },
+      addLocalAvatarFiles: function (files) {
+        return this._controller.addLocalAvatarFiles(files);
+      },
+      addLocalAvatarBytes: function (bytes, name) {
+        return this._controller.addLocalAvatarBytes(bytes, name);
+      },
+      removeLocalAvatar: function (sha256) {
+        return this._controller.removeLocalAvatar(sha256);
+      },
+      reorderLocalAvatars: function (fromIndex, toIndex) {
+        return this._controller.reorderLocalAvatars(fromIndex, toIndex);
+      },
       selectLocalAvatarFile: function (file) {
         return this._controller.selectLocalAvatarFile(file);
       },
@@ -2841,6 +3470,15 @@
       },
       useGuest: function () {
         return this._controller.useGuest();
+      },
+      setMaxPeerAvatarBytes: function (bytes) {
+        return this._controller.setMaxPeerAvatarBytes(bytes);
+      },
+      getMaxPeerAvatarBytes: function () {
+        return this._controller.getMaxPeerAvatarBytes();
+      },
+      applyClientPreferences: function (prefs) {
+        return this._controller.applyClientPreferences(prefs);
       },
       getState: function () {
         return this._controller.getState();
@@ -2880,7 +3518,8 @@
 
   global.AWorldsSharing = {
     WIRE_VERSION,
-    DEFAULT_BUDGETS,
+    PEER_LIMIT_STOPS,
+    DEFAULT_MAX_PEER_AVATAR_BYTES,
     ALLOWED_EXTENSIONS,
     MAX_WIRE_JSON_BYTES,
     parseAndValidateGlb,
@@ -2888,9 +3527,7 @@
     stripAndReconstructGlb,
     inspectImageBytes,
     stripImageMetadata,
-    sha256Hex,
-    sanitizeAvatarName,
     createLocalAvatarStore,
     createSharingController
   };
-})(typeof globalThis !== 'undefined' ? globalThis : window);
+})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));

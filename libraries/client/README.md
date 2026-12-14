@@ -113,7 +113,7 @@ All fields in `selection` are optional (partial fields supported). Unknown top-l
 
 | Field | Rule |
 | --- | --- |
-| `avatar` | Valid binary GLB/VRM payload (`b64` or `Uint8Array` `data`), 4-byte aligned glTF 2.0 header, `<= 4 MiB`, 64-hex `sha256`, sanitized label `name` (`<= 48` chars, path stripped, no control chars). Remote HTTPS avatar URLs are rejected. |
+| `avatars` | Ordered fallback list (up to 16 entries) of validated binary GLB/VRM avatars transferred in 3 MiB IPC chunks with no central byte cap, 64-hex `sha256`, and sanitized label `name` (`<= 48` chars, path stripped, no control chars). Remote HTTPS avatar URLs are rejected. |
 | `preferences.speed` | Finite number in `[1, 5]`. |
 | `preferences.snapAngle` | Exact number `15`, `30`, or `45`. |
 | `preferences.listenEnabled` | Boolean. |
@@ -148,9 +148,11 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 | `capabilities` | Frozen array `['avatar', 'preferences', 'savedSites', 'destination']`. |
 | `request(options?)` | Sends a new `aw-client:request` with a fresh nonce. Optional `{ capabilities, timeoutMs }`. Returns `{ sent, nonce, capabilities, reason? }`. |
 | `mutate(action, payload)` | Sends a gesture-guarded `aw-client:mutate` request on trusted origins. |
-| `setAvatar({ data, sha256, name })` | Persists a validated local GLB/VRM binary in A-Worlds Helper IndexedDB and broadcasts it across trusted tabs. |
-| `clearAvatar()` | Deletes the stored local avatar from A-Worlds Helper IndexedDB, revokes the `blob:` URL, resets to guest, and notifies all trusted tabs. |
-| `getAvatarData()` | Returns `{ data: Uint8Array, sha256, bytes, name, updatedAt, url }` for the active extension avatar, or `null`. |
+| `addAvatar({ data, sha256, name, stats })` | Uploads a validated local GLB/VRM binary in chunks to A-Worlds Helper IndexedDB, appends it to the ordered fallback list, and syncs across trusted tabs. |
+| `removeAvatar(sha256)` | Removes an avatar from the fallback list and deletes its binary from IndexedDB. |
+| `reorderAvatars(orderHashes)` | Updates the fallback priority order across trusted tabs. |
+| `clearAvatars()` / `clearAvatar()` | Clears all stored avatars, resets to guest, and notifies all trusted tabs. |
+| `getAvatarList()` / `getAvatarData()` | Returns the ordered list of synced avatars (or the `#1` primary avatar record). |
 | `updatePreferences(patch)` | Updates movement/voice/portal preferences (extension-synced when trusted, `localStorage` fallback when guest). |
 | `saveSite(url, name)` / `removeSite(target)` | Adds or removes a synced saved site on trusted origins. |
 | `isTrusted()` | Returns `true` when connected to A-Worlds Helper on a trusted origin (`status === 'ok'`). |

@@ -1,15 +1,18 @@
 import {
   DEFAULT_LISTEN_ENABLED,
+  DEFAULT_MAX_PEER_AVATAR_BYTES,
   DEFAULT_PORTAL_AUDIENCE,
   DEFAULT_SNAP_ANGLE,
   DEFAULT_SPEED,
   extractHostname,
   isPlainObject,
   isValidSha256,
-  MAX_AVATAR_BYTES,
+  MAX_AVATAR_LIST,
   parseExactOrigin,
   sanitizeAvatarName,
+  sanitizeAvatarStats,
   sanitizeListenEnabled,
+  sanitizeMaxPeerAvatarBytes,
   sanitizeName,
   sanitizePortalAudience,
   sanitizeRevision,
@@ -33,7 +36,7 @@ import {
 } from './trusted-lists.js';
 
 export const STORAGE_KEY = 'awClientStateV1';
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const EXPORT_FORMAT = 'a-worlds-client-export';
 export const MAX_SAVED_SITES = 128;
 export const MAX_HISTORY_ITEMS = 50;
@@ -114,19 +117,22 @@ function normalizeTrustedListEntry(keyUrl, entry) {
 function sanitizeAvatarMeta(raw, clock) {
   if (!isPlainObject(raw)) return null;
   if (!isValidSha256(raw.sha256)) return null;
-  if (typeof raw.bytes !== 'number' || !Number.isInteger(raw.bytes) || raw.bytes < 20 || raw.bytes > MAX_AVATAR_BYTES) {
+  if (typeof raw.bytes !== 'number' || !Number.isSafeInteger(raw.bytes) || raw.bytes < 20) {
     return null;
   }
   const name = sanitizeAvatarName(raw.name) || 'Custom avatar';
   const updatedAt = typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 && raw.updatedAt.length <= 64
     ? raw.updatedAt
     : nowIso(clock);
-  return {
+  const out = {
     sha256: raw.sha256,
     bytes: raw.bytes,
     name,
     updatedAt
   };
+  const stats = sanitizeAvatarStats(raw.stats);
+  if (stats) out.stats = stats;
+  return out;
 }
 
 export function createDefaultState() {
@@ -136,11 +142,13 @@ export function createDefaultState() {
     guestMode: false,
     historyEnabled: false,
     avatar: null,
+    avatars: [],
     preferences: {
       speed: DEFAULT_SPEED,
       snapAngle: DEFAULT_SNAP_ANGLE,
       listenEnabled: DEFAULT_LISTEN_ENABLED,
-      portalAudience: DEFAULT_PORTAL_AUDIENCE
+      portalAudience: DEFAULT_PORTAL_AUDIENCE,
+      maxPeerAvatarBytes: DEFAULT_MAX_PEER_AVATAR_BYTES
     },
     savedSites: [],
     grants: {},
@@ -171,19 +179,34 @@ export function normalizeState(raw) {
   base.guestMode = Boolean(raw.guestMode);
   base.historyEnabled = Boolean(raw.historyEnabled);
 
-  if (isPlainObject(raw.avatar)) {
-    base.avatar = sanitizeAvatarMeta(raw.avatar);
+  if (Array.isArray(raw.avatars)) {
+    const seenSha = new Set();
+    for (const item of raw.avatars) {
+      if (base.avatars.length >= MAX_AVATAR_LIST) break;
+      const clean = sanitizeAvatarMeta(item);
+      if (!clean || seenSha.has(clean.sha256)) continue;
+      seenSha.add(clean.sha256);
+      base.avatars.push(clean);
+    }
+  } else if (isPlainObject(raw.avatar)) {
+    const legacyAvatar = sanitizeAvatarMeta(raw.avatar);
+    if (legacyAvatar) {
+      base.avatars.push(legacyAvatar);
+    }
   }
+  base.avatar = base.avatars[0] || null;
 
   if (isPlainObject(raw.preferences)) {
     const speed = sanitizeSpeed(raw.preferences.speed);
     const snapAngle = sanitizeSnapAngle(raw.preferences.snapAngle);
     const listenEnabled = sanitizeListenEnabled(raw.preferences.listenEnabled);
     const portalAudience = sanitizePortalAudience(raw.preferences.portalAudience);
+    const maxPeerAvatarBytes = sanitizeMaxPeerAvatarBytes(raw.preferences.maxPeerAvatarBytes);
     if (speed !== null) base.preferences.speed = speed;
     if (snapAngle !== null) base.preferences.snapAngle = snapAngle;
     if (listenEnabled !== null) base.preferences.listenEnabled = listenEnabled;
     if (portalAudience !== null) base.preferences.portalAudience = portalAudience;
+    if (maxPeerAvatarBytes !== null) base.preferences.maxPeerAvatarBytes = maxPeerAvatarBytes;
   }
 
   const seenSiteIds = new Set();
@@ -386,31 +409,126 @@ export function listAllTrustedOrigins(state, nowMs = Date.now()) {
   return out;
 }
 
+export function addAvatarEntry(state, rawMeta, position = 'end', clock) {
+  const avatar = sanitizeAvatarMeta(rawMeta, clock);
+  if (!avatar) {
+    return { ok: false, error: 'Invalid avatar metadata.' };
+  }
+  const current = Array.isArray(state.avatars) ? state.avatars.slice() : [];
+  const existingIdx = current.findIndex((item) => item.sha256 === avatar.sha256);
+  if (existingIdx >= 0) {
+    current[existingIdx] = avatar;
+    if (position === 'start' && existingIdx > 0) {
+      current.splice(existingIdx, 1);
+      current.unshift(avatar);
+    }
+  } else {
+    if (current.length >= MAX_AVATAR_LIST) {
+      return { ok: false, error: `Avatar list is limited to ${MAX_AVATAR_LIST} entries.` };
+    }
+    if (position === 'start') {
+      current.unshift(avatar);
+    } else {
+      current.push(avatar);
+    }
+  }
+  return {
+    ok: true,
+    avatar,
+    avatars: current,
+    state: {
+      ...state,
+      revision: nextRevision(state),
+      avatar: current[0] || null,
+      avatars: current
+    }
+  };
+}
+
+export function removeAvatarEntry(state, sha256) {
+  if (!isValidSha256(sha256)) {
+    return { ok: false, error: 'Invalid avatar checksum.' };
+  }
+  const current = Array.isArray(state.avatars) ? state.avatars : [];
+  const next = current.filter((item) => item.sha256 !== sha256);
+  const changed = next.length !== current.length;
+  return {
+    ok: true,
+    changed,
+    avatars: next,
+    state: {
+      ...state,
+      revision: changed ? nextRevision(state) : state.revision,
+      avatar: next[0] || null,
+      avatars: next
+    }
+  };
+}
+
+export function reorderAvatarEntries(state, orderHashes) {
+  if (!Array.isArray(orderHashes)) {
+    return { ok: false, error: 'Order must be an array of checksums.' };
+  }
+  const current = Array.isArray(state.avatars) ? state.avatars : [];
+  const byHash = new Map(current.map((item) => [item.sha256, item]));
+  const next = [];
+  const seen = new Set();
+  for (const h of orderHashes) {
+    if (typeof h === 'string' && byHash.has(h) && !seen.has(h)) {
+      seen.add(h);
+      next.push(byHash.get(h));
+    }
+  }
+  for (const item of current) {
+    if (!seen.has(item.sha256)) {
+      seen.add(item.sha256);
+      next.push(item);
+    }
+  }
+  const changed = next.length === current.length && next.some((item, idx) => item.sha256 !== current[idx].sha256);
+  return {
+    ok: true,
+    changed,
+    avatars: next,
+    state: {
+      ...state,
+      revision: changed ? nextRevision(state) : state.revision,
+      avatar: next[0] || null,
+      avatars: next
+    }
+  };
+}
+
 export function setActiveAvatar(state, rawMeta, clock) {
   const avatar = sanitizeAvatarMeta(rawMeta, clock);
   if (!avatar) {
     return { ok: false, error: 'Invalid avatar metadata.' };
   }
+  const next = [avatar];
   return {
     ok: true,
     avatar,
+    avatars: next,
     state: {
       ...state,
       revision: nextRevision(state),
-      avatar
+      avatar,
+      avatars: next
     }
   };
 }
 
 export function clearActiveAvatar(state) {
-  const changed = state.avatar !== null;
+  const current = Array.isArray(state.avatars) ? state.avatars : [];
+  const changed = state.avatar !== null || current.length > 0;
   return {
     ok: true,
     changed,
     state: {
       ...state,
       revision: changed ? nextRevision(state) : state.revision,
-      avatar: null
+      avatar: null,
+      avatars: []
     }
   };
 }
@@ -421,6 +539,7 @@ export function updatePreferences(state, patch) {
   let snapAngle = state.preferences.snapAngle;
   let listenEnabled = state.preferences.listenEnabled;
   let portalAudience = state.preferences.portalAudience;
+  let maxPeerAvatarBytes = state.preferences.maxPeerAvatarBytes;
   let changed = false;
 
   if (patch.speed !== undefined) {
@@ -447,6 +566,12 @@ export function updatePreferences(state, patch) {
     if (parsed !== portalAudience) changed = true;
     portalAudience = parsed;
   }
+  if (patch.maxPeerAvatarBytes !== undefined) {
+    const parsed = sanitizeMaxPeerAvatarBytes(patch.maxPeerAvatarBytes);
+    if (parsed === null) return { ok: false, error: 'Max peer avatar size is not valid.' };
+    if (parsed !== maxPeerAvatarBytes) changed = true;
+    maxPeerAvatarBytes = parsed;
+  }
 
   return {
     ok: true,
@@ -454,7 +579,7 @@ export function updatePreferences(state, patch) {
     state: {
       ...state,
       revision: changed ? nextRevision(state) : state.revision,
-      preferences: { speed, snapAngle, listenEnabled, portalAudience }
+      preferences: { speed, snapAngle, listenEnabled, portalAudience, maxPeerAvatarBytes }
     }
   };
 }
@@ -727,14 +852,27 @@ export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilitie
 
   const rawSelection = {};
 
-  if (req.includes('avatar') && state.avatar && isPlainObject(avatarPayload) && avatarPayload.sha256 === state.avatar.sha256) {
-    rawSelection.avatar = {
-      sha256: avatarPayload.sha256,
-      bytes: avatarPayload.bytes,
-      name: avatarPayload.name || state.avatar.name,
-      updatedAt: avatarPayload.updatedAt || state.avatar.updatedAt,
-      b64: avatarPayload.b64
-    };
+  if (req.includes('avatar')) {
+    const list = Array.isArray(state.avatars) ? state.avatars : (state.avatar ? [state.avatar] : []);
+    rawSelection.avatars = list.map((item) => {
+      const entry = {
+        sha256: item.sha256,
+        bytes: item.bytes,
+        name: item.name,
+        updatedAt: item.updatedAt
+      };
+      if (item.stats) entry.stats = item.stats;
+      return entry;
+    });
+    if (state.avatar && isPlainObject(avatarPayload) && avatarPayload.sha256 === state.avatar.sha256) {
+      rawSelection.avatar = {
+        sha256: avatarPayload.sha256,
+        bytes: avatarPayload.bytes,
+        name: avatarPayload.name || state.avatar.name,
+        updatedAt: avatarPayload.updatedAt || state.avatar.updatedAt,
+        b64: avatarPayload.b64
+      };
+    }
   }
 
   if (req.includes('preferences')) {
@@ -742,7 +880,8 @@ export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilitie
       speed: state.preferences.speed,
       snapAngle: state.preferences.snapAngle,
       listenEnabled: state.preferences.listenEnabled,
-      portalAudience: state.preferences.portalAudience
+      portalAudience: state.preferences.portalAudience,
+      maxPeerAvatarBytes: state.preferences.maxPeerAvatarBytes
     };
   }
 
@@ -820,7 +959,8 @@ export function exportState(state, clock) {
       speed: state.preferences.speed,
       snapAngle: state.preferences.snapAngle,
       listenEnabled: state.preferences.listenEnabled,
-      portalAudience: state.preferences.portalAudience
+      portalAudience: state.preferences.portalAudience,
+      maxPeerAvatarBytes: state.preferences.maxPeerAvatarBytes
     },
     savedSites: state.savedSites.map(({ id, name, url, addedAt }) => ({ id, name, url, addedAt })),
     contacts: Object.fromEntries(
@@ -842,13 +982,19 @@ export function importState(currentState, rawPayload) {
   if (!isPlainObject(rawPayload) || rawPayload.format !== EXPORT_FORMAT) {
     return { ok: false, error: 'Unsupported backup file format.' };
   }
-  if (rawPayload.schemaVersion !== 1 && rawPayload.schemaVersion !== 2 && rawPayload.schemaVersion !== SCHEMA_VERSION) {
+  if (
+    rawPayload.schemaVersion !== 1 &&
+    rawPayload.schemaVersion !== 2 &&
+    rawPayload.schemaVersion !== 3 &&
+    rawPayload.schemaVersion !== SCHEMA_VERSION
+  ) {
     return { ok: false, error: 'Unsupported backup schema version.' };
   }
 
   const imported = normalizeState({
     ...rawPayload,
     avatar: currentState.avatar,
+    avatars: currentState.avatars,
     revision: nextRevision(currentState),
     guestMode: currentState.guestMode,
     grants: currentState.grants,
@@ -861,6 +1007,7 @@ export function importState(currentState, rawPayload) {
     state: {
       ...imported,
       avatar: currentState.avatar,
+      avatars: currentState.avatars,
       guestMode: currentState.guestMode,
       grants: currentState.grants,
       deniedOrigins: currentState.deniedOrigins,

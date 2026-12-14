@@ -1090,7 +1090,7 @@
         emitChange();
         return;
       }
-      if (inRequest || consecutiveReadyCount >= MAX_CONSECUTIVE_READY) {
+      if (consecutiveReadyCount >= MAX_CONSECUTIVE_READY) {
         return;
       }
       consecutiveReadyCount += 1;

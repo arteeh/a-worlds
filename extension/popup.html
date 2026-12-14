@@ -41,6 +41,11 @@
       <button id="btn-trust-site" class="btn btn-primary full-width" type="button">Trust this site</button>
     </div>
 
+    <div id="site-activate-panel" class="row-actions hidden">
+      <button id="btn-activate-site" class="btn btn-primary full-width" type="button">Grant browser access</button>
+      <button id="btn-block-listed-site" class="btn btn-danger" type="button">Remove trust</button>
+    </div>
+
     <div id="site-trusted-panel" class="row-actions hidden">
       <button id="btn-remove-trust" class="btn btn-danger full-width" type="button">Remove trust</button>
     </div>
@@ -64,6 +69,44 @@
         <button id="btn-revoke-all" class="btn btn-xs btn-danger" type="button">Revoke all</button>
       </div>
       <ul id="grants-list" class="item-list"></ul>
+    </div>
+  </details>
+
+  <details id="section-lists" class="card collapsible">
+    <summary>
+      <span>Trusted lists</span>
+      <span id="lists-count" class="badge badge-muted">0</span>
+    </summary>
+    <div class="collapsible-body">
+      <p class="small muted">Subscribe to optional signed HTTPS site lists. Local removals always override lists.</p>
+      <form id="list-preview-form" class="input-row">
+        <input id="list-url-input" class="input" type="url" placeholder="https://example.org/trusted-sites.json" required>
+        <button id="btn-preview-list" class="btn btn-primary" type="submit">Preview</button>
+      </form>
+
+      <div id="list-preview-card" class="preview-box hidden">
+        <div class="preview-head">
+          <strong id="preview-publisher-name"></strong>
+          <span id="preview-origin-count" class="badge badge-muted">0</span>
+        </div>
+        <p class="small muted">Publisher fingerprint</p>
+        <p id="preview-publisher-fp" class="small mono"></p>
+        <p id="preview-expiry" class="small muted"></p>
+        <p class="small muted">Subscribing trusts these exact origins (except any removed locally) and requests browser access.</p>
+        <ul id="preview-origins-list" class="preview-origins mono small"></ul>
+        <div class="row-actions">
+          <button id="btn-subscribe-list" class="btn btn-primary full-width" type="button">Subscribe</button>
+          <button id="btn-cancel-preview" class="btn btn-ghost" type="button">Cancel</button>
+        </div>
+      </div>
+
+      <div class="subblock">
+        <div class="panel-head">
+          <span class="label">Subscriptions</span>
+          <button id="btn-refresh-all-lists" class="btn btn-xs btn-ghost" type="button">Refresh all</button>
+        </div>
+        <ul id="subscribed-lists" class="item-list"></ul>
+      </div>
     </div>
   </details>
 

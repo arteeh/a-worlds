@@ -7,7 +7,8 @@ import {
   originToHostPattern,
   parseClientMutation,
   parseClientRequest,
-  parseExactOrigin
+  parseExactOrigin,
+  validateHttpsUrl
 } from './protocol.js';
 import {
   computeKeyId,
@@ -23,23 +24,34 @@ import {
 } from './identity.js';
 import { createMemoryKeyStore } from './keystore.js';
 import {
+  fetchAndVerifyTrustedList,
+  isListExpired,
+  MIN_REFRESH_INTERVAL_MS,
+  parseIsoTimestamp,
+  verifyTrustedList
+} from './trusted-lists.js';
+import {
   addOrUpdateContact,
   addSavedSite,
   deleteAllState,
+  effectiveTrustForOrigin,
   exportState,
   getContact,
   importState,
-  isOriginTrusted,
+  listAllTrustedOrigins,
   listOriginsForHostname,
   normalizeState,
+  recordTrustedListError,
   removeContact,
   removeSavedSite,
+  removeTrustedList,
   resolveSelectionForOrigin,
   revokeSiteGrant,
   setGuestMode,
   setSiteGrant,
   STORAGE_KEY,
-  updatePreferences
+  updatePreferences,
+  upsertTrustedList
 } from './state.js';
 
 export function createController(env) {
@@ -88,9 +100,24 @@ export function createController(env) {
     };
   }
 
-  function canUseIdentityForOrigin(state, exactOrigin, keyRecord) {
-    if (!keyRecord || state.guestMode) return false;
-    return isOriginTrusted(state, exactOrigin);
+  async function hasHostPermission(exactOrigin) {
+    const pattern = originToHostPattern(exactOrigin);
+    if (!pattern) return false;
+    try {
+      return Boolean(await env.permissions.contains({ origins: [pattern] }));
+    } catch {
+      return false;
+    }
+  }
+
+  async function isOriginEffectivelyActive(state, exactOrigin) {
+    const trust = effectiveTrustForOrigin(state, exactOrigin, nowMs());
+    if (!trust.trusted) return false;
+    return hasHostPermission(exactOrigin);
+  }
+
+  function canUseIdentityWhenApproved(state, keyRecord, isApproved) {
+    return Boolean(isApproved && keyRecord && !state.guestMode);
   }
 
   function checkMutateRateLimit(origin) {
@@ -221,6 +248,8 @@ export function createController(env) {
     const hostname = extractHostname(exactOrigin);
     const pattern = originToHostPattern(exactOrigin);
     if (!hostname || !pattern) return false;
+    const hasPerm = await hasHostPermission(exactOrigin);
+    if (!hasPerm) return false;
     const id = hostnameToScriptId(hostname);
     const existing = await env.scripting.getRegisteredContentScripts({ ids: [id] });
     if (Array.isArray(existing) && existing.length > 0) {
@@ -241,7 +270,7 @@ export function createController(env) {
 
   async function unregisterHostScriptIfUnused(hostname) {
     const latestState = await loadState();
-    const remaining = listOriginsForHostname(latestState, hostname);
+    const remaining = listOriginsForHostname(latestState, hostname, nowMs());
     if (remaining.length > 0) return false;
     const id = hostnameToScriptId(hostname);
     try {
@@ -333,7 +362,8 @@ export function createController(env) {
   }
 
   async function pushIdentityStatusToOrigin(state, exactOrigin, keyRecord, reason = null) {
-    const active = canUseIdentityForOrigin(state, exactOrigin, keyRecord);
+    const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
+    const active = canUseIdentityWhenApproved(state, keyRecord, isApproved);
     if (!active) {
       clearTabPeersForOrigin(exactOrigin);
     }
@@ -354,7 +384,8 @@ export function createController(env) {
   }
 
   async function pushIdentityStatusToAllOrigins(state, keyRecord, reason = null) {
-    for (const origin of Object.keys(state.grants)) {
+    for (const origin of listAllTrustedOrigins(state, nowMs())) {
+      if (!(await hasHostPermission(origin))) continue;
       await pushIdentityStatusToOrigin(state, origin, keyRecord, reason);
     }
   }
@@ -364,7 +395,8 @@ export function createController(env) {
     for (const [tabId, peers] of tabPeers.entries()) {
       for (const info of peers.values()) {
         if (info.keyId !== targetKeyId) continue;
-        if (!canUseIdentityForOrigin(state, info.origin, keyRecord)) continue;
+        const isApproved = await isOriginEffectivelyActive(state, info.origin);
+        if (!canUseIdentityWhenApproved(state, keyRecord, isApproved)) continue;
 
         let friendAttest = null;
         if (contact && info.localPeerId && info.sessionNonce) {
@@ -395,10 +427,11 @@ export function createController(env) {
   }
 
   async function pushStateToOrigin(state, exactOrigin) {
+    const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
     const tabs = await queryExactOriginTabs(exactOrigin);
     let delivered = 0;
     for (const tab of tabs) {
-      if (state.guestMode) {
+      if (state.guestMode || !isApproved) {
         const res = await safeSendToTab(tab.id, {
           type: 'aw-ext:push-response',
           expectedOrigin: exactOrigin,
@@ -412,7 +445,7 @@ export function createController(env) {
       const known = tabRequests.get(tab.id);
       const requestedCaps =
         known && known.origin === exactOrigin ? known.capabilities : CAPABILITIES;
-      const resolved = resolveSelectionForOrigin(state, exactOrigin, requestedCaps);
+      const resolved = resolveSelectionForOrigin(state, exactOrigin, requestedCaps, nowMs());
       const res = await safeSendToTab(tab.id, {
         type: 'aw-ext:push-response',
         expectedOrigin: exactOrigin,
@@ -426,11 +459,65 @@ export function createController(env) {
   }
 
   async function pushStateToAllGrantedOrigins(state, filterFn = null) {
-    const origins = Object.keys(state.grants);
+    const origins = listAllTrustedOrigins(state, nowMs());
     for (const origin of origins) {
       if (filterFn && !filterFn(state.grants[origin])) continue;
+      if (!(await hasHostPermission(origin))) continue;
       await pushStateToOrigin(state, origin);
     }
+  }
+
+  async function activateOriginIfPermitted(state, exactOrigin, extraTabId = null) {
+    const active = await isOriginEffectivelyActive(state, exactOrigin);
+    if (!active) return false;
+
+    clearRevokedOrigin(exactOrigin);
+    const registered = await ensureHostScriptRegistered(exactOrigin);
+    if (!registered) return false;
+
+    const matchingTabs = await queryExactOriginTabs(exactOrigin);
+    const targetTabIds = new Set(matchingTabs.map((t) => t.id));
+    if (typeof extraTabId === 'number' && extraTabId >= 0) {
+      try {
+        const activeTab = await env.tabs.get(extraTabId);
+        if (activeTab && parseExactOrigin(activeTab.url) === exactOrigin) {
+          targetTabIds.add(activeTab.id);
+        }
+      } catch {
+
+      }
+    }
+
+    for (const tabId of targetTabIds) {
+      const ping = await safeSendToTab(tabId, { type: 'aw-ext:ping' });
+      if (!ping || !ping.ok) {
+        await injectContentScriptIntoTab(tabId);
+      } else if (ping.hasNonce) {
+        await pushStateToOrigin(state, exactOrigin);
+      } else {
+        await safeSendToTab(tabId, {
+          type: 'aw-ext:push-ready',
+          expectedOrigin: exactOrigin
+        });
+      }
+    }
+
+    const keyRecord = await loadKeyRecord();
+    await pushIdentityStatusToOrigin(state, exactOrigin, keyRecord);
+    return true;
+  }
+
+  function collectTrackedTabOrigins() {
+    const origins = new Set();
+    for (const info of tabRequests.values()) {
+      if (info && info.origin) origins.add(info.origin);
+    }
+    for (const peers of tabPeers.values()) {
+      for (const info of peers.values()) {
+        if (info && info.origin) origins.add(info.origin);
+      }
+    }
+    return origins;
   }
 
   async function handleContentMessage(msg, sender) {
@@ -447,9 +534,9 @@ export function createController(env) {
       const state = await loadStateUnlocked();
 
       if (msg.type === 'aw-ext:bridge-init') {
-        const isApproved = Boolean(state.grants[exactOrigin]);
+        const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
         const keyRecord = await loadKeyRecord();
-        const idActive = canUseIdentityForOrigin(state, exactOrigin, keyRecord);
+        const idActive = canUseIdentityWhenApproved(state, keyRecord, isApproved);
         return {
           active: isApproved,
           identity: idActive
@@ -460,12 +547,12 @@ export function createController(env) {
 
       if (msg.type === 'aw-ext:identity-status-request') {
         if (!isValidNonce(msg.requestId)) return { ignore: true };
-        const isApproved = Boolean(state.grants[exactOrigin]);
+        const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
         const wasRevoked = revokedTabs.get(tabId)?.has(exactOrigin) === true;
         if (!isApproved && !wasRevoked) return { ignore: true };
 
         const keyRecord = await loadKeyRecord();
-        if (canUseIdentityForOrigin(state, exactOrigin, keyRecord)) {
+        if (canUseIdentityWhenApproved(state, keyRecord, isApproved)) {
           return {
             reply: {
               requestId: msg.requestId,
@@ -496,11 +583,11 @@ export function createController(env) {
 
       if (msg.type === 'aw-ext:identity-sign-proof') {
         if (!isValidNonce(msg.requestId)) return { ignore: true };
-        const isApproved = Boolean(state.grants[exactOrigin]);
+        const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
         if (!isApproved) return { ignore: true };
 
         const keyRecord = await loadKeyRecord();
-        if (!canUseIdentityForOrigin(state, exactOrigin, keyRecord)) {
+        if (!canUseIdentityWhenApproved(state, keyRecord, isApproved)) {
           return {
             reply: {
               requestId: msg.requestId,
@@ -557,11 +644,11 @@ export function createController(env) {
 
       if (msg.type === 'aw-ext:identity-verify-peer') {
         if (!isValidNonce(msg.requestId)) return { ignore: true };
-        const isApproved = Boolean(state.grants[exactOrigin]);
+        const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
         if (!isApproved) return { ignore: true };
 
         const keyRecord = await loadKeyRecord();
-        if (!canUseIdentityForOrigin(state, exactOrigin, keyRecord)) {
+        if (!canUseIdentityWhenApproved(state, keyRecord, isApproved)) {
           return {
             reply: {
               requestId: msg.requestId,
@@ -642,11 +729,11 @@ export function createController(env) {
 
       if (msg.type === 'aw-ext:identity-propose-contact') {
         if (!isValidNonce(msg.requestId)) return { ignore: true };
-        const isApproved = Boolean(state.grants[exactOrigin]);
+        const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
         if (!isApproved) return { ignore: true };
 
         const keyRecord = await loadKeyRecord();
-        if (!canUseIdentityForOrigin(state, exactOrigin, keyRecord)) {
+        if (!canUseIdentityWhenApproved(state, keyRecord, isApproved)) {
           return {
             reply: {
               requestId: msg.requestId,
@@ -715,7 +802,7 @@ export function createController(env) {
           return { ignore: true };
         }
 
-        const isApproved = isOriginTrusted(state, exactOrigin);
+        const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
         const wasRevoked = revokedTabs.get(tabId)?.has(exactOrigin) === true;
 
         if (!isApproved && !wasRevoked) {
@@ -742,7 +829,7 @@ export function createController(env) {
 
         tabRequests.set(tabId, { origin: exactOrigin, capabilities: parsed.capabilities });
 
-        const resolved = resolveSelectionForOrigin(state, exactOrigin, parsed.capabilities);
+        const resolved = resolveSelectionForOrigin(state, exactOrigin, parsed.capabilities, nowMs());
         return {
           response: buildClientResponse({
             nonce: parsed.nonce,
@@ -766,7 +853,8 @@ export function createController(env) {
           return { reply: { nonce: parsed.nonce, ok: false, error: parsed.error } };
         }
 
-        if (!isOriginTrusted(state, exactOrigin) || state.guestMode) {
+        const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
+        if (!isApproved || state.guestMode) {
           return { reply: { nonce: parsed.nonce, ok: false, error: 'Site is not trusted.' } };
         }
 
@@ -811,6 +899,126 @@ export function createController(env) {
     });
   }
 
+  async function refreshTrustedLists({ url = null, force = false } = {}) {
+    const initial = await loadState();
+    const targets = [];
+
+    if (url !== null && url !== undefined) {
+      const urlCheck = validateHttpsUrl(url);
+      const key = urlCheck.ok ? urlCheck.url : String(url);
+      const entry = initial.trustedLists[key];
+      if (!entry) {
+        return { ok: false, error: 'Subscribed list not found.' };
+      }
+      targets.push(entry);
+    } else {
+      for (const entry of Object.values(initial.trustedLists || {})) {
+        targets.push(entry);
+      }
+    }
+
+    const beforeTrusted = new Set(listAllTrustedOrigins(initial, nowMs()));
+    const trackedOrigins = collectTrackedTabOrigins();
+    const results = [];
+
+    for (const target of targets) {
+      if (!force && target.lastCheckedAt) {
+        const lastMs = parseIsoTimestamp(target.lastCheckedAt);
+        if (lastMs !== null && nowMs() - lastMs < MIN_REFRESH_INTERVAL_MS) {
+          results.push({ url: target.url, ok: true, skipped: true });
+          continue;
+        }
+      }
+
+      const fetched = await fetchAndVerifyTrustedList(target.url, {
+        expectedPublisherId: target.publisherId,
+        minSequence: target.sequence,
+        nowMs: nowMs(),
+        cryptoObj: env.crypto,
+        fetchImpl: env.fetch
+      });
+
+      const outcome = await withStateLock(async () => {
+        const current = await loadStateUnlocked();
+        const existing = current.trustedLists[target.url];
+        if (!existing) {
+          return { url: target.url, ok: false, error: 'List was unsubscribed.' };
+        }
+
+        if (!fetched.ok) {
+          const recorded = recordTrustedListError(current, target.url, fetched.error, env.clock);
+          await saveStateUnlocked(recorded.state);
+          return {
+            url: target.url,
+            ok: false,
+            error: fetched.error,
+            keptCached: !isListExpired(existing, nowMs())
+          };
+        }
+
+        if (fetched.list.publisher.id !== existing.publisherId) {
+          const msg = 'Publisher key does not match the subscribed publisher.';
+          const recorded = recordTrustedListError(current, target.url, msg, env.clock);
+          await saveStateUnlocked(recorded.state);
+          return { url: target.url, ok: false, error: msg, keptCached: !isListExpired(existing, nowMs()) };
+        }
+
+        if (fetched.list.sequence < existing.sequence) {
+          const msg = 'Trusted list sequence rollback rejected.';
+          const recorded = recordTrustedListError(current, target.url, msg, env.clock);
+          await saveStateUnlocked(recorded.state);
+          return { url: target.url, ok: false, error: msg, keptCached: !isListExpired(existing, nowMs()) };
+        }
+
+        const updated = upsertTrustedList(current, target.url, fetched.list, {}, env.clock);
+        if (!updated.ok) {
+          const recorded = recordTrustedListError(current, target.url, updated.error, env.clock);
+          await saveStateUnlocked(recorded.state);
+          return { url: target.url, ok: false, error: updated.error, keptCached: !isListExpired(existing, nowMs()) };
+        }
+
+        await saveStateUnlocked(updated.state);
+        return {
+          url: target.url,
+          ok: true,
+          sequence: fetched.list.sequence,
+          changed: updated.changed
+        };
+      });
+
+      results.push(outcome);
+    }
+
+    const latestState = await loadState();
+    const afterTrusted = new Set(listAllTrustedOrigins(latestState, nowMs()));
+    const lostOrigins = new Set();
+
+    for (const origin of beforeTrusted) {
+      if (!afterTrusted.has(origin)) lostOrigins.add(origin);
+    }
+    for (const origin of trackedOrigins) {
+      if (!afterTrusted.has(origin)) lostOrigins.add(origin);
+    }
+
+    const lostHosts = new Set();
+    for (const origin of lostOrigins) {
+      await pushRevokeToOrigin(origin);
+      const host = extractHostname(origin);
+      if (host) lostHosts.add(host);
+    }
+    for (const host of lostHosts) {
+      await unregisterHostScriptIfUnused(host);
+    }
+
+    for (const origin of afterTrusted) {
+      if (!beforeTrusted.has(origin)) {
+        await activateOriginIfPermitted(latestState, origin);
+      }
+    }
+
+    return { ok: true, state: latestState, results };
+  }
+
   function isTrustedPopupSender(sender) {
     if (!sender || typeof sender !== 'object') return false;
     if (sender.tab !== undefined) return false;
@@ -836,11 +1044,18 @@ export function createController(env) {
             pageInfo = ping;
           }
         }
+        const exactOrigin = parseExactOrigin(msg.origin);
+        const currentOriginTrust = exactOrigin
+          ? effectiveTrustForOrigin(state, exactOrigin, nowMs())
+          : null;
+        const currentOriginHasPermission = exactOrigin ? await hasHostPermission(exactOrigin) : false;
         const keyRecord = await loadKeyRecord();
         return {
           ok: true,
           state,
           pageInfo,
+          currentOriginTrust,
+          currentOriginHasPermission,
           identity: identitySummary(keyRecord),
           pendingRequests: listPendingRequests(),
           activeTabPeers: listActiveTabPeers(msg.tabId, state)
@@ -851,8 +1066,7 @@ export function createController(env) {
         const exactOrigin = parseExactOrigin(msg.origin);
         if (!exactOrigin) return { ok: false, error: 'Only https:// origins can be trusted.' };
 
-        const pattern = originToHostPattern(exactOrigin);
-        const hasPerm = await env.permissions.contains({ origins: [pattern] });
+        const hasPerm = await hasHostPermission(exactOrigin);
         if (!hasPerm) {
           return { ok: false, error: 'Browser host permission was not granted for this origin.' };
         }
@@ -867,39 +1081,27 @@ export function createController(env) {
         });
         if (!res.ok) return res;
 
-        await ensureHostScriptRegistered(exactOrigin);
-
-        const matchingTabs = await queryExactOriginTabs(exactOrigin);
-        const targetTabIds = new Set(matchingTabs.map((t) => t.id));
-        if (typeof msg.tabId === 'number' && msg.tabId >= 0) {
-          try {
-            const activeTab = await env.tabs.get(msg.tabId);
-            if (activeTab && parseExactOrigin(activeTab.url) === exactOrigin) {
-              targetTabIds.add(activeTab.id);
-            }
-          } catch {
-
-          }
-        }
-
-        for (const tabId of targetTabIds) {
-          const ping = await safeSendToTab(tabId, { type: 'aw-ext:ping' });
-          if (!ping || !ping.ok) {
-            await injectContentScriptIntoTab(tabId);
-          } else if (ping.hasNonce) {
-            await pushStateToOrigin(res.state, exactOrigin);
-          } else {
-            await safeSendToTab(tabId, {
-              type: 'aw-ext:push-ready',
-              expectedOrigin: exactOrigin
-            });
-          }
-        }
-
-        const keyRecord = await loadKeyRecord();
-        await pushIdentityStatusToOrigin(res.state, exactOrigin, keyRecord);
+        await activateOriginIfPermitted(res.state, exactOrigin, msg.tabId);
 
         return { ok: true, state: res.state, grant: res.grant };
+      }
+
+      case 'aw-ext:activate-origin': {
+        const exactOrigin = parseExactOrigin(msg.origin);
+        if (!exactOrigin) return { ok: false, error: 'Invalid origin.' };
+
+        const state = await loadState();
+        const trust = effectiveTrustForOrigin(state, exactOrigin, nowMs());
+        if (!trust.trusted) {
+          return { ok: false, error: 'Origin is not currently trusted.' };
+        }
+        const hasPerm = await hasHostPermission(exactOrigin);
+        if (!hasPerm) {
+          return { ok: false, error: 'Browser host permission was not granted for this origin.' };
+        }
+
+        await activateOriginIfPermitted(state, exactOrigin, msg.tabId);
+        return { ok: true, state, trust };
       }
 
       case 'aw-ext:revoke-origin': {
@@ -945,6 +1147,191 @@ export function createController(env) {
         return { ok: true, state: nextState };
       }
 
+      case 'aw-ext:preview-trusted-list': {
+        const urlCheck = validateHttpsUrl(msg.url);
+        if (!urlCheck.ok) {
+          return { ok: false, error: urlCheck.error };
+        }
+
+        const current = await loadState();
+        const existing = current.trustedLists[urlCheck.url] || null;
+        const fetched = await fetchAndVerifyTrustedList(urlCheck.url, {
+          expectedPublisherId: existing ? existing.publisherId : undefined,
+          minSequence: existing ? existing.sequence : undefined,
+          nowMs: nowMs(),
+          cryptoObj: env.crypto,
+          fetchImpl: env.fetch
+        });
+        if (!fetched.ok) {
+          return fetched;
+        }
+
+        const deniedOrigins = [];
+        const activatableOrigins = [];
+        const missingPermissionOrigins = [];
+
+        for (const origin of fetched.list.origins) {
+          if (current.deniedOrigins[origin]) {
+            deniedOrigins.push(origin);
+          } else {
+            activatableOrigins.push(origin);
+            if (!(await hasHostPermission(origin))) {
+              missingPermissionOrigins.push(origin);
+            }
+          }
+        }
+
+        return {
+          ok: true,
+          preview: {
+            url: fetched.url,
+            publisherId: fetched.list.publisher.id,
+            publisherName: fetched.list.publisher.name,
+            publisherFingerprint: fetched.list.publisher.fingerprint,
+            publicKey: fetched.list.publisher.publicKey,
+            sequence: fetched.list.sequence,
+            issuedAt: fetched.list.issuedAt,
+            expiresAt: fetched.list.expiresAt,
+            origins: fetched.list.origins,
+            alreadySubscribed: Boolean(existing),
+            deniedOrigins,
+            activatableOrigins,
+            missingPermissionOrigins,
+            signedList: fetched.signedList
+          }
+        };
+      }
+
+      case 'aw-ext:subscribe-trusted-list': {
+        const urlCheck = validateHttpsUrl(msg.url);
+        if (!urlCheck.ok) {
+          return { ok: false, error: urlCheck.error };
+        }
+
+        const initial = await loadState();
+        const existing = initial.trustedLists[urlCheck.url] || null;
+
+        let verified;
+        if (msg.signedList && typeof msg.signedList === 'object') {
+          verified = await verifyTrustedList(msg.signedList, {
+            expectedPublisherId: existing ? existing.publisherId : undefined,
+            minSequence: existing ? existing.sequence : undefined,
+            nowMs: nowMs(),
+            cryptoObj: env.crypto
+          });
+        } else {
+          verified = await fetchAndVerifyTrustedList(urlCheck.url, {
+            expectedPublisherId: existing ? existing.publisherId : undefined,
+            minSequence: existing ? existing.sequence : undefined,
+            nowMs: nowMs(),
+            cryptoObj: env.crypto,
+            fetchImpl: env.fetch
+          });
+        }
+        if (!verified.ok) {
+          return verified;
+        }
+
+        const committed = await withStateLock(async () => {
+          const current = await loadStateUnlocked();
+          const currentExisting = current.trustedLists[urlCheck.url] || null;
+          if (currentExisting) {
+            if (verified.list.publisher.id !== currentExisting.publisherId) {
+              return { ok: false, error: 'Publisher key does not match the subscribed publisher.' };
+            }
+            if (verified.list.sequence < currentExisting.sequence) {
+              return { ok: false, error: 'Trusted list sequence rollback rejected.' };
+            }
+          }
+          const before = new Set(listAllTrustedOrigins(current, nowMs()));
+          const res = upsertTrustedList(current, urlCheck.url, verified.list, {}, env.clock);
+          if (!res.ok) return res;
+          await saveStateUnlocked(res.state);
+          const after = new Set(listAllTrustedOrigins(res.state, nowMs()));
+          const lost = Array.from(before).filter((origin) => !after.has(origin));
+          return { ok: true, state: res.state, list: res.list, lostOrigins: lost };
+        });
+        if (!committed.ok) return committed;
+
+        const lostHosts = new Set();
+        for (const origin of committed.lostOrigins) {
+          await pushRevokeToOrigin(origin);
+          const host = extractHostname(origin);
+          if (host) lostHosts.add(host);
+        }
+        for (const host of lostHosts) {
+          await unregisterHostScriptIfUnused(host);
+        }
+
+        const activatedOrigins = [];
+        const pendingPermissionOrigins = [];
+        for (const origin of committed.list.origins) {
+          const trust = effectiveTrustForOrigin(committed.state, origin, nowMs());
+          if (!trust.trusted) continue;
+          const activated = await activateOriginIfPermitted(committed.state, origin, msg.tabId);
+          if (activated) {
+            activatedOrigins.push(origin);
+          } else {
+            pendingPermissionOrigins.push(origin);
+          }
+        }
+
+        return {
+          ok: true,
+          state: committed.state,
+          list: committed.list,
+          activatedOrigins,
+          pendingPermissionOrigins
+        };
+      }
+
+      case 'aw-ext:refresh-trusted-lists': {
+        return refreshTrustedLists({
+          url: msg.url !== undefined ? msg.url : null,
+          force: Boolean(msg.force)
+        });
+      }
+
+      case 'aw-ext:unsubscribe-trusted-list': {
+        const urlCheck = validateHttpsUrl(msg.url);
+        const key = urlCheck.ok ? urlCheck.url : msg.url;
+
+        const committed = await withStateLock(async () => {
+          const current = await loadStateUnlocked();
+          const before = new Set(listAllTrustedOrigins(current, nowMs()));
+          const res = removeTrustedList(current, key);
+          if (!res.ok) return res;
+          await saveStateUnlocked(res.state);
+          const after = new Set(listAllTrustedOrigins(res.state, nowMs()));
+          const lostOrigins = Array.from(before).filter((origin) => !after.has(origin));
+          const lostHosts = new Set();
+          for (const origin of lostOrigins) {
+            const host = extractHostname(origin);
+            if (host) lostHosts.add(host);
+          }
+          return {
+            ok: true,
+            state: res.state,
+            lostOrigins,
+            lostHosts: Array.from(lostHosts)
+          };
+        });
+        if (!committed.ok) return committed;
+
+        for (const origin of committed.lostOrigins) {
+          await pushRevokeToOrigin(origin);
+        }
+        for (const host of committed.lostHosts) {
+          await unregisterHostScriptIfUnused(host);
+        }
+
+        return {
+          ok: true,
+          state: committed.state,
+          revokedOrigins: committed.lostOrigins
+        };
+      }
+
       case 'aw-ext:set-guest-mode': {
         const res = await withStateLock(async () => {
           const state = await loadStateUnlocked();
@@ -982,7 +1369,7 @@ export function createController(env) {
       case 'aw-ext:delete-all': {
         const { origins, hostnames, fresh } = await withStateLock(async () => {
           const state = await loadStateUnlocked();
-          const list = Object.keys(state.grants);
+          const list = listAllTrustedOrigins(state, nowMs());
           const hosts = new Set();
           for (const origin of list) {
             const host = extractHostname(origin);
@@ -1137,21 +1524,36 @@ export function createController(env) {
     const { state, revokedOrigins, activeHostnames, activeOrigins } = await withStateLock(async () => {
       let current = await loadStateUnlocked();
       let changed = false;
-      const revoked = [];
+      const revoked = new Set();
       const hostnames = new Set();
       const keptOrigins = [];
 
       for (const origin of Object.keys(current.grants)) {
-        const pattern = originToHostPattern(origin);
         const hostname = extractHostname(origin);
-        const hasPerm = pattern ? await env.permissions.contains({ origins: [pattern] }) : false;
+        const hasPerm = await hasHostPermission(origin);
         if (!hasPerm) {
           current = revokeSiteGrant(current, origin, env.clock).state;
-          revoked.push(origin);
+          revoked.add(origin);
           changed = true;
         } else if (hostname) {
           hostnames.add(hostname);
           keptOrigins.push(origin);
+        }
+      }
+
+      for (const origin of listAllTrustedOrigins(current, nowMs())) {
+        if (current.grants[origin]) continue;
+        const hostname = extractHostname(origin);
+        const hasPerm = await hasHostPermission(origin);
+        if (hasPerm && hostname) {
+          hostnames.add(hostname);
+          keptOrigins.push(origin);
+        }
+      }
+
+      for (const origin of collectTrackedTabOrigins()) {
+        if (!(await isOriginEffectivelyActive(current, origin))) {
+          revoked.add(origin);
         }
       }
 
@@ -1161,7 +1563,7 @@ export function createController(env) {
 
       return {
         state: current,
-        revokedOrigins: revoked,
+        revokedOrigins: Array.from(revoked),
         activeHostnames: hostnames,
         activeOrigins: keptOrigins
       };
@@ -1210,6 +1612,7 @@ export function createController(env) {
     handleContentMessage,
     handlePopupMessage,
     handleMessage,
+    refreshTrustedLists,
     reconcileScripts,
     handleTabRemoved
   };

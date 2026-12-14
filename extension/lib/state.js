@@ -20,6 +20,14 @@ import {
   isValidKeyId,
   sanitizePublicJwk
 } from './identity.js';
+import {
+  isListExpired,
+  isStrictExactOrigin,
+  MAX_LIST_ORIGINS,
+  MAX_SUBSCRIBED_LISTS,
+  parseIsoTimestamp,
+  sanitizePublisherName
+} from './trusted-lists.js';
 
 export const STORAGE_KEY = 'awClientStateV1';
 export const SCHEMA_VERSION = 2;
@@ -28,6 +36,7 @@ export const MAX_WARDROBE_ITEMS = 64;
 export const MAX_SAVED_SITES = 128;
 export const MAX_HISTORY_ITEMS = 50;
 export const MAX_CONTACTS = 256;
+export const MAX_TRUSTED_LISTS = MAX_SUBSCRIBED_LISTS;
 
 function makeId(prefix) {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
@@ -42,6 +51,62 @@ function nowIso(clock) {
 
 function nextRevision(state) {
   return sanitizeRevision(state && state.revision) + 1;
+}
+
+function sanitizeErrorText(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim().replace(/\s+/g, ' ');
+  return trimmed ? trimmed.slice(0, 200) : null;
+}
+
+function normalizeOriginList(rawOrigins) {
+  if (!Array.isArray(rawOrigins)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of rawOrigins) {
+    if (out.length >= MAX_LIST_ORIGINS) break;
+    if (!isStrictExactOrigin(item) || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+function normalizeTrustedListEntry(keyUrl, entry) {
+  const urlCheck = validateHttpsUrl(keyUrl);
+  if (!urlCheck.ok || !isPlainObject(entry)) return null;
+  if (!isValidKeyId(entry.publisherId)) return null;
+  const publisherName = sanitizePublisherName(entry.publisherName);
+  if (!publisherName) return null;
+  const publicKey = sanitizePublicJwk(entry.publicKey);
+  if (!publicKey) return null;
+  if (!Number.isSafeInteger(entry.sequence) || entry.sequence < 1) return null;
+  if (parseIsoTimestamp(entry.issuedAt) === null || parseIsoTimestamp(entry.expiresAt) === null) {
+    return null;
+  }
+  const origins = normalizeOriginList(entry.origins);
+  const subscribedAt =
+    typeof entry.subscribedAt === 'string' && parseIsoTimestamp(entry.subscribedAt) !== null
+      ? entry.subscribedAt
+      : nowIso();
+  const lastCheckedAt =
+    typeof entry.lastCheckedAt === 'string' && parseIsoTimestamp(entry.lastCheckedAt) !== null
+      ? entry.lastCheckedAt
+      : null;
+
+  return {
+    url: urlCheck.url,
+    publisherId: entry.publisherId,
+    publisherName,
+    publicKey,
+    sequence: entry.sequence,
+    issuedAt: entry.issuedAt,
+    expiresAt: entry.expiresAt,
+    origins,
+    subscribedAt,
+    lastCheckedAt,
+    lastError: sanitizeErrorText(entry.lastError)
+  };
 }
 
 export function createDefaultState() {
@@ -61,6 +126,7 @@ export function createDefaultState() {
     savedSites: [],
     grants: {},
     deniedOrigins: {},
+    trustedLists: {},
     contacts: {},
     history: []
   };
@@ -166,6 +232,17 @@ export function normalizeState(raw) {
     }
   }
 
+  if (isPlainObject(raw.trustedLists)) {
+    let count = 0;
+    for (const [key, entry] of Object.entries(raw.trustedLists)) {
+      if (count >= MAX_TRUSTED_LISTS) break;
+      const normalized = normalizeTrustedListEntry(key, entry);
+      if (!normalized || base.trustedLists[normalized.url]) continue;
+      base.trustedLists[normalized.url] = normalized;
+      count++;
+    }
+  }
+
   if (isPlainObject(raw.contacts)) {
     let count = 0;
     for (const [key, entry] of Object.entries(raw.contacts)) {
@@ -205,11 +282,109 @@ export function normalizeState(raw) {
   return base;
 }
 
-export function isOriginTrusted(state, rawOrigin) {
+function findActiveListsForOrigin(state, exactOrigin, nowMs) {
+  const listUrls = [];
+  const publisherNames = [];
+  const seenNames = new Set();
+  if (!state || !isPlainObject(state.trustedLists)) {
+    return { listUrls, publisherNames };
+  }
+  for (const list of Object.values(state.trustedLists)) {
+    if (!isPlainObject(list) || isListExpired(list, nowMs)) continue;
+    if (Array.isArray(list.origins) && list.origins.includes(exactOrigin)) {
+      listUrls.push(list.url);
+      if (list.publisherName && !seenNames.has(list.publisherName)) {
+        seenNames.add(list.publisherName);
+        publisherNames.push(list.publisherName);
+      }
+    }
+  }
+  return { listUrls, publisherNames };
+}
+
+function isOriginInAnySubscribedList(state, exactOrigin) {
+  if (!state || !isPlainObject(state.trustedLists)) return false;
+  for (const list of Object.values(state.trustedLists)) {
+    if (isPlainObject(list) && Array.isArray(list.origins) && list.origins.includes(exactOrigin)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function effectiveTrustForOrigin(state, rawOrigin, nowMs = Date.now()) {
   const exactOrigin = parseExactOrigin(rawOrigin);
-  if (!exactOrigin || !state || !isPlainObject(state.grants)) return false;
-  const grant = state.grants[exactOrigin];
-  return Boolean(grant && grant.trusted === true);
+  if (!exactOrigin || !state) {
+    return { trusted: false, source: 'none', reason: 'Not trusted' };
+  }
+
+  if (isPlainObject(state.deniedOrigins) && state.deniedOrigins[exactOrigin]) {
+    const overridden = findActiveListsForOrigin(state, exactOrigin, nowMs);
+    return {
+      trusted: false,
+      source: 'denied',
+      reason: 'Removed locally',
+      listUrls: overridden.listUrls,
+      publisherNames: overridden.publisherNames
+    };
+  }
+
+  if (isPlainObject(state.grants) && state.grants[exactOrigin] && state.grants[exactOrigin].trusted === true) {
+    return {
+      trusted: true,
+      source: 'local',
+      reason: 'Trusted directly'
+    };
+  }
+
+  const matching = findActiveListsForOrigin(state, exactOrigin, nowMs);
+  if (matching.listUrls.length > 0) {
+    return {
+      trusted: true,
+      source: 'subscription',
+      listUrls: matching.listUrls,
+      publisherNames: matching.publisherNames,
+      reason: `Trusted via ${matching.publisherNames.join(', ')}`
+    };
+  }
+
+  return { trusted: false, source: 'none', reason: 'Not trusted' };
+}
+
+export function isOriginTrusted(state, rawOrigin, nowMs = Date.now()) {
+  return effectiveTrustForOrigin(state, rawOrigin, nowMs).trusted;
+}
+
+export function listAllTrustedOrigins(state, nowMs = Date.now()) {
+  if (!state) return [];
+  const seen = new Set();
+  const out = [];
+  const denied = isPlainObject(state.deniedOrigins) ? state.deniedOrigins : {};
+
+  if (isPlainObject(state.grants)) {
+    for (const [origin, grant] of Object.entries(state.grants)) {
+      if (grant && grant.trusted === true && !denied[origin] && !seen.has(origin)) {
+        seen.add(origin);
+        out.push(origin);
+      }
+    }
+  }
+
+  if (isPlainObject(state.trustedLists)) {
+    for (const list of Object.values(state.trustedLists)) {
+      if (!isPlainObject(list) || isListExpired(list, nowMs) || !Array.isArray(list.origins)) {
+        continue;
+      }
+      for (const origin of list.origins) {
+        if (!denied[origin] && !seen.has(origin)) {
+          seen.add(origin);
+          out.push(origin);
+        }
+      }
+    }
+  }
+
+  return out;
 }
 
 export function updatePreferences(state, patch) {
@@ -362,9 +537,15 @@ export function setSiteGrant(state, rawOrigin, _options = {}, clock) {
 
 export function revokeSiteGrant(state, rawOrigin, clock) {
   const exactOrigin = parseExactOrigin(rawOrigin);
-  if (!exactOrigin || !state.grants[exactOrigin]) {
+  if (!exactOrigin) {
     return { ok: false, error: 'Trusted site not found.', state };
   }
+  const hasLocalGrant = Boolean(state.grants && state.grants[exactOrigin]);
+  const inSubscribedList = isOriginInAnySubscribedList(state, exactOrigin);
+  if (!hasLocalGrant && !inSubscribedList) {
+    return { ok: false, error: 'Trusted site not found.', state };
+  }
+
   const grants = { ...state.grants };
   delete grants[exactOrigin];
   const deniedOrigins = {
@@ -386,10 +567,112 @@ export function revokeSiteGrant(state, rawOrigin, clock) {
   };
 }
 
-export function listOriginsForHostname(state, hostname) {
+export function upsertTrustedList(state, rawUrl, verifiedList, options = {}, clock) {
+  const urlCheck = validateHttpsUrl(rawUrl);
+  if (!urlCheck.ok) {
+    return { ok: false, error: urlCheck.error };
+  }
+  if (!isPlainObject(verifiedList) || !isPlainObject(verifiedList.publisher)) {
+    return { ok: false, error: 'Invalid verified trusted list.' };
+  }
+
+  const existing = state.trustedLists && state.trustedLists[urlCheck.url];
+  if (!existing && Object.keys(state.trustedLists || {}).length >= MAX_TRUSTED_LISTS) {
+    return { ok: false, error: `Trusted lists are limited to ${MAX_TRUSTED_LISTS} subscriptions.` };
+  }
+
+  const now = nowIso(clock);
+  const candidate = normalizeTrustedListEntry(urlCheck.url, {
+    url: urlCheck.url,
+    publisherId: verifiedList.publisher.id,
+    publisherName: verifiedList.publisher.name,
+    publicKey: verifiedList.publisher.publicKey,
+    sequence: verifiedList.sequence,
+    issuedAt: verifiedList.issuedAt,
+    expiresAt: verifiedList.expiresAt,
+    origins: verifiedList.origins,
+    subscribedAt: existing ? existing.subscribedAt : options.subscribedAt || now,
+    lastCheckedAt: options.checkedAt || now,
+    lastError: null
+  });
+  if (!candidate) {
+    return { ok: false, error: 'Verified trusted list failed normalization.' };
+  }
+
+  const changed =
+    !existing ||
+    existing.sequence !== candidate.sequence ||
+    existing.publisherName !== candidate.publisherName ||
+    existing.expiresAt !== candidate.expiresAt ||
+    existing.origins.length !== candidate.origins.length ||
+    existing.origins.some((origin, idx) => origin !== candidate.origins[idx]);
+
+  return {
+    ok: true,
+    list: candidate,
+    changed,
+    state: {
+      ...state,
+      revision: changed ? nextRevision(state) : state.revision,
+      trustedLists: {
+        ...state.trustedLists,
+        [urlCheck.url]: candidate
+      }
+    }
+  };
+}
+
+export function recordTrustedListError(state, rawUrl, errorMessage, clock) {
+  const urlCheck = validateHttpsUrl(rawUrl);
+  const key = urlCheck.ok ? urlCheck.url : rawUrl;
+  const existing = state.trustedLists && state.trustedLists[key];
+  if (!existing) {
+    return { ok: false, error: 'Subscribed list not found.', state };
+  }
+
+  const updated = {
+    ...existing,
+    lastCheckedAt: nowIso(clock),
+    lastError: sanitizeErrorText(errorMessage) || 'Failed to refresh trusted list.'
+  };
+  return {
+    ok: true,
+    list: updated,
+    state: {
+      ...state,
+      trustedLists: {
+        ...state.trustedLists,
+        [key]: updated
+      }
+    }
+  };
+}
+
+export function removeTrustedList(state, rawUrl) {
+  const urlCheck = validateHttpsUrl(rawUrl);
+  const key = urlCheck.ok ? urlCheck.url : rawUrl;
+  const existing = state.trustedLists && state.trustedLists[key];
+  if (!existing) {
+    return { ok: false, error: 'Subscribed list not found.', state };
+  }
+
+  const trustedLists = { ...state.trustedLists };
+  delete trustedLists[key];
+  return {
+    ok: true,
+    removed: existing,
+    state: {
+      ...state,
+      revision: nextRevision(state),
+      trustedLists
+    }
+  };
+}
+
+export function listOriginsForHostname(state, hostname, nowMs = Date.now()) {
   const target = String(hostname || '').toLowerCase();
   if (!target) return [];
-  return Object.keys(state.grants).filter((origin) => extractHostname(origin) === target);
+  return listAllTrustedOrigins(state, nowMs).filter((origin) => extractHostname(origin) === target);
 }
 
 export function setGuestMode(state, enabled) {
@@ -404,9 +687,9 @@ export function setGuestMode(state, enabled) {
   };
 }
 
-export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilities) {
+export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilities, nowMs = Date.now()) {
   const exactOrigin = parseExactOrigin(rawOrigin);
-  if (!exactOrigin || state.guestMode || !isOriginTrusted(state, exactOrigin)) {
+  if (!exactOrigin || state.guestMode || !isOriginTrusted(state, exactOrigin, nowMs)) {
     return { status: 'denied', revision: sanitizeRevision(state && state.revision), selection: {} };
   }
 
@@ -539,7 +822,8 @@ export function importState(currentState, rawPayload) {
     revision: nextRevision(currentState),
     guestMode: currentState.guestMode,
     grants: currentState.grants,
-    deniedOrigins: currentState.deniedOrigins
+    deniedOrigins: currentState.deniedOrigins,
+    trustedLists: currentState.trustedLists
   });
 
   return {
@@ -548,7 +832,8 @@ export function importState(currentState, rawPayload) {
       ...imported,
       guestMode: currentState.guestMode,
       grants: currentState.grants,
-      deniedOrigins: currentState.deniedOrigins
+      deniedOrigins: currentState.deniedOrigins,
+      trustedLists: currentState.trustedLists
     }
   };
 }

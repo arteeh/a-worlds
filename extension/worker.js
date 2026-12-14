@@ -11,7 +11,8 @@ const controller = createController({
   permissions: chrome.permissions,
   scripting: chrome.scripting,
   tabs: chrome.tabs,
-  keyStore: createIndexedDbKeyStore()
+  keyStore: createIndexedDbKeyStore(),
+  fetch: typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -27,10 +28,12 @@ chrome.runtime.onInstalled.addListener(() => {
     chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
   }
   controller.reconcileScripts().catch(() => {});
+  controller.refreshTrustedLists().catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(() => {
   controller.reconcileScripts().catch(() => {});
+  controller.refreshTrustedLists().catch(() => {});
 });
 
 chrome.permissions.onRemoved.addListener(() => {

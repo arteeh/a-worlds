@@ -4,6 +4,7 @@ const LEGACY_RECORD_KEY = 'active';
 const GLB_MAGIC = 0x46546c67;
 const GLB_VERSION = 2;
 const CHUNK_JSON = 0x4e4f534a;
+const CHUNK_BIN = 0x004e4942;
 const MAX_NAME_LENGTH = 48;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -87,9 +88,6 @@ export function validateGlbHeader(input, maxBytes) {
   if (typeof maxBytes === 'number' && Number.isFinite(maxBytes) && bytes.byteLength > maxBytes) {
     return { ok: false, error: 'Avatar binary exceeds the configured byte limit.' };
   }
-  if ((bytes.byteLength % 4) !== 0) {
-    return { ok: false, error: 'Avatar GLB byte length must be 4-byte aligned.' };
-  }
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (dv.getUint32(0, true) !== GLB_MAGIC) {
     return { ok: false, error: 'Avatar file is not a binary glTF (GLB/VRM) file.' };
@@ -97,13 +95,26 @@ export function validateGlbHeader(input, maxBytes) {
   if (dv.getUint32(4, true) !== GLB_VERSION) {
     return { ok: false, error: 'Only glTF 2.0 GLB/VRM avatars are supported.' };
   }
-  if (dv.getUint32(8, true) !== bytes.byteLength) {
+  const hdrLen = dv.getUint32(8, true);
+  if (hdrLen < 20 || hdrLen > bytes.byteLength || (bytes.byteLength - hdrLen) > 3) {
     return { ok: false, error: 'Avatar GLB header length does not match file size.' };
   }
   const jsonLen = dv.getUint32(12, true);
   const jsonType = dv.getUint32(16, true);
-  if (jsonType !== CHUNK_JSON || jsonLen === 0 || (jsonLen % 4) !== 0 || 20 + jsonLen > bytes.byteLength) {
+  if (jsonType !== CHUNK_JSON || jsonLen === 0 || 20 + jsonLen > hdrLen) {
     return { ok: false, error: 'Avatar GLB JSON chunk header is malformed.' };
+  }
+  const binOffset = 20 + jsonLen;
+  if (binOffset < hdrLen) {
+    if (binOffset + 8 > hdrLen) {
+      return { ok: false, error: 'Avatar GLB BIN chunk header is truncated.' };
+    }
+    const binLen = dv.getUint32(binOffset, true);
+    const binType = dv.getUint32(binOffset + 4, true);
+    const binEnd = binOffset + 8 + binLen;
+    if (binType !== CHUNK_BIN || binEnd > bytes.byteLength || binEnd > hdrLen || (bytes.byteLength - binEnd) > 3) {
+      return { ok: false, error: 'Avatar GLB BIN chunk header is malformed.' };
+    }
   }
   return { ok: true, bytes };
 }

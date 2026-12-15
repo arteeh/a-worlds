@@ -25,7 +25,8 @@ import {
   sanitizeShowPortals,
   sanitizeSnapAngle,
   sanitizeSpeed,
-  validateHttpsUrl
+  validateHttpsUrl,
+  validatePublicAvatarUrl
 } from './protocol.js';
 import {
   formatFingerprint,
@@ -42,7 +43,7 @@ import {
 } from './trusted-lists.js';
 
 export const STORAGE_KEY = 'awClientStateV1';
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 export const EXPORT_FORMAT = 'a-worlds-client-export';
 export const MAX_SAVED_SITES = 128;
 export const MAX_HISTORY_ITEMS = 50;
@@ -138,6 +139,11 @@ function sanitizeAvatarMeta(raw, clock) {
   };
   const stats = sanitizeAvatarStats(raw.stats);
   if (stats) out.stats = stats;
+  if (raw.url !== undefined && raw.url !== null) {
+    const urlCheck = validatePublicAvatarUrl(raw.url);
+    if (!urlCheck.ok) return null;
+    out.url = urlCheck.url;
+  }
   return out;
 }
 
@@ -190,11 +196,14 @@ export function normalizeState(raw) {
 
   if (Array.isArray(raw.avatars)) {
     const seenSha = new Set();
+    const seenUrl = new Set();
     for (const item of raw.avatars) {
       if (base.avatars.length >= MAX_AVATAR_LIST) break;
       const clean = sanitizeAvatarMeta(item);
       if (!clean || seenSha.has(clean.sha256)) continue;
+      if (clean.url && seenUrl.has(clean.url)) continue;
       seenSha.add(clean.sha256);
+      if (clean.url) seenUrl.add(clean.url);
       base.avatars.push(clean);
     }
   } else if (isPlainObject(raw.avatar)) {
@@ -430,7 +439,9 @@ export function addAvatarEntry(state, rawMeta, position = 'end', clock) {
     return { ok: false, error: 'Invalid avatar metadata.' };
   }
   const current = Array.isArray(state.avatars) ? state.avatars.slice() : [];
-  const existingIdx = current.findIndex((item) => item.sha256 === avatar.sha256);
+  const existingIdx = current.findIndex(
+    (item) => item.sha256 === avatar.sha256 || (avatar.url && item.url === avatar.url)
+  );
   if (existingIdx >= 0) {
     current[existingIdx] = avatar;
     if (position === 'start' && existingIdx > 0) {
@@ -456,6 +467,36 @@ export function addAvatarEntry(state, rawMeta, position = 'end', clock) {
       revision: nextRevision(state),
       avatar: current[0] || null,
       avatars: current
+    }
+  };
+}
+
+export function addAvatarUrlEntry(state, rawMeta, clock) {
+  if (!isPlainObject(rawMeta)) {
+    return { ok: false, error: 'Invalid avatar metadata.' };
+  }
+  const urlCheck = validatePublicAvatarUrl(rawMeta.url);
+  if (!urlCheck.ok) {
+    return { ok: false, error: urlCheck.error };
+  }
+  const avatar = sanitizeAvatarMeta({ ...rawMeta, url: urlCheck.url }, clock);
+  if (!avatar) {
+    return { ok: false, error: 'Invalid avatar metadata.' };
+  }
+  const current = Array.isArray(state.avatars) ? state.avatars : [];
+  const filtered = current.filter(
+    (item) => item.sha256 !== avatar.sha256 && item.url !== avatar.url
+  );
+  const next = [avatar, ...filtered].slice(0, MAX_AVATAR_LIST);
+  return {
+    ok: true,
+    avatar,
+    avatars: next,
+    state: {
+      ...state,
+      revision: nextRevision(state),
+      avatar: next[0] || null,
+      avatars: next
     }
   };
 }
@@ -907,6 +948,7 @@ export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilitie
         updatedAt: item.updatedAt
       };
       if (item.stats) entry.stats = item.stats;
+      if (item.url) entry.url = item.url;
       return entry;
     });
     if (state.avatar && isPlainObject(avatarPayload) && avatarPayload.sha256 === state.avatar.sha256) {
@@ -1038,6 +1080,7 @@ export function importState(currentState, rawPayload) {
     rawPayload.schemaVersion !== 2 &&
     rawPayload.schemaVersion !== 3 &&
     rawPayload.schemaVersion !== 4 &&
+    rawPayload.schemaVersion !== 5 &&
     rawPayload.schemaVersion !== SCHEMA_VERSION
   ) {
     return { ok: false, error: 'Unsupported backup schema version.' };

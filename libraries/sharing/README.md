@@ -9,8 +9,8 @@ Local GLB/VRM avatar fallback list, viewer-controlled performance limit, and aut
   - **Trusted sites with A-Worlds Helper:** Persists your ordered avatar binaries in extension IndexedDB via chunked IPC (`window.AWorldsClient.addAvatar` / `removeAvatar` / `reorderAvatars` / `clearAvatars`) and syncs both your avatar list and `maxPeerAvatarBytes` preference across open trusted tabs.
   - **Guest / extension-free / solo sites:** Persists your ordered avatar list in site-local IndexedDB (`aw-avatar-local-v1`) and your peer size limit in `localStorage` (`aw-sharing:peer-limit:v1`), falling back cleanly to in-memory session storage on unavailable IndexedDB or `QuotaExceededError`.
 - **Automatic peer negotiation (wire protocol v3, backward-compatible with v2):**
-  - Announces `{ v: 3, t: 'avatars', list: [{ sha256, bytes, chunks, chunkSize }, ...] }` (or `{ v: 3, t: 'guest' }`) to current peers, late joiners, and on reconnect.
-  - Receivers inspect the announced list locally against their `maxPeerAvatarBytes` limit, pick the first fitting fallback without downloading oversized variants, request `{ v: 3, t: 'req', sha256 }`, receive paced chunks, verify `sha256` and structural safety, and apply via `blob:` URL.
+  - Announces `{ v: 3, t: 'avatars', list: [{ sha256, bytes, chunks, chunkSize, url? }, ...] }` (or `{ v: 3, t: 'guest' }`) to current peers, late joiners, and on reconnect.
+  - Receivers inspect the announced list locally against their `maxPeerAvatarBytes` limit, pick the first fitting fallback without downloading oversized variants, fetch directly over HTTPS when a valid public `url` is announced (enforcing streamed byte cap and exact `sha256`), or silently fall back to WebRTC P2P chunks (`{ v: 3, t: 'req', sha256 }`) if direct fetch fails, then verify `sha256` and structural safety and apply via `blob:` URL.
 
 ## Dependencies
 
@@ -22,10 +22,11 @@ Local GLB/VRM avatar fallback list, viewer-controlled performance limit, and aut
 | --- | --- | --- | --- |
 | `rig` | `string` | `#rig` | Selector for the local rig carrying `aw-avatar`. |
 | `chunkIntervalMs` | `int` | `10` | Minimum delay between outgoing chunk bursts to avoid interfering with voice. |
+| `allowLocalhost` | `boolean` | `false` | Allow loopback avatar URLs for local QA testing only. |
 
 ## Wire Protocol (`v: 3`, `kind: 'avatar'`)
 
-- `{ v: 3, t: 'avatars', list: [{ sha256, bytes, chunks, chunkSize }, ...] }` — ordered candidate list of stripped local GLB/VRM avatars (primary first, fallbacks after). Legacy `{ v: 2, t: 'avatar', ... }` announcements are also accepted.
+- `{ v: 3, t: 'avatars', list: [{ sha256, bytes, chunks, chunkSize, url? }, ...] }` — ordered candidate list of local or hosted GLB/VRM avatars (primary first, fallbacks after). Hosted entries include `url` and `chunks: 0` when bytes are not cached in memory. Legacy `{ v: 2, t: 'avatar', ... }` announcements are also accepted.
 - `{ v: 3, t: 'guest' }` — announcement of guest robot fallback.
 - `{ v: 3, t: 'req', sha256 }` — request for the specific avatar digest chosen by the receiver.
 - `{ v: 3, t: 'chunk', sha256, i, n, b64 }` — paced base64 chunk (`<= 12 KiB` JSON payload, default 8 KiB raw chunk).
@@ -37,6 +38,9 @@ Local GLB/VRM avatar fallback list, viewer-controlled performance limit, and aut
 - `addLocalAvatarFile(file)` / `addLocalAvatarFiles(files)` / `addLocalAvatarBytes(bytes, name?)` — validates, strips, appends to the avatar list, persists, and announces.
 - `removeLocalAvatar(sha256)` — removes a single avatar from the list.
 - `reorderLocalAvatars(fromIndex, toIndex)` — moves an avatar to a new priority slot.
+- `wearAvatarFromUrl(url, options?)` — fetches, validates, sanitizes, and wears a public `https://` GLB/VRM ephemerally without modifying the saved list.
+- `saveAvatarFromUrl(url, options?)` — fetches, validates, sanitizes, wears, and persists a public `https://` GLB/VRM at slot `#1` (via Helper `addAvatarUrl` when trusted, or metadata+url in local IndexedDB).
+- `hasSavedAvatarUrl(url)` / `isWearingUrl(url)` — synchronous helpers checking whether a public avatar URL is saved or currently worn.
 - `useGuest()` — clears the local avatar list, resets to guest robot, and announces `{ v: 3, t: 'guest' }`.
 - `setMaxPeerAvatarBytes(bytes)` / `getMaxPeerAvatarBytes()` — updates or reads the viewer's max remote avatar size (`-1` for Unlimited, `0` for Guest only, positive integer bytes).
 - `getState()` — returns `{ localAvatar, localAvatars, maxPeerAvatarBytes, skippedByLimit, loaded, incomingCount, incomingQueued, outgoingCount, outgoingQueued, isProcessing, storageNotice, lastError }`.

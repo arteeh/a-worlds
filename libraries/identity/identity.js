@@ -1763,7 +1763,7 @@
 
     function buildMenuItems(menuArg) {
       const menu = menuArg || (scene && scene.components && scene.components['aw-menu']) || null;
-      let localStatusText = 'Browsing as guest · Sign in with the A-Worlds extension.';
+      let localStatusText = 'Browsing as guest · Sign in with the browser extension.';
       if (local.active) {
         if (local.profile && local.profile.name) {
           const mono = profileMonogram(local.profile.name, local.keyId);

@@ -2173,7 +2173,7 @@
       btn.type = 'button';
       btn.className = 'aw-menu-toggle-btn';
       btn.textContent = 'Menu';
-      btn.setAttribute('aria-label', 'Open A-Worlds menu');
+      btn.setAttribute('aria-label', 'Open menu');
       btn.setAttribute('aria-expanded', 'false');
       btn.style.position = 'fixed';
       btn.style.top = 'auto';

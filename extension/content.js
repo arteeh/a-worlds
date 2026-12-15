@@ -180,7 +180,7 @@
 
     if (data.type === MSG_MUTATE) {
       if (typeof data.nonce !== 'string' || !NONCE_RE.test(data.nonce)) return;
-      const isUploadAction = data.action === 'upload-avatar-chunk' || data.action === 'add-avatar' || data.action === 'set-avatar';
+      const isUploadAction = data.action === 'upload-avatar-chunk' || data.action === 'add-avatar' || data.action === 'add-avatar-url' || data.action === 'set-avatar';
       if (!hasUserGesture(isUploadAction ? UPLOAD_GESTURE_WINDOW_MS : GESTURE_WINDOW_MS)) {
         postToPage({
           type: MSG_MUTATE_REPLY,

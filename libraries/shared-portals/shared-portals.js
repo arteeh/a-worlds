@@ -760,7 +760,8 @@
     },
 
     _handlePortalPlaced: function (detail) {
-      if (this._rememberOnConfirm && detail && !detail.isRemote) {
+      if (!detail || detail.isStatic) return;
+      if (this._rememberOnConfirm && !detail.isRemote) {
         this._rememberOnConfirm = false;
         this._rememberAudience(detail.audience);
       }
@@ -805,7 +806,7 @@
     },
 
     _handlePortalDismissed: function (detail) {
-      if (!detail) return;
+      if (!detail || detail.isStatic) return;
 
       if (detail.isRemote) {
         if (detail.remoteKey) {

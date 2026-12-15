@@ -17,6 +17,14 @@
   const RAD2DEG = 180 / Math.PI;
   const MAX_URL_LENGTH = 2048;
   const MAX_TITLE_LENGTH = 48;
+  const MAX_SUBTITLE_LENGTH = 64;
+  const MAX_NAME_LENGTH = 48;
+  const VR_PROBE_TIMEOUT_MS = 2000;
+  const VR_PROBE_UNKNOWN_TTL_MS = 300000;
+  const VR_PROBE_CACHE_LIMIT = 48;
+  const NON_VR_WARNING_TEXT = "This is a regular website, not a VR site. Entering will leave VR and you won't have access to the menu until you visit a VR site again.";
+  const UNKNOWN_VR_WARNING_TEXT = "This site may not support VR. Entering may leave VR and you won't have access to the menu until you visit a VR site again.";
+  let EMPTY_PREVIEW_TEXTURE = null;
   const CONTROL_CHARS_RE = /[\p{Cc}]/u;
   const WHITESPACE_RE = /\s/;
   const LOOPBACK_HOSTS = {
@@ -97,6 +105,10 @@
     'uniform float uSelected;',
     'uniform float uOpacity;',
     'uniform float uSeed;',
+    'uniform sampler2D uPreviewMap;',
+    'uniform float uHasPreview;',
+    'uniform float uPreviewAspect;',
+    'uniform float uPortalAspect;',
     'varying vec2 vUv;',
     'varying vec3 vViewLocal;',
     'float hash21(vec2 p) {',
@@ -169,6 +181,34 @@
     '  col += mix(uColorA, uColorCore, 0.35) * innerRim * innerRim * 0.76 * innerPulse;',
     '  col *= 1.0 + uHover * 0.18 + uSelected * 0.14;',
     '  float alpha = edgeMask * mix(0.88, 0.98, innerRim) * uOpacity;',
+    '  if (uHasPreview > 0.001) {',
+    '    float pAng = atan(p.y, p.x);',
+    '    float pEdge = smoothstep(0.64, 1.0, r);',
+    '    float pSwirl = pAng + pEdge * pEdge * (1.15 + 0.25 * sin(uTime * 0.7)) + uTime * 0.28 * pEdge * pEdge;',
+    '    vec2 pq = vec2(cos(pSwirl), sin(pSwirl)) * r * 0.5 + 0.5;',
+    '    if (!gl_FrontFacing) {',
+    '      pq.x = 1.0 - pq.x;',
+    '    }',
+    '    float k = uPortalAspect / max(uPreviewAspect, 0.01);',
+    '    if (k < 1.0) {',
+    '      pq.x = (pq.x - 0.5) * k + 0.5;',
+    '    } else {',
+    '      pq.y = (pq.y - 0.5) / k + 0.5;',
+    '    }',
+    '    vec2 pShift = clamp(vd.xy / max(abs(vd.z), 0.35), -1.0, 1.0) * 0.045;',
+    '    if (!gl_FrontFacing) {',
+    '      pShift.x = -pShift.x;',
+    '    }',
+    '    pq = clamp(pq - pShift, vec2(0.002), vec2(0.998));',
+    '    vec3 img = texture2D(uPreviewMap, pq).rgb;',
+    '    float streak = pow(0.5 + 0.5 * sin(pAng * 7.0 - uTime * 2.2 + r * 16.0), 5.0) * pEdge;',
+    '    vec3 pCol = mix(img, uColorA * 0.62, pEdge * 0.54) + mix(uColorA, uColorCore, 0.35) * streak * 0.52;',
+    '    pCol += mix(uColorA, uColorCore, 0.4) * smoothstep(0.84, 1.0, r) * (0.85 + uHover * 0.45 + uSelected * 0.35);',
+    '    pCol *= 0.96 + 0.04 * sin(uTime * 2.6 + r * 18.0);',
+    '    pCol += uColorA * (uHover * 0.12 + uSelected * 0.10);',
+    '    col = mix(col, pCol, uHasPreview);',
+    '    alpha = mix(alpha, edgeMask * mix(0.97, 1.0, pEdge) * uOpacity, uHasPreview);',
+    '  }',
     '  gl_FragColor = vec4(col, alpha);',
     '}'
   ].join('\n');
@@ -543,6 +583,39 @@
     };
   }
 
+  function getEmptyPreviewTexture() {
+    if (!EMPTY_PREVIEW_TEXTURE && THREE && THREE.DataTexture) {
+      EMPTY_PREVIEW_TEXTURE = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+      EMPTY_PREVIEW_TEXTURE.needsUpdate = true;
+    }
+    return EMPTY_PREVIEW_TEXTURE;
+  }
+
+  function resolveAssetUrl(rawUrl, allowLocalhost) {
+    if (typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.length > MAX_URL_LENGTH) return null;
+    if (CONTROL_CHARS_RE.test(trimmed) || WHITESPACE_RE.test(trimmed)) return null;
+    let parsed;
+    try {
+      const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : undefined;
+      parsed = base ? new URL(trimmed, base) : new URL(trimmed);
+    } catch {
+      return null;
+    }
+    if (parsed.username || parsed.password) return null;
+    const proto = parsed.protocol.toLowerCase();
+    const host = (parsed.hostname || '').toLowerCase();
+    if (proto === 'https:') return parsed.href;
+    if (proto === 'http:') {
+      const sameOrigin = typeof window !== 'undefined' && window.location && parsed.origin === window.location.origin;
+      if (sameOrigin || (allowLocalhost && LOOPBACK_HOSTS[host] === true)) {
+        return parsed.href;
+      }
+    }
+    return null;
+  }
+
   function sanitizeTitle(rawTitle, fallback) {
     if (typeof rawTitle !== 'string') {
       return fallback || 'Portal';
@@ -555,6 +628,83 @@
       cleaned = cleaned.slice(0, MAX_TITLE_LENGTH - 1).trim() + '\u2026';
     }
     return cleaned;
+  }
+
+  function sanitizeSubtitle(rawSubtitle) {
+    if (typeof rawSubtitle !== 'string') return '';
+    let cleaned = rawSubtitle.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    if (!cleaned) return '';
+    if (cleaned.length > MAX_SUBTITLE_LENGTH) {
+      cleaned = cleaned.slice(0, MAX_SUBTITLE_LENGTH - 1).trim() + '\u2026';
+    }
+    return cleaned;
+  }
+
+  function sanitizeName(rawName) {
+    if (typeof rawName !== 'string') return '';
+    let cleaned = rawName.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    if (!cleaned) return '';
+    if (cleaned.length > MAX_NAME_LENGTH) {
+      cleaned = cleaned.slice(0, MAX_NAME_LENGTH).trim();
+    }
+    return cleaned;
+  }
+
+  function normalizeVrOption(raw) {
+    if (raw === true) return 'true';
+    if (raw === false) return 'false';
+    if (typeof raw === 'string') {
+      const lower = raw.trim().toLowerCase();
+      if (lower === 'true') return 'true';
+      if (lower === 'false') return 'false';
+    }
+    return 'auto';
+  }
+
+  function normalizeModelOption(raw) {
+    if (typeof raw !== 'string') return 'auto';
+    const trimmed = raw.trim();
+    if (!trimmed) return 'auto';
+    const lower = trimmed.toLowerCase();
+    if (lower === 'auto' || lower === 'procedural') return lower;
+    return trimmed;
+  }
+
+  function normalizeWalkEntryOption(raw) {
+    if (typeof raw !== 'string') return '';
+    const lower = raw.trim().toLowerCase();
+    if (lower === 'confirm' || lower === 'direct' || lower === 'off') return lower;
+    return '';
+  }
+
+  function normalizeSizeOption(raw) {
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num <= 0) return 1;
+    return Math.max(0.25, Math.min(6, num));
+  }
+
+  function getVrWarningText(vrStatus) {
+    if (vrStatus === 'non-vr') return NON_VR_WARNING_TEXT;
+    if (vrStatus === 'unknown') return UNKNOWN_VR_WARNING_TEXT;
+    return '';
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth) {
+    if (!text) return [];
+    const words = String(text).split(/\s+/);
+    const lines = [];
+    let current = '';
+    for (let i = 0; i < words.length; i++) {
+      const next = current ? current + ' ' + words[i] : words[i];
+      if (ctx.measureText(next).width <= maxWidth || !current) {
+        current = next;
+      } else {
+        lines.push(current);
+        current = words[i];
+      }
+    }
+    if (current) lines.push(current);
+    return lines;
   }
 
   function sanitizeOwnerLabel(rawOwner, fallback) {
@@ -740,20 +890,24 @@
 
     ctx.font = '600 36px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
     let headline = data.title || 'Portal';
-    if (data.ownerLabel) {
-      headline = headline + ' \u00b7 ' + data.ownerLabel;
-    } else if (data.isShared && data.audienceLabel) {
-      headline = headline + ' \u00b7 ' + data.audienceLabel;
+    if (!data.isStatic) {
+      if (data.ownerLabel) {
+        headline = headline + ' \u00b7 ' + data.ownerLabel;
+      } else if (data.isShared && data.audienceLabel) {
+        headline = headline + ' \u00b7 ' + data.audienceLabel;
+      }
     }
     ctx.fillStyle = '#f5f9ff';
     ctx.fillText(truncateText(ctx, headline, boxW - 56), w * 0.5, padY + boxH * 0.35);
 
-    ctx.font = '500 24px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    let subline = data.origin || '';
-    if (data.expiringSoon && data.countdown) {
+    ctx.font = data.subtitle
+      ? '500 24px system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
+      : '500 24px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    let subline = data.subtitle || data.origin || '';
+    if (!data.isStatic && data.expiringSoon && data.countdown) {
       subline = subline + ' \u00b7 ' + data.countdown;
     }
-    ctx.fillStyle = data.expiringSoon ? '#ffc175' : (data.accent || '#a4ffe8');
+    ctx.fillStyle = !data.isStatic && data.expiringSoon ? '#ffc175' : (data.accent || '#a4ffe8');
     ctx.fillText(truncateText(ctx, subline, boxW - 56), w * 0.5, padY + boxH * 0.71);
   }
 
@@ -790,39 +944,65 @@
     ctx.strokeStyle = data.accent || COLOR_VALID;
     ctx.stroke();
 
+    const showBadge = !data.isStatic && Boolean(data.audienceLabel);
     ctx.font = '700 38px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
     ctx.fillStyle = '#f2f7ff';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    const titleText = truncateText(ctx, data.title || 'Portal', w - 250);
+    const titleText = truncateText(ctx, data.title || 'Portal', showBadge ? w - 250 : w - 76);
     ctx.fillText(titleText, 38, 60);
 
-    const badgeLabel = data.audienceLabel || 'Only me';
-    const isSharedBadge = Boolean(data.isShared);
-    ctx.font = '600 24px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    const badgeW = Math.max(122, ctx.measureText(badgeLabel).width + 36);
-    drawRoundedRect(ctx, w - badgeW - 34, 36, badgeW, 44, 22);
-    ctx.fillStyle = isSharedBadge ? 'rgba(99, 179, 255, 0.20)' : 'rgba(94, 245, 207, 0.16)';
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = isSharedBadge ? 'rgba(99, 179, 255, 0.65)' : 'rgba(94, 245, 207, 0.55)';
-    ctx.stroke();
-    ctx.fillStyle = isSharedBadge ? '#bfe0ff' : '#9fffe4';
-    ctx.textAlign = 'center';
-    ctx.fillText(badgeLabel, w - badgeW / 2 - 34, 59);
+    if (showBadge) {
+      const badgeLabel = data.audienceLabel;
+      const isSharedBadge = Boolean(data.isShared);
+      ctx.font = '600 24px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+      const badgeW = Math.max(122, ctx.measureText(badgeLabel).width + 36);
+      drawRoundedRect(ctx, w - badgeW - 34, 36, badgeW, 44, 22);
+      ctx.fillStyle = isSharedBadge ? 'rgba(99, 179, 255, 0.20)' : 'rgba(94, 245, 207, 0.16)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = isSharedBadge ? 'rgba(99, 179, 255, 0.65)' : 'rgba(94, 245, 207, 0.55)';
+      ctx.stroke();
+      ctx.fillStyle = isSharedBadge ? '#bfe0ff' : '#9fffe4';
+      ctx.textAlign = 'center';
+      ctx.fillText(badgeLabel, w - badgeW / 2 - 34, 59);
+    }
 
     ctx.textAlign = 'left';
     ctx.font = '700 32px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillStyle = COLOR_VALID;
     ctx.fillText(data.origin || '', 38, 120, w - 76);
 
+    let nextY = 152;
+    if (data.warningText) {
+      ctx.font = '600 23px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+      const lines = wrapCanvasText(ctx, data.warningText, w - 128);
+      const lineH = 30;
+      const boxH = Math.max(66, lines.length * lineH + 24);
+      drawRoundedRect(ctx, 36, nextY, w - 72, boxH, 16);
+      ctx.fillStyle = 'rgba(255, 176, 59, 0.20)';
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(255, 184, 77, 0.82)';
+      ctx.stroke();
+      ctx.fillStyle = '#ffb84d';
+      ctx.font = '700 28px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+      ctx.fillText('\u26a0', 52, nextY + 30);
+      ctx.fillStyle = '#ffe4b5';
+      ctx.font = '600 23px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+      for (let i = 0; i < lines.length; i++) {
+        ctx.fillText(lines[i], 88, nextY + 28 + i * lineH);
+      }
+      nextY += boxH + 12;
+    }
+
     if (data.statusText) {
-      drawRoundedRect(ctx, 36, 152, w - 72, 46, 14);
+      drawRoundedRect(ctx, 36, nextY, w - 72, 46, 14);
       ctx.fillStyle = data.isInvalid ? 'rgba(255, 72, 94, 0.22)' : 'rgba(94, 245, 207, 0.16)';
       ctx.fill();
       ctx.font = '600 25px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
       ctx.fillStyle = data.isInvalid ? '#ff9aa4' : '#b7ffea';
-      ctx.fillText(truncateText(ctx, data.statusText, w - 104), 52, 176);
+      ctx.fillText(truncateText(ctx, data.statusText, w - 104), 52, nextY + 24);
     }
 
     if (data.hintText) {
@@ -960,7 +1140,11 @@
         uHover: { value: 0 },
         uSelected: { value: 0 },
         uOpacity: { value: 1 },
-        uSeed: { value: seed }
+        uSeed: { value: seed },
+        uPreviewMap: { value: getEmptyPreviewTexture() },
+        uHasPreview: { value: 0 },
+        uPreviewAspect: { value: 0.75 },
+        uPortalAspect: { value: PORTAL_WIDTH / PORTAL_HEIGHT }
       },
       vertexShader: PORTAL_COMMON_VERT,
       fragmentShader: PORTAL_INTERIOR_FRAG,
@@ -1122,6 +1306,7 @@
 
     return {
       group,
+      interiorMat,
       materials: [interiorMat, rimMat, tubeMat, groundMat, sparkMat]
     };
   }
@@ -1238,6 +1423,8 @@
       '.aw-portals-link{color:#7cffd5;text-decoration:underline;font-size:13px;font-weight:600;word-break:break-all;}',
       '.aw-portals-link:hover{color:#c2ffec;}',
       '.aw-portals-toast{position:fixed;top:18px;left:50%;transform:translateX(-50%);pointer-events:auto;background:rgba(13,21,34,0.95);border:1px solid rgba(94,245,207,0.45);border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:13px;box-shadow:0 10px 28px rgba(0,0,0,0.4);max-width:min(92vw,540px);}',
+      '.aw-portals-warning{background:rgba(255,176,59,0.14);border:1px solid rgba(255,184,77,0.68);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45;color:#ffe2b0;display:flex;align-items:flex-start;gap:9px;}',
+      '.aw-portals-warning-icon{flex:0 0 auto;font-size:16px;line-height:1.25;color:#ffb84d;}',
       '.aw-portals-toast.is-error{border-color:rgba(255,72,94,0.65);color:#ffb3bc;}'
     ].join('\n');
     document.head.appendChild(style);
@@ -1282,8 +1469,13 @@
       this._portals = new Map();
       this._remoteKeyToId = new Map();
       this._glbCache = new Map();
+      this._vrProbeCache = new Map();
       this._activeFetches = new Set();
       this._gltfLoader = THREE && typeof THREE.GLTFLoader === 'function' ? new THREE.GLTFLoader() : null;
+      this._textureLoader = THREE && typeof THREE.TextureLoader === 'function' ? new THREE.TextureLoader() : null;
+      if (this._textureLoader && typeof this._textureLoader.setCrossOrigin === 'function') {
+        this._textureLoader.setCrossOrigin('anonymous');
+      }
       this._paletteBag = [];
       this._lastPaletteIndex = -1;
       this._audienceAdapter = null;
@@ -1328,7 +1520,8 @@
           title: detail.title,
           audience: detail.audience,
           ttl: detail.ttl,
-          color: detail.color
+          color: detail.color,
+          vr: detail.vr
         });
       };
 
@@ -1406,9 +1599,11 @@
       }
       this.closeConfirm();
       this.deselectPortal();
-      this.dismissAll('removed');
+      this.dismissAll('removed', { includeStatic: true });
       this._audienceAdapter = null;
       this._remoteKeyToId.clear();
+      this._vrProbeCache.clear();
+      this._textureLoader = null;
 
       this._glbCache.forEach(function (entry) {
         if (entry && entry.scene) {
@@ -1543,7 +1738,8 @@
       let next = portalsIter.next();
       while (!next.done) {
         const existing = next.value;
-        if (!existing.hidden && distXZ(point, existing.position) < this.data.portalClearance) {
+        const clearance = this.data.portalClearance * Math.max(1, existing.size || 1);
+        if (!existing.hidden && distXZ(point, existing.position) < clearance) {
           return { valid: false, reason: 'portal-overlap', message: REASON_MESSAGES['portal-overlap'] };
         }
         next = portalsIter.next();
@@ -1630,7 +1826,8 @@
       let next = portalsIter.next();
       while (!next.done) {
         const existing = next.value;
-        if (!(ignoreKey && existing.remoteKey === ignoreKey) && distXZ(snapped, existing.position) < this.data.portalClearance) {
+        const clearance = this.data.portalClearance * Math.max(1, existing.size || 1);
+        if (!(ignoreKey && existing.remoteKey === ignoreKey) && distXZ(snapped, existing.position) < clearance) {
           return { valid: false, reason: 'portal-overlap', message: REASON_MESSAGES['portal-overlap'] };
         }
         next = portalsIter.next();
@@ -1674,7 +1871,7 @@
     _countLocalPortals: function () {
       let count = 0;
       this._portals.forEach(function (p) {
-        if (!p.isRemote) count++;
+        if (!p.isRemote && !p.isStatic) count++;
       });
       return count;
     },
@@ -1714,7 +1911,15 @@
     getLocalPortals: function () {
       const list = [];
       this._portals.forEach(function (p) {
-        if (!p.isRemote) list.push(snapshotPortal(p));
+        if (!p.isRemote && !p.isStatic) list.push(snapshotPortal(p));
+      });
+      return list;
+    },
+
+    getStaticPortals: function () {
+      const list = [];
+      this._portals.forEach(function (p) {
+        if (p.isStatic) list.push(snapshotPortal(p));
       });
       return list;
     },
@@ -1752,7 +1957,8 @@
         url: portal.url,
         origin: portal.origin,
         title: portal.title,
-        isRemote: Boolean(portal.isRemote)
+        isRemote: Boolean(portal.isRemote),
+        isStatic: Boolean(portal.isStatic)
       });
       return true;
     },
@@ -1885,6 +2091,12 @@
           existing.el.setAttribute('position', existing.position.x + ' ' + existing.position.y + ' ' + existing.position.z);
           existing.el.setAttribute('rotation', '0 ' + (existing.rotationY * RAD2DEG) + ' 0');
         }
+        if (opts.vr !== undefined) {
+          existing.vr = normalizeVrOption(opts.vr);
+        }
+        if (changedOrigin || opts.vr !== undefined) {
+          this._initPortalVrStatus(existing);
+        }
         if (changedOrigin) {
           this._clearPortalCustomModel(existing);
           this._resolveCustomPortalModel(existing);
@@ -1909,6 +2121,7 @@
         position: pointCheck.point,
         rotationY: rotY,
         color: opts.color,
+        vr: normalizeVrOption(opts.vr),
         isRemote: true,
         ownerId,
         ownerLabel,
@@ -1925,6 +2138,164 @@
       const portal = this._portals.get(id);
       if (!portal || !portal.isRemote) return false;
       return this.dismissPortal(id, reason || 'remote-removed');
+    },
+
+    addStaticPortal: function (options) {
+      const opts = options || {};
+      const urlCheck = this.validateUrl(opts.url);
+      if (!urlCheck.ok) {
+        this._emitError(urlCheck.code, urlCheck.message, opts.url);
+        return { ok: false, code: urlCheck.code, message: urlCheck.message };
+      }
+
+      const rawPos = opts.position || {};
+      const position = {
+        x: Number.isFinite(rawPos.x) ? rawPos.x : 0,
+        y: Number.isFinite(rawPos.y) ? rawPos.y : this.data.groundY,
+        z: Number.isFinite(rawPos.z) ? rawPos.z : 0
+      };
+      const rotationY = Number.isFinite(opts.rotationY) ? opts.rotationY : 0;
+
+      const snap = this._createPortalRecord({
+        url: urlCheck.url,
+        origin: urlCheck.origin,
+        hostname: urlCheck.hostname,
+        displayPath: urlCheck.displayPath,
+        title: sanitizeTitle(opts.title, urlCheck.hostname),
+        subtitle: sanitizeSubtitle(opts.subtitle),
+        color: opts.color || null,
+        preview: typeof opts.preview === 'string' ? opts.preview.trim() : '',
+        size: normalizeSizeOption(opts.size),
+        vr: normalizeVrOption(opts.vr),
+        model: normalizeModelOption(opts.model),
+        walkEntry: normalizeWalkEntryOption(opts.walkEntry),
+        name: sanitizeName(opts.name),
+        audience: 'static',
+        audienceLabel: '',
+        ttl: Infinity,
+        isStatic: true,
+        position,
+        rotationY
+      });
+
+      return { ok: true, portal: snap };
+    },
+
+    updateStaticPortal: function (id, options) {
+      const portal = this._portals.get(id);
+      if (!portal || !portal.isStatic) {
+        return { ok: false, code: 'not-found', message: 'Static portal not found.' };
+      }
+      const opts = options || {};
+      let originChanged = false;
+      let modelChanged = false;
+      let previewChanged = false;
+      let vrChanged = false;
+
+      if (opts.url !== undefined) {
+        const urlCheck = this.validateUrl(opts.url);
+        if (!urlCheck.ok) {
+          this._emitError(urlCheck.code, urlCheck.message, opts.url);
+          return { ok: false, code: urlCheck.code, message: urlCheck.message };
+        }
+        const urlChanged = portal.url !== urlCheck.url;
+        originChanged = portal.origin !== urlCheck.origin;
+        portal.url = urlCheck.url;
+        portal.origin = urlCheck.origin;
+        portal.hostname = urlCheck.hostname;
+        portal.displayPath = urlCheck.displayPath;
+        if (urlChanged && this._confirmPortalId === portal.id) {
+          this.closeConfirm();
+        }
+      }
+
+      if (opts.title !== undefined) {
+        portal.title = sanitizeTitle(opts.title, portal.hostname);
+      }
+      if (opts.subtitle !== undefined) {
+        portal.subtitle = sanitizeSubtitle(opts.subtitle);
+      }
+      if (opts.name !== undefined) {
+        portal.name = sanitizeName(opts.name);
+      }
+      if (opts.walkEntry !== undefined) {
+        portal.walkEntry = normalizeWalkEntryOption(opts.walkEntry);
+      }
+      if (opts.size !== undefined) {
+        const nextSize = normalizeSizeOption(opts.size);
+        if (nextSize !== portal.size) {
+          portal.size = nextSize;
+          if (portal.el) {
+            portal.el.setAttribute('scale', nextSize + ' ' + nextSize + ' ' + nextSize);
+          }
+        }
+      }
+      if (opts.position && Number.isFinite(opts.position.x) && Number.isFinite(opts.position.y) && Number.isFinite(opts.position.z)) {
+        const moved = distXZ(portal.position, opts.position) > 0.25;
+        portal.position = { x: opts.position.x, y: opts.position.y, z: opts.position.z };
+        if (portal.el) {
+          portal.el.setAttribute('position', portal.position.x + ' ' + portal.position.y + ' ' + portal.position.z);
+        }
+        if (moved) {
+          portal.wasOutside = false;
+          portal.lastLocalZ = null;
+        }
+      }
+      if (Number.isFinite(opts.rotationY)) {
+        portal.rotationY = opts.rotationY;
+        if (portal.el) {
+          portal.el.setAttribute('rotation', '0 ' + (portal.rotationY * RAD2DEG) + ' 0');
+        }
+      }
+      if (opts.color !== undefined) {
+        const nextPalette = this._pickPortalPalette(opts.color || null);
+        if (nextPalette.primary !== portal.color) {
+          portal.palette = nextPalette;
+          portal.color = nextPalette.primary;
+          this._applyPortalPaletteColors(portal, nextPalette);
+        }
+      }
+      if (opts.preview !== undefined) {
+        const nextPreview = typeof opts.preview === 'string' ? opts.preview.trim() : '';
+        if (nextPreview !== portal.preview) {
+          portal.preview = nextPreview;
+          previewChanged = true;
+        }
+      }
+      if (opts.model !== undefined) {
+        const nextModel = normalizeModelOption(opts.model);
+        if (nextModel !== portal.model) {
+          portal.model = nextModel;
+          modelChanged = true;
+        }
+      }
+      if (opts.vr !== undefined) {
+        const nextVr = normalizeVrOption(opts.vr);
+        if (nextVr !== portal.vr) {
+          portal.vr = nextVr;
+          vrChanged = true;
+        }
+      }
+
+      if (previewChanged) {
+        this._loadPortalPreview(portal);
+      }
+      if (originChanged || vrChanged) {
+        this._initPortalVrStatus(portal);
+      }
+      if (originChanged || modelChanged || (previewChanged && portal.model === 'auto')) {
+        this._clearPortalCustomModel(portal);
+        this._resolveCustomPortalModel(portal);
+      }
+
+      this._refreshPortalCard(portal, Date.now());
+      return { ok: true, portal: snapshotPortal(portal), updated: true };
+    },
+
+    removeStaticPortal: function (id) {
+      const portal = this._portals.get(id);
+      if (!portal || !portal.isStatic) return false;
+      return this.dismissPortal(id, 'static-removed', { force: true });
     },
 
     startPlacement: function (options) {
@@ -1988,6 +2359,7 @@
         displayPath: urlCheck.displayPath,
         title,
         color: opts.color || null,
+        vr: normalizeVrOption(opts.vr),
         audience: audienceCheck.audience,
         audienceLabel: audienceCheck.label,
         ttl: ttlSec,
@@ -2077,6 +2449,7 @@
         displayPath: state.displayPath,
         title: state.title,
         color: state.color,
+        vr: state.vr,
         audience: state.audience,
         audienceLabel: state.audienceLabel,
         ttl: state.ttl,
@@ -2133,6 +2506,7 @@
         displayPath: urlCheck.displayPath,
         title: sanitizeTitle(opts.title, urlCheck.hostname),
         color: opts.color || null,
+        vr: normalizeVrOption(opts.vr),
         audience: audienceCheck.audience,
         audienceLabel: audienceCheck.label,
         ttl: ttlSec,
@@ -2151,8 +2525,9 @@
       }
       this.closeConfirm();
       this._confirmPortalId = id;
+      this._confirmMethod = method || 'portal';
       this._emit('aw-portal-confirm-change', { open: true });
-      this._renderConfirmDialog(portal, method || 'portal', false, null);
+      this._renderConfirmDialog(portal, this._confirmMethod, false, null);
       if (this._isInVR()) {
         this._showVRConfirmPanel(portal);
       }
@@ -2162,6 +2537,7 @@
     closeConfirm: function () {
       if (this._confirmPortalId) this._emit('aw-portal-confirm-change', { open: false });
       this._confirmPortalId = null;
+      this._confirmMethod = null;
       this._clearConfirmDialog();
       this._destroyVRConfirmPanel();
     },
@@ -2200,7 +2576,12 @@
           origin: portal.origin,
           title: portal.title,
           audience: portal.audience,
-          method
+          method,
+          isStatic: Boolean(portal.isStatic),
+          vr: portal.vr,
+          vrStatus: portal.vrStatus,
+          name: portal.name || '',
+          color: portal.color
         }
       });
 
@@ -2251,11 +2632,15 @@
       return Promise.resolve(performNav());
     },
 
-    dismissPortal: function (id, reason) {
+    dismissPortal: function (id, reason, options) {
       const portal = this._portals.get(id);
       if (!portal) return false;
+      const force = Boolean(options && options.force === true);
+      if (portal.isStatic && !force) return false;
 
       portal.modelToken++;
+      portal.previewToken++;
+      portal.vrProbeToken++;
       if (this._confirmPortalId === id) {
         this.closeConfirm();
       }
@@ -2276,6 +2661,7 @@
       }
 
       this._clearPortalCustomModel(portal);
+      this._clearPortalPreview(portal);
       if (portal.proceduralVisuals && portal.proceduralVisuals.group) {
         disposeObject3D(portal.proceduralVisuals.group, false);
       }
@@ -2314,17 +2700,33 @@
         dismissDetail.ownerId = portal.ownerId;
         dismissDetail.remoteKey = portal.remoteKey;
       }
+      if (portal.isStatic) {
+        dismissDetail.isStatic = true;
+      }
       this._emit('aw-portal-dismissed', dismissDetail);
 
       return true;
     },
 
-    dismissAll: function (reason) {
-      const ids = Array.from(this._portals.keys());
-      for (let i = 0; i < ids.length; i++) {
-        this.dismissPortal(ids[i], reason || 'api');
+    dismissAll: function (reason, options) {
+      let dismissReason = reason;
+      let opts = options;
+      if (reason && typeof reason === 'object') {
+        opts = reason;
+        dismissReason = opts.reason || 'api';
       }
-      return ids.length;
+      const includeStatic = Boolean(opts && opts.includeStatic === true);
+      const ids = Array.from(this._portals.keys());
+      let dismissed = 0;
+      for (let i = 0; i < ids.length; i++) {
+        const portal = this._portals.get(ids[i]);
+        if (!portal) continue;
+        if (portal.isStatic && !includeStatic) continue;
+        if (this.dismissPortal(ids[i], dismissReason || 'api', includeStatic ? { force: true } : null)) {
+          dismissed++;
+        }
+      }
+      return dismissed;
     },
 
     tick: function (time, delta) {
@@ -2756,7 +3158,8 @@
       portal.modelSource = source;
       portal.modelUrl = url;
       if (portal.selectionHalo && portal.selectionHalo.material) {
-        portal.selectionHalo.material.uniforms.uColor.value.copy(hexToVec3(COLOR_VALID));
+        const haloColor = portal.isStatic && portal.palette ? portal.palette.primary : COLOR_VALID;
+        portal.selectionHalo.material.uniforms.uColor.value.copy(hexToVec3(haloColor));
       }
       this._refreshPortalCard(portal, Date.now());
 
@@ -2769,9 +3172,282 @@
       }
     },
 
+    _applyPortalPaletteColors: function (portal, palette) {
+      if (!portal || !palette) return;
+      const colorA = hexToVec3(palette.primary);
+      const colorB = hexToVec3(palette.secondary);
+      const colorCore = hexToVec3(palette.core);
+      if (portal.proceduralVisuals && portal.proceduralVisuals.materials) {
+        const mats = portal.proceduralVisuals.materials;
+        for (let i = 0; i < mats.length; i++) {
+          const u = mats[i].uniforms;
+          if (u.uColorA) u.uColorA.value.copy(colorA);
+          if (u.uColorB) u.uColorB.value.copy(colorB);
+          if (u.uColorCore) u.uColorCore.value.copy(colorCore);
+        }
+      }
+      if (portal.selectionHalo && portal.selectionHalo.material) {
+        portal.selectionHalo.material.uniforms.uColor.value.copy(colorA);
+      }
+      if (portal.enterTex) {
+        drawGlassPillTexture(portal.enterTex.ctx, 280, 96, 'Enter \u2192', 'rgba(18, 42, 46, 0.90)', palette.primary, '#eefcff');
+        portal.enterTex.texture.needsUpdate = true;
+      }
+    },
+
+    _clearPortalPreview: function (portal) {
+      if (!portal) return;
+      portal.previewToken++;
+      portal.previewLoaded = false;
+      portal.previewBlend = 0;
+      if (portal.proceduralVisuals && portal.proceduralVisuals.interiorMat) {
+        const u = portal.proceduralVisuals.interiorMat.uniforms;
+        u.uPreviewMap.value = getEmptyPreviewTexture();
+        u.uHasPreview.value = 0;
+        u.uPreviewAspect.value = 0.75;
+      }
+      if (portal.previewTexture && portal.previewTexture !== EMPTY_PREVIEW_TEXTURE) {
+        if (typeof portal.previewTexture.dispose === 'function') {
+          portal.previewTexture.dispose();
+        }
+      }
+      portal.previewTexture = null;
+    },
+
+    _loadPortalPreview: function (portal) {
+      const self = this;
+      this._clearPortalPreview(portal);
+      if (!portal || !portal.preview || !this._textureLoader) return;
+      const resolvedUrl = resolveAssetUrl(portal.preview, this.data.allowLocalhost);
+      if (!resolvedUrl) return;
+      const token = ++portal.previewToken;
+      this._textureLoader.load(
+        resolvedUrl,
+        function (tex) {
+          if (self._destroyed || !self._portals.has(portal.id) || portal.previewToken !== token) {
+            if (tex && typeof tex.dispose === 'function') tex.dispose();
+            return;
+          }
+          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.anisotropy = 4;
+          tex.needsUpdate = true;
+          const img = tex.image;
+          const aspect = img && img.width && img.height ? img.width / img.height : 0.75;
+          portal.previewTexture = tex;
+          portal.previewLoaded = true;
+          portal.previewBlend = 0.02;
+          if (portal.proceduralVisuals && portal.proceduralVisuals.interiorMat) {
+            const u = portal.proceduralVisuals.interiorMat.uniforms;
+            u.uPreviewMap.value = tex;
+            u.uPreviewAspect.value = aspect;
+            u.uHasPreview.value = portal.previewBlend;
+          }
+        },
+        undefined,
+        function () {}
+      );
+    },
+
+    _evictVrProbeCacheIfNeeded: function () {
+      if (this._vrProbeCache.size < VR_PROBE_CACHE_LIMIT) return;
+      let oldestKey = null;
+      let oldestAt = Infinity;
+      this._vrProbeCache.forEach(function (entry, key) {
+        if (entry && entry.status !== 'loading' && (entry.at || 0) < oldestAt) {
+          oldestAt = entry.at || 0;
+          oldestKey = key;
+        }
+      });
+      if (oldestKey !== null) {
+        this._vrProbeCache.delete(oldestKey);
+      }
+    },
+
+    _probeOriginVrCached: function (origin) {
+      const self = this;
+      if (!origin || typeof fetch !== 'function') {
+        return Promise.resolve('unknown');
+      }
+      const now = Date.now();
+      const cached = this._vrProbeCache.get(origin);
+      if (cached) {
+        if (cached.status === 'vr') {
+          cached.at = now;
+          return Promise.resolve('vr');
+        }
+        if (cached.status === 'loading') {
+          return cached.promise;
+        }
+        if (cached.status === 'unknown' && now - cached.at < VR_PROBE_UNKNOWN_TTL_MS) {
+          return Promise.resolve('unknown');
+        }
+      }
+
+      let probeUrl;
+      try {
+        probeUrl = new URL('/world.json', origin).href;
+      } catch {
+        return Promise.resolve('unknown');
+      }
+      const check = this.validateUrl(probeUrl);
+      if (!check.ok) {
+        return Promise.resolve('unknown');
+      }
+
+      this._evictVrProbeCacheIfNeeded();
+
+      const promise = new Promise(function (resolve) {
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        if (controller) self._activeFetches.add(controller);
+
+        let settled = false;
+        const finish = function (status) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (controller) self._activeFetches.delete(controller);
+          if (!self._destroyed) {
+            const current = self._vrProbeCache.get(origin);
+            const finalStatus = current && current.status === 'vr' ? 'vr' : status;
+            self._vrProbeCache.set(origin, { status: finalStatus, at: Date.now() });
+            resolve(finalStatus);
+          } else {
+            resolve(status);
+          }
+        };
+
+        const timer = setTimeout(function () {
+          if (controller) {
+            try { controller.abort(); } catch {}
+          }
+          finish('unknown');
+        }, VR_PROBE_TIMEOUT_MS);
+
+        const fetchOpts = { mode: 'cors', credentials: 'omit' };
+        if (controller) fetchOpts.signal = controller.signal;
+
+        fetch(check.url, fetchOpts).then(function (res) {
+          if (!res || res.status !== 200) {
+            finish('unknown');
+            return null;
+          }
+          return res.json();
+        }).then(function (data) {
+          if (data && typeof data === 'object') {
+            finish('vr');
+          } else {
+            finish('unknown');
+          }
+        }).catch(function () {
+          finish('unknown');
+        });
+      });
+
+      this._vrProbeCache.set(origin, { status: 'loading', promise, at: now });
+      return promise;
+    },
+
+    _refreshOpenConfirmIfPortal: function (portal) {
+      if (!portal || this._confirmPortalId !== portal.id || this._navigating) return;
+      this._renderConfirmDialog(portal, this._confirmMethod || 'portal', false, null);
+      if (this._isInVR()) {
+        this._showVRConfirmPanel(portal);
+      }
+    },
+
+    _markPortalVrConfirmed: function (portal) {
+      if (!portal) return;
+      if (portal.origin) {
+        this._vrProbeCache.set(portal.origin, { status: 'vr', at: Date.now() });
+      }
+      if (portal.vr === 'auto' && portal.vrStatus !== 'vr') {
+        portal.vrStatus = 'vr';
+        this._refreshOpenConfirmIfPortal(portal);
+      }
+    },
+
+    _initPortalVrStatus: function (portal) {
+      const self = this;
+      if (!portal) return;
+      const token = ++portal.vrProbeToken;
+
+      if (portal.vr === 'true') {
+        portal.vrStatus = 'vr';
+        this._refreshOpenConfirmIfPortal(portal);
+        return;
+      }
+      if (portal.vr === 'false') {
+        portal.vrStatus = 'non-vr';
+        this._refreshOpenConfirmIfPortal(portal);
+        return;
+      }
+
+      const sameOrigin = typeof window !== 'undefined' && window.location && window.location.origin === portal.origin;
+      if (sameOrigin || portal.modelSource === 'destination') {
+        portal.vrStatus = 'vr';
+        this._refreshOpenConfirmIfPortal(portal);
+        return;
+      }
+
+      const cached = this._vrProbeCache.get(portal.origin);
+      if (cached && cached.status === 'vr') {
+        portal.vrStatus = 'vr';
+        this._refreshOpenConfirmIfPortal(portal);
+        return;
+      }
+
+      portal.vrStatus = 'unknown';
+      this._refreshOpenConfirmIfPortal(portal);
+
+      const probedOrigin = portal.origin;
+      this._probeOriginVrCached(probedOrigin).then(function (status) {
+        if (self._destroyed || !self._portals.has(portal.id) || portal.vrProbeToken !== token) return;
+        if (portal.vr !== 'auto' || portal.origin !== probedOrigin) return;
+        if (portal.vrStatus === 'vr' || portal.modelSource === 'destination') return;
+        if (status !== portal.vrStatus) {
+          portal.vrStatus = status;
+          self._refreshOpenConfirmIfPortal(portal);
+        }
+      });
+    },
+
     _resolveCustomPortalModel: function (portal) {
       const self = this;
       const token = ++portal.modelToken;
+
+      const emitReady = function (source, url) {
+        if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
+        self._emit('aw-portal-model-ready', {
+          id: portal.id,
+          source,
+          url: url || null
+        });
+      };
+
+      const modelMode = portal.model || 'auto';
+      if (modelMode === 'procedural') {
+        emitReady('procedural', null);
+        return;
+      }
+
+      if (modelMode !== 'auto') {
+        const customUrl = resolveAssetUrl(modelMode, this.data.allowLocalhost);
+        if (!customUrl) {
+          emitReady('procedural', null);
+          return;
+        }
+        this._fetchGlbCached(customUrl).then(function (customEntry) {
+          if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
+          if (customEntry && customEntry.scene) {
+            self._mountPortalCustomModel(portal, customEntry, 'custom', customUrl);
+            emitReady('custom', customUrl);
+          } else {
+            emitReady('procedural', null);
+          }
+        });
+        return;
+      }
 
       let destUrl = null;
       try {
@@ -2784,17 +3460,12 @@
 
       const siteUrl = this._getCurrentSiteGlbUrl();
 
-      const emitReady = function (source, url) {
-        if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
-        self._emit('aw-portal-model-ready', {
-          id: portal.id,
-          source,
-          url: url || null
-        });
-      };
-
       const trySiteFallback = function () {
         if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
+        if (portal.preview) {
+          emitReady('procedural', null);
+          return;
+        }
         if (!siteUrl || siteUrl === destUrl) {
           emitReady('procedural', null);
           return;
@@ -2810,7 +3481,7 @@
         });
       };
 
-      if (!destUrl) {
+      if (!destUrl || portal.vr === 'false') {
         trySiteFallback();
         return;
       }
@@ -2819,6 +3490,7 @@
         if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
         if (destEntry && destEntry.scene) {
           self._mountPortalCustomModel(portal, destEntry, 'destination', destUrl);
+          self._markPortalVrConfirmed(portal);
           emitReady('destination', destUrl);
         } else {
           trySiteFallback();
@@ -2830,7 +3502,9 @@
       const self = this;
       const id = 'aw-portal-' + (++this._portalSeq);
       const now = Date.now();
-      const expiresAt = now + cfg.ttl * 1000;
+      const isStatic = Boolean(cfg.isStatic);
+      const expiresAt = isStatic ? Infinity : now + cfg.ttl * 1000;
+      const size = normalizeSizeOption(cfg.size);
       const palette = this._pickPortalPalette(cfg.color);
       const seed = Math.random();
 
@@ -2838,6 +3512,9 @@
       root.setAttribute('data-aw-portal-id', id);
       root.setAttribute('position', cfg.position.x + ' ' + cfg.position.y + ' ' + cfg.position.z);
       root.setAttribute('rotation', '0 ' + (cfg.rotationY * RAD2DEG) + ' 0');
+      if (size !== 1) {
+        root.setAttribute('scale', size + ' ' + size + ' ' + size);
+      }
 
       const textures = [];
 
@@ -2890,30 +3567,35 @@
       const enterTex = createCanvasTexture(280, 96, function (ctx, w, h) {
         drawGlassPillTexture(ctx, w, h, 'Enter \u2192', 'rgba(18, 42, 46, 0.90)', palette.primary, '#eefcff');
       });
-      const deleteLabel = cfg.isRemote ? 'Hide \u00d7' : 'Delete \u00d7';
-      const deleteTex = createCanvasTexture(280, 96, function (ctx, w, h) {
-        drawGlassPillTexture(ctx, w, h, deleteLabel, 'rgba(46, 14, 24, 0.90)', COLOR_INVALID, '#ffd2d9');
-      });
       if (enterTex) textures.push(enterTex);
-      if (deleteTex) textures.push(deleteTex);
 
       const enterPillObj = createDoubleSidedTexturedGroup(0.46, 0.155, enterTex, 1);
       const enterBtn = document.createElement('a-entity');
       enterBtn.setAttribute('class', '');
       enterBtn.setAttribute('data-aw-portal-id', id);
       enterBtn.setAttribute('data-aw-portal-action', 'enter');
-      enterBtn.setAttribute('position', '-0.26 0 0');
+      enterBtn.setAttribute('position', isStatic ? '0 0 0' : '-0.26 0 0');
       enterBtn.setObject3D('mesh', enterPillObj.group);
       actionBarEl.appendChild(enterBtn);
 
-      const deletePillObj = createDoubleSidedTexturedGroup(0.46, 0.155, deleteTex, 1);
-      const deleteBtn = document.createElement('a-entity');
-      deleteBtn.setAttribute('class', '');
-      deleteBtn.setAttribute('data-aw-portal-id', id);
-      deleteBtn.setAttribute('data-aw-portal-action', 'dismiss');
-      deleteBtn.setAttribute('position', '0.26 0 0');
-      deleteBtn.setObject3D('mesh', deletePillObj.group);
-      actionBarEl.appendChild(deleteBtn);
+      let deleteBtn = null;
+      let deletePillObj = null;
+      if (!isStatic) {
+        const deleteLabel = cfg.isRemote ? 'Hide \u00d7' : 'Delete \u00d7';
+        const deleteTex = createCanvasTexture(280, 96, function (ctx, w, h) {
+          drawGlassPillTexture(ctx, w, h, deleteLabel, 'rgba(46, 14, 24, 0.90)', COLOR_INVALID, '#ffd2d9');
+        });
+        if (deleteTex) textures.push(deleteTex);
+
+        deletePillObj = createDoubleSidedTexturedGroup(0.46, 0.155, deleteTex, 1);
+        deleteBtn = document.createElement('a-entity');
+        deleteBtn.setAttribute('class', '');
+        deleteBtn.setAttribute('data-aw-portal-id', id);
+        deleteBtn.setAttribute('data-aw-portal-action', 'dismiss');
+        deleteBtn.setAttribute('position', '0.26 0 0');
+        deleteBtn.setObject3D('mesh', deletePillObj.group);
+        actionBarEl.appendChild(deleteBtn);
+      }
 
       root.appendChild(actionBarEl);
 
@@ -2941,9 +3623,19 @@
 
       bindXRHit(hitEl, 'aperture');
       bindXRHit(enterBtn, 'enter');
-      bindXRHit(deleteBtn, 'dismiss');
+      if (deleteBtn) {
+        bindXRHit(deleteBtn, 'dismiss');
+      }
 
       this._containerEl.appendChild(root);
+
+      const hitTargets = [
+        { el: enterBtn, action: 'enter', portalId: id, requiresSelected: true }
+      ];
+      if (deleteBtn) {
+        hitTargets.push({ el: deleteBtn, action: 'dismiss', portalId: id, requiresSelected: true });
+      }
+      hitTargets.push({ el: hitEl, action: 'aperture', portalId: id, requiresSelected: false });
 
       const portal = {
         id,
@@ -2952,11 +3644,25 @@
         hostname: cfg.hostname,
         displayPath: cfg.displayPath,
         title: cfg.title,
+        subtitle: cfg.subtitle || '',
         color: palette.primary,
         palette,
         seed,
+        preview: cfg.preview || '',
+        previewTexture: null,
+        previewLoaded: false,
+        previewBlend: 0,
+        previewToken: 0,
+        size,
+        vr: normalizeVrOption(cfg.vr),
+        vrStatus: 'unknown',
+        vrProbeToken: 0,
+        model: normalizeModelOption(cfg.model),
+        walkEntry: normalizeWalkEntryOption(cfg.walkEntry),
+        name: cfg.name || '',
         audience: cfg.audience,
         audienceLabel: cfg.audienceLabel,
+        isStatic,
         isRemote: Boolean(cfg.isRemote),
         ownerId: cfg.ownerId || null,
         ownerLabel: cfg.ownerLabel || null,
@@ -2984,17 +3690,14 @@
         actionBarEl,
         enterBtnEl: enterBtn,
         enterPillObj,
+        enterTex,
         deleteBtnEl: deleteBtn,
         deletePillObj,
         cardTex,
         textures,
         hoverAmt: 0,
         selectedAmt: 0,
-        hitTargets: [
-          { el: enterBtn, action: 'enter', portalId: id, requiresSelected: true },
-          { el: deleteBtn, action: 'dismiss', portalId: id, requiresSelected: true },
-          { el: hitEl, action: 'aperture', portalId: id, requiresSelected: false }
-        ],
+        hitTargets,
         wasOutside: false,
         lastLocalZ: null,
         lastWalkPromptAt: 0
@@ -3005,6 +3708,10 @@
       }
 
       this._portals.set(id, portal);
+      this._initPortalVrStatus(portal);
+      if (portal.preview) {
+        this._loadPortalPreview(portal);
+      }
       this._refreshPortalCard(portal, now);
       this._refreshRaycasters();
       this._resolveCustomPortalModel(portal);
@@ -3048,24 +3755,27 @@
     _refreshPortalCard: function (portal, now) {
       if (!portal.cardTex) return;
       const rem = portal.expiresAt - now;
-      const isShared = portal.audience !== 'only-me';
+      const isShared = !portal.isStatic && portal.audience !== 'only-me';
       const isSelected = this._selectedPortalId === portal.id;
-      const accent = rem <= 30000
+      const expiringSoon = !portal.isStatic && rem <= 30000;
+      const accent = expiringSoon
         ? '#ffb86c'
-        : (portal.hasCustomModel
+        : (portal.hasCustomModel && !portal.isStatic
           ? (isSelected ? COLOR_VALID : '#c4dcf8')
           : (portal.palette ? portal.palette.primary : (isShared ? COLOR_SHARED : COLOR_VALID)));
 
       drawPortalNameplate(portal.cardTex.ctx, 768, 176, {
         title: portal.title,
+        subtitle: portal.subtitle || '',
         origin: portal.origin,
+        isStatic: Boolean(portal.isStatic),
         ownerLabel: portal.isRemote && portal.ownerLabel ? portal.ownerLabel : null,
         audienceLabel: portal.audienceLabel,
         isShared,
         isSelected,
         accent,
-        countdown: formatCountdown(rem),
-        expiringSoon: rem <= 30000
+        countdown: portal.isStatic ? '' : formatCountdown(rem),
+        expiringSoon
       });
       portal.cardTex.texture.needsUpdate = true;
     },
@@ -3089,7 +3799,7 @@
           return;
         }
 
-        if (shouldUpdateCountdown) {
+        if (shouldUpdateCountdown && !portal.isStatic) {
           self._refreshPortalCard(portal, now);
         }
 
@@ -3100,9 +3810,11 @@
         );
         let proxHover = 0;
         if (viewerPos) {
+          const scale = portal.size || 1;
+          const hoverRange = 2.8 * scale;
           const d = distXZ(viewerPos, portal.position);
-          if (d < 2.8) {
-            proxHover = Math.max(0, Math.min(1, (2.8 - d) / 1.8)) * 0.65;
+          if (d < hoverRange) {
+            proxHover = Math.max(0, Math.min(1, (hoverRange - d) / (1.8 * scale))) * 0.65;
           }
         }
         const targetHover = isPointerHovered ? 1 : proxHover;
@@ -3118,6 +3830,13 @@
           }
           if (portal.customBlend >= 1 && portal.proceduralVisuals && portal.proceduralVisuals.group) {
             portal.proceduralVisuals.group.visible = false;
+          }
+        }
+
+        if (portal.previewLoaded && portal.previewBlend < 1) {
+          portal.previewBlend = Math.min(1, portal.previewBlend + dt * 3.5);
+          if (portal.proceduralVisuals && portal.proceduralVisuals.interiorMat) {
+            portal.proceduralVisuals.interiorMat.uniforms.uHasPreview.value = portal.previewBlend;
           }
         }
 
@@ -3170,7 +3889,8 @@
       const dz = viewerPos.z - portal.position.z;
       const dist = Math.hypot(dx, dz);
 
-      const outsideThreshold = Math.max(1.1, this.data.minDistance * 0.8);
+      const scale = portal.size || 1;
+      const outsideThreshold = Math.max(1.1 * scale, this.data.minDistance * 0.8);
       if (dist >= outsideThreshold) {
         portal.wasOutside = true;
       }
@@ -3183,7 +3903,8 @@
       const prevZ = portal.lastLocalZ;
       portal.lastLocalZ = localZ;
 
-      if (this.data.walkEntry === 'off') return;
+      const walkMode = portal.walkEntry || this.data.walkEntry;
+      if (walkMode === 'off') return;
       if (!portal.wasOutside) return;
       if ((now - portal.createdAt) / 1000 < this.data.armDelay) return;
       if (now - portal.lastWalkPromptAt < 3000) return;
@@ -3191,8 +3912,8 @@
 
       const crossed = (prevZ > 0 && localZ <= 0) || (prevZ < 0 && localZ >= 0);
       if (!crossed) return;
-      if (Math.abs(localX) > PORTAL_RX) return;
-      if (viewerPos.y < portal.position.y - 0.1 || viewerPos.y > portal.position.y + PORTAL_HEIGHT + 0.15) return;
+      if (Math.abs(localX) > PORTAL_RX * scale) return;
+      if (viewerPos.y < portal.position.y - 0.1 || viewerPos.y > portal.position.y + PORTAL_HEIGHT * scale + 0.15) return;
 
       if (viewerFwd) {
         const normalX = Math.sin(portal.rotationY);
@@ -3203,16 +3924,22 @@
       }
 
       portal.lastWalkPromptAt = now;
-      this.openConfirm(portal.id, 'walk');
+      if (walkMode === 'direct') {
+        this.enterPortal(portal.id, { method: 'walk' });
+      } else {
+        this.openConfirm(portal.id, 'walk');
+      }
     },
 
     _handlePortalAction: function (id, action, method) {
       const portal = this._portals.get(id);
       if (!portal || portal.hidden) return;
       if (action === 'dismiss') {
-        this.dismissPortal(id, 'user');
+        if (!portal.isStatic) {
+          this.dismissPortal(id, 'user');
+        }
       } else if (action === 'enter') {
-        if (portal.isRemote) {
+        if (portal.isRemote || portal.isStatic || portal.vrStatus !== 'vr') {
           this.openConfirm(id, method || 'button');
         } else {
           this.enterPortal(id, { method: method || 'button' });
@@ -3313,6 +4040,8 @@
 
       if (!this._placing && !this._menuOpen && !this._confirmPortalId && this._selectedPortalId) {
         if (evt.key === 'Delete' || evt.key === 'Backspace') {
+          const selPortal = this._portals.get(this._selectedPortalId);
+          if (selPortal && selPortal.isStatic) return;
           evt.preventDefault();
           this.dismissPortal(this._selectedPortalId, 'user');
           return;
@@ -3660,15 +4389,24 @@
       panel.setAttribute('position', [eye.x + 1.6 * fwd.x, eye.y, eye.z + 1.6 * fwd.z].join(' '));
       panel.setAttribute('rotation', '0 ' + (yaw * RAD2DEG) + ' 0');
 
+      const warningText = getVrWarningText(portal.vrStatus);
+      const hasWarning = Boolean(warningText);
+      const canvasH = hasWarning ? 372 : 240;
+      const planeH = hasWarning ? 0.715 : 0.46;
+      const cardY = hasWarning ? 0.24 : 0.14;
+      const btnY = hasWarning ? -0.26 : -0.22;
+
       const textures = [];
-      const cardTex = createCanvasTexture(768, 240, function (ctx, w, h) {
-        const isShared = portal.audience !== 'only-me';
+      const cardTex = createCanvasTexture(768, canvasH, function (ctx, w, h) {
+        const isShared = !portal.isStatic && portal.audience !== 'only-me';
         drawPortalCard(ctx, w, h, {
           title: 'Enter ' + portal.title + '?',
           origin: portal.origin,
-          audienceLabel: portal.audienceLabel,
+          isStatic: Boolean(portal.isStatic),
+          audienceLabel: portal.isStatic ? '' : portal.audienceLabel,
           isShared,
-          accent: isShared ? COLOR_SHARED : COLOR_VALID,
+          accent: hasWarning ? '#ffb84d' : (isShared ? COLOR_SHARED : COLOR_VALID),
+          warningText,
           statusText: portal.isRemote && portal.ownerLabel
             ? 'Shared by ' + portal.ownerLabel + ' \u00b7 Select Confirm to leave'
             : 'Select Confirm to leave this site',
@@ -3679,8 +4417,8 @@
 
       const card = document.createElement('a-plane');
       card.setAttribute('width', '1.48');
-      card.setAttribute('height', '0.46');
-      card.setAttribute('position', '0 0.14 0');
+      card.setAttribute('height', String(planeH));
+      card.setAttribute('position', '0 ' + cardY + ' 0');
       card.setAttribute('material', 'shader: flat; transparent: true; side: double');
       applyPlaneCanvasTexture(card, cardTex, 1);
       panel.appendChild(card);
@@ -3698,7 +4436,7 @@
       confirmBtn.setAttribute('class', 'aw-hit');
       confirmBtn.setAttribute('width', '0.56');
       confirmBtn.setAttribute('height', '0.17');
-      confirmBtn.setAttribute('position', '-0.32 -0.22 0.02');
+      confirmBtn.setAttribute('position', '-0.32 ' + btnY + ' 0.02');
       confirmBtn.setAttribute('material', 'shader: flat; transparent: true; side: double');
       applyPlaneCanvasTexture(confirmBtn, confirmTex, 1);
       confirmBtn.addEventListener('click', function (evt) {
@@ -3711,7 +4449,7 @@
       stayBtn.setAttribute('class', 'aw-hit');
       stayBtn.setAttribute('width', '0.56');
       stayBtn.setAttribute('height', '0.17');
-      stayBtn.setAttribute('position', '0.32 -0.22 0.02');
+      stayBtn.setAttribute('position', '0.32 ' + btnY + ' 0.02');
       stayBtn.setAttribute('material', 'shader: flat; transparent: true; side: double');
       applyPlaneCanvasTexture(stayBtn, stayTex, 1);
       stayBtn.addEventListener('click', function (evt) {
@@ -3876,10 +4614,12 @@
       originEl.textContent = portal.origin;
       originRow.appendChild(originEl);
 
-      const badge = document.createElement('span');
-      badge.className = 'aw-portals-badge' + (portal.audience !== 'only-me' ? ' is-shared' : '');
-      badge.textContent = portal.audienceLabel;
-      originRow.appendChild(badge);
+      if (!portal.isStatic && portal.audienceLabel) {
+        const badge = document.createElement('span');
+        badge.className = 'aw-portals-badge' + (portal.audience !== 'only-me' ? ' is-shared' : '');
+        badge.textContent = portal.audienceLabel;
+        originRow.appendChild(badge);
+      }
       urlBox.appendChild(originRow);
 
       if (portal.isRemote && portal.ownerLabel) {
@@ -3895,6 +4635,25 @@
       fullUrl.textContent = portal.url;
       urlBox.appendChild(fullUrl);
       dialog.appendChild(urlBox);
+
+      const warningText = !isNavigating ? getVrWarningText(portal.vrStatus) : '';
+      if (warningText) {
+        const warningBox = document.createElement('div');
+        warningBox.className = 'aw-portals-warning';
+        warningBox.setAttribute('role', 'alert');
+        warningBox.setAttribute('data-aw-portals-vr-warning', portal.vrStatus);
+
+        const icon = document.createElement('span');
+        icon.className = 'aw-portals-warning-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = '\u26a0';
+        warningBox.appendChild(icon);
+
+        const body = document.createElement('span');
+        body.textContent = warningText;
+        warningBox.appendChild(body);
+        dialog.appendChild(warningBox);
+      }
 
       if (noticeMessage) {
         const notice = document.createElement('div');
@@ -3941,14 +4700,16 @@
       });
       actions.appendChild(stayBtn);
 
-      const dismissBtn = document.createElement('button');
-      dismissBtn.type = 'button';
-      dismissBtn.className = 'aw-portals-btn aw-portals-btn-danger';
-      dismissBtn.textContent = portal.isRemote ? 'Hide portal' : 'Delete portal';
-      dismissBtn.addEventListener('click', function () {
-        self.dismissPortal(portal.id, 'user');
-      });
-      actions.appendChild(dismissBtn);
+      if (!portal.isStatic) {
+        const dismissBtn = document.createElement('button');
+        dismissBtn.type = 'button';
+        dismissBtn.className = 'aw-portals-btn aw-portals-btn-danger';
+        dismissBtn.textContent = portal.isRemote ? 'Hide portal' : 'Delete portal';
+        dismissBtn.addEventListener('click', function () {
+          self.dismissPortal(portal.id, 'user');
+        });
+        actions.appendChild(dismissBtn);
+      }
 
       dialog.appendChild(actions);
       backdrop.appendChild(dialog);
@@ -4129,20 +4890,197 @@
     }
   });
 
+  AFRAME.registerComponent('aw-portal', {
+    schema: {
+      url: { type: 'string', default: '' },
+      title: { type: 'string', default: '' },
+      subtitle: { type: 'string', default: '' },
+      color: { type: 'string', default: '' },
+      preview: { type: 'string', default: '' },
+      size: { type: 'number', default: 1 },
+      vr: { type: 'string', default: 'auto' },
+      model: { type: 'string', default: 'auto' },
+      walkEntry: { type: 'string', default: '' },
+      name: { type: 'string', default: '' }
+    },
+
+    init: function () {
+      const self = this;
+      this._portalId = null;
+      this._waitingScene = null;
+      this._tmpPos = THREE && THREE.Vector3 ? new THREE.Vector3() : null;
+      this._tmpQuat = THREE && THREE.Quaternion ? new THREE.Quaternion() : null;
+      this._tmpEuler = THREE && THREE.Euler ? new THREE.Euler(0, 0, 0, 'YXZ') : null;
+
+      this._onSceneManagerReady = function (evt) {
+        if (evt && evt.type === 'componentinitialized' && (!evt.detail || evt.detail.name !== 'aw-portals')) {
+          return;
+        }
+        self._clearPendingSceneListeners();
+        self._syncPortal();
+      };
+
+      this._onTransformChanged = function (evt) {
+        const name = evt && evt.detail && evt.detail.name;
+        if (name === 'position' || name === 'rotation') {
+          self._syncTransform();
+        }
+      };
+
+      this.el.addEventListener('componentchanged', this._onTransformChanged);
+    },
+
+    update: function () {
+      this._syncPortal();
+    },
+
+    remove: function () {
+      this.el.removeEventListener('componentchanged', this._onTransformChanged);
+      this._clearPendingSceneListeners();
+      if (this._portalId) {
+        const sceneEl = this.el && this.el.sceneEl;
+        const manager = sceneEl && sceneEl.components && sceneEl.components['aw-portals'];
+        if (manager && typeof manager.removeStaticPortal === 'function') {
+          manager.removeStaticPortal(this._portalId);
+        }
+        this._portalId = null;
+      }
+    },
+
+    _clearPendingSceneListeners: function () {
+      if (!this._waitingScene) return;
+      this._waitingScene.removeEventListener('componentinitialized', this._onSceneManagerReady);
+      this._waitingScene.removeEventListener('loaded', this._onSceneManagerReady);
+      this._waitingScene = null;
+    },
+
+    _ensureManager: function () {
+      const sceneEl = this.el && this.el.sceneEl;
+      if (!sceneEl) return null;
+      let comp = sceneEl.components && sceneEl.components['aw-portals'];
+      if (comp && comp.initialized && comp._portals && comp._containerEl) {
+        return comp;
+      }
+      if (!sceneEl.hasAttribute('aw-portals')) {
+        sceneEl.setAttribute('aw-portals', '');
+      }
+      comp = sceneEl.components && sceneEl.components['aw-portals'];
+      if (comp && comp.initialized && comp._portals && comp._containerEl) {
+        return comp;
+      }
+      if (this._waitingScene !== sceneEl) {
+        this._clearPendingSceneListeners();
+        this._waitingScene = sceneEl;
+        sceneEl.addEventListener('componentinitialized', this._onSceneManagerReady);
+        sceneEl.addEventListener('loaded', this._onSceneManagerReady);
+      }
+      return null;
+    },
+
+    _readTransform: function () {
+      const obj = this.el && this.el.object3D;
+      let position = { x: 0, y: 0, z: 0 };
+      let rotationY = 0;
+
+      if (obj && typeof obj.updateWorldMatrix === 'function' && this._tmpPos && this._tmpQuat && this._tmpEuler) {
+        obj.updateWorldMatrix(true, false);
+        obj.getWorldPosition(this._tmpPos);
+        obj.getWorldQuaternion(this._tmpQuat);
+        this._tmpEuler.setFromQuaternion(this._tmpQuat, 'YXZ');
+        if (Number.isFinite(this._tmpPos.x) && Number.isFinite(this._tmpPos.y) && Number.isFinite(this._tmpPos.z)) {
+          position = { x: this._tmpPos.x, y: this._tmpPos.y, z: this._tmpPos.z };
+        }
+        if (Number.isFinite(this._tmpEuler.y)) {
+          rotationY = this._tmpEuler.y;
+        }
+      } else {
+        const parsedPos = parsePositionAttr(this.el.getAttribute('position'));
+        if (parsedPos) position = parsedPos;
+        const parsedRot = parsePositionAttr(this.el.getAttribute('rotation'));
+        if (parsedRot) rotationY = parsedRot.y * DEG2RAD;
+      }
+
+      return { position, rotationY };
+    },
+
+    _syncTransform: function () {
+      if (!this._portalId) return;
+      const manager = this._ensureManager();
+      if (!manager) return;
+      const transform = this._readTransform();
+      manager.updateStaticPortal(this._portalId, {
+        position: transform.position,
+        rotationY: transform.rotationY
+      });
+    },
+
+    _syncPortal: function () {
+      const manager = this._ensureManager();
+      if (!manager) return;
+
+      const d = this.data;
+      if (!d.url || !d.url.trim()) {
+        if (this._portalId) {
+          manager.removeStaticPortal(this._portalId);
+          this._portalId = null;
+        }
+        return;
+      }
+
+      const transform = this._readTransform();
+      const cfg = {
+        url: d.url,
+        title: d.title,
+        subtitle: d.subtitle,
+        color: d.color,
+        preview: d.preview,
+        size: d.size,
+        vr: d.vr,
+        model: d.model,
+        walkEntry: d.walkEntry,
+        name: d.name,
+        position: transform.position,
+        rotationY: transform.rotationY
+      };
+
+      if (this._portalId) {
+        const updated = manager.updateStaticPortal(this._portalId, cfg);
+        if (updated && updated.ok) return;
+        this._portalId = null;
+      }
+
+      const created = manager.addStaticPortal(cfg);
+      if (created && created.ok && created.portal) {
+        this._portalId = created.portal.id;
+      }
+    }
+  });
+
   function snapshotPortal(p) {
     const snap = {
       id: p.id,
       url: p.url,
       origin: p.origin,
       title: p.title,
+      subtitle: p.subtitle || '',
       color: p.color,
       modelSource: p.modelSource,
+      model: p.model || 'auto',
+      preview: p.preview || '',
+      size: p.size || 1,
+      vr: p.vr || 'auto',
+      vrStatus: p.vrStatus || 'unknown',
+      walkEntry: p.walkEntry || '',
+      name: p.name || '',
       audience: p.audience,
       position: { x: p.position.x, y: p.position.y, z: p.position.z },
       rotationY: p.rotationY,
       createdAt: p.createdAt,
       expiresAt: p.expiresAt
     };
+    if (p.isStatic) {
+      snap.isStatic = true;
+    }
     if (p.isRemote) {
       snap.isRemote = true;
       snap.ownerId = p.ownerId;

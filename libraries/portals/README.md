@@ -9,13 +9,17 @@ A portal starts with one validated HTTPS URL — no menu, multiplayer server, or
 
 ## Visual design & `/portal.glb` convention
 
-Every portal occupies a canonical **1.5 m wide × 2.0 m tall** vertical oval resting on the ground (`Y = 0`) with a minimal frosted-glass destination pill floating above it (always displaying the real `origin`).
+Every portal occupies a canonical **1.5 m wide × 2.0 m tall** vertical oval resting on the ground (`Y = 0`, uniformly scaled by `size` when set) with a minimal frosted-glass destination pill floating above it.
 
-When placed, `aw-portals` renders its procedural light portal immediately and resolves a custom glTF model asynchronously through a three-tier waterfall (cached per origin for the session):
+When placed, `aw-portals` renders its procedural light portal immediately (with an optional `preview` image rendered inside the glowing oval with aspect-fit, viewpoint parallax, and swirling glowing rim) and resolves a custom glTF model asynchronously according to `model`:
 
-1. **Destination `/portal.glb`** — `new URL('/portal.glb', destinationOrigin)` via CORS fetch (8 s timeout). Any embedded glTF animations play automatically via `THREE.AnimationMixer`.
-2. **Current site `/portal.glb`** — If the destination does not provide one, falls back to the current site's `/portal.glb`.
-3. **Built-in procedural portal** — Custom GLSL vertical oval made of layered braided light filaments, a 3D Fresnel light core, a swirling dimensional interior vortex with parallax depth, a ground light pool, and orbiting/rising spark particles in a randomly selected vibrant color palette.
+- **`model: 'procedural'`** — Stays on the built-in procedural light oval (never replaced by `/portal.glb`).
+- **`model: '<glb-url>'`** — Loads the specified glTF binary directly.
+- **`model: 'auto'`** (default):
+  1. **Destination `/portal.glb`** — `new URL('/portal.glb', destinationOrigin)` via CORS fetch (8 s timeout). Any embedded glTF animations play automatically via `THREE.AnimationMixer`.
+  2. **Explicit `preview` image** — If the destination has no `/portal.glb` and `preview` was provided, keeps the preview-framed procedural oval rather than replacing it with the current site's generic `/portal.glb`.
+  3. **Current site `/portal.glb`** — Otherwise falls back to the current site's `/portal.glb`.
+  4. **Built-in procedural portal** — Custom GLSL vertical oval made of layered braided light filaments, a 3D Fresnel light core, a swirling dimensional interior vortex with parallax depth, a ground light pool, and orbiting/rising spark particles.
 
 Custom `/portal.glb` portals keep the exact `1.5 m × 2.0 m` invisible `.aw-hit` volume, walk-through doorway trigger, destination pill, and diegetic selection halo.
 
@@ -62,6 +66,45 @@ Custom `/portal.glb` portals keep the exact `1.5 m × 2.0 m` invisible `.aw-hit`
 </html>
 ```
 
+## Declarative static portals (`aw-portal`)
+
+Site authors can place permanent, unremovable portals directly in HTML or via DOM APIs using the `aw-portal` component. If the `<a-scene>` does not yet have `aw-portals`, `aw-portal` automatically attaches `aw-portals` to the scene.
+
+```html
+<a-entity
+  position="0 0 -9"
+  rotation="0 0 0"
+  aw-portal="url: https://greenhouse.arteeh.com/; title: Greenhouse; subtitle: greenhouse.arteeh.com; color: #3dffa8; preview: assets/portals/greenhouse.jpg; size: 1.3; vr: true; name: greenhouse">
+</a-entity>
+```
+
+| Attribute | Type | Default | Description |
+| --- | --- | --- | --- |
+| `url` | `string` | `''` | Required validated destination URL. |
+| `title` | `string` | `''` | Headline shown on the nameplate and confirmation UI (defaults to hostname). |
+| `subtitle` | `string` | `''` | Optional secondary line shown on the nameplate (defaults to `origin`). |
+| `color` | `string` | `''` | Optional hex accent color for the rim, sparks, and glow. |
+| `preview` | `string` | `''` | Optional image URL (JPG/PNG/WebP) rendered inside the glowing oval with viewpoint parallax and swirling rim. |
+| `size` | `number` | `1` | Uniform scale multiplier (also scales walk-through trigger bounds proportionally). |
+| `vr` | `string` | `'auto'` | `'auto' \| 'true' \| 'false'`. Controls non-VR destination warnings. |
+| `model` | `string` | `'auto'` | `'auto' \| 'procedural' \| '<glb-url>'`. Controls custom 3D model resolution. |
+| `walkEntry` | `string` | `''` | Optional per-portal walk-through override (`'confirm' \| 'direct' \| 'off'`). |
+| `name` | `string` | `''` | Optional identifier forwarded in `aw-portal-enter` detail and `navigate(url, portal)`. |
+
+Static portals share the full rendering, selection, walk-through, confirmation, and VR raycast machinery with user-placed portals while following static rules:
+
+- **Unremovable:** Only a centered `Enter →` pill appears when selected (no `Delete ×`/`Hide ×` pill or dialog button; `Delete`/`Backspace` is ignored). `dismissPortal(id, 'user')` returns `false` unless `{ force: true }` is passed, and `dismissAll()` skips static portals unless `{ includeStatic: true }` is passed.
+- **Never expire:** `expiresAt` is `Infinity`; the nameplate omits countdown timers and audience badges.
+- **Separate from quotas & sharing:** Excluded from `maxPortals` / `getLocalPortals()` and ignored by `aw-shared-portals` so static portals are never broadcast or gossiped to peers.
+
+## Non-VR destination warnings
+
+Both static and user-placed portals support `vr: 'auto' | 'true' | 'false'`:
+
+- **`vr: 'true'`** — Treated as a VR site (no non-VR warning).
+- **`vr: 'false'`** — Displays a prominent warning in both desktop/mobile and VR confirmation dialogs noting that entering leaves VR and menu access until visiting a VR site again.
+- **`vr: 'auto'`** — Same-origin destinations and destinations whose `/portal.glb` loaded are treated as confirmed VR. For other origins, `aw-portals` performs a cached, non-blocking CORS `fetch(origin + '/world.json')` (2 s timeout): an HTTP 200 JSON response marks the origin as VR; otherwise a caution box notes the site may not support VR.
+
 ## Controls & diegetic interaction
 
 Movement controls (`aw-controls`) stay active during portal placement so visitors can walk or turn to find clear ground. Opening the menu (`aw-menu-change` with `{ open: true }`) cancels active placement, deselects any selected portal, and closes confirmation dialogs.
@@ -101,7 +144,7 @@ All events bubble on `<a-scene>`.
 | `aw-portal-model-ready` | `{ id, source, url }` | Fired once `/portal.glb` resolution finishes (`source`: `'destination' \| 'site' \| 'procedural'`). |
 | `aw-portal-selected` | `{ id, url, origin, title, isRemote }` | Portal selected in-world. |
 | `aw-portal-deselected` | `{ id }` | Selected portal cleared. |
-| `aw-portal-enter` | `{ id, url, origin, title, audience, method }` | **Cancelable** (`preventDefault()` blocks automatic navigation and surfaces the ordinary fallback link). |
+| `aw-portal-enter` | `{ id, url, origin, title, audience, method, isStatic, vr, vrStatus, name, color }` | **Cancelable** (`preventDefault()` blocks automatic navigation and surfaces the ordinary fallback link). |
 | `aw-portal-navigation-blocked` | `{ id, url, origin, reason }` | Fired when navigation is prevented, returns `false`, throws, or times out. |
 | `aw-portal-dismissed` | `{ id, url, origin, title, reason }` | `reason`: `'user' \| 'expired' \| 'api' \| 'removed'`. |
 | `aw-portal-error` | `{ code, message, url }` | Validation or limit errors (`unsafe-protocol`, `insecure-protocol`, `credentials-not-allowed`, `unsupported-audience`, `invalid-placement`, `max-portals`, etc.). |
@@ -139,11 +182,13 @@ Access via `const portals = scene.components['aw-portals']`:
 - `portals.setPreviewPoint({ x, y, z })` — Sets preview coordinates and returns `{ valid, reason, message }`.
 - `portals.groundHeight = point => y` — Optional height sampler for terrain previews. Return a finite world-space height in meters, or null to reject the aim.
 - `portals.confirmPlacement()` — Places the previewed portal if valid, returning the portal snapshot or `null`.
-- `portals.placePortal({ url, title?, position?, rotationY?, audience?, ttl?, color? })` — Validates and places a portal directly.
+- `portals.placePortal({ url, title?, position?, rotationY?, audience?, ttl?, color?, vr? })` — Validates and places a user portal directly.
+- `portals.addStaticPortal({ url, title?, subtitle?, color?, preview?, size?, vr?, model?, walkEntry?, name?, position?, rotationY? })` — Adds a permanent static portal directly (bypasses user quotas and `validate()`).
+- `portals.updateStaticPortal(id, options)` / `portals.removeStaticPortal(id)` / `portals.getStaticPortals()` — Updates, removes, or lists static portals.
 - `portals.selectPortal(id)` / `portals.deselectPortal()` / `portals.getSelectedPortalId()` — Manage or inspect the currently selected portal in-world.
 - `portals.openConfirm(id, method?)` / `portals.closeConfirm()` — Opens or closes the deliberate entry confirmation UI.
 - `portals.enterPortal(id, { confirm?, method? })` — Performs deliberate entry (ends active XR session cleanly before navigating, and surfaces an ordinary `<a href>` link if blocked or delayed).
-- `portals.dismissPortal(id, reason?)` / `portals.dismissAll(reason?)` — Removes one or all portals cleanly.
+- `portals.dismissPortal(id, reason?, { force? })` / `portals.dismissAll(reason?, { includeStatic? })` — Removes one or all portals cleanly (static portals require `{ force: true }` / `{ includeStatic: true }`).
 - `portals.getPortals()` — Returns read-only snapshots of active portals.
 - `portals.isPlacing()` — Returns `true` while placement preview is active.
 - `portals.validateUrl(url)` / `portals.validatePoint(point)` — Direct access to URL and spatial validators.

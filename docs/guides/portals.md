@@ -9,8 +9,9 @@ There are no forced polygon budgets, material rules, or registration steps — p
 When a visitor places a portal to `https://destination.example/some/page`, `aw-portals` renders its built-in procedural light portal immediately so placement feels instant, and resolves a custom model asynchronously in three tiers:
 
 1. **Destination site's `/portal.glb`** — Fetches `https://destination.example/portal.glb` over HTTPS (`mode: 'cors'`, cached per origin for the session).
-2. **Current site's `/portal.glb`** — If the destination does not host `/portal.glb` (404, CORS blocked, or invalid), falls back to the current site's own `/portal.glb` so a world can give unknown destinations a house style.
-3. **Built-in procedural portal** — If neither exists, keeps the built-in procedural light portal: a `1.5 m × 2.0 m` vertical oval with a braided glowing light rim, animated dimensional interior vortex, ground light pool, orbiting and rising energy sparks, and a randomly chosen vibrant palette.
+2. **Explicit `preview` image (static portals)** — If the destination does not host `/portal.glb` and a static `aw-portal` specifies `preview`, keeps the preview-framed procedural oval instead of substituting the current site's generic `/portal.glb`.
+3. **Current site's `/portal.glb`** — Otherwise falls back to the current site's own `/portal.glb` so a world can give unknown destinations a house style.
+4. **Built-in procedural portal** — If neither exists (or when `model: procedural` is set), keeps the built-in procedural light portal: a `1.5 m × 2.0 m` vertical oval with a braided glowing light rim, animated dimensional interior vortex (or parallax preview artwork), ground light pool, orbiting and rising energy sparks, and a vibrant palette.
 
 If a custom `/portal.glb` succeeds, it crossfades smoothly into place while retaining the standard walk-through trigger volume, floating destination nameplate (always showing the real destination origin), and diegetic selection and delete controls.
 
@@ -60,6 +61,21 @@ Content-Type: model/gltf-binary
 ```
 
 - **Self-hosted Nginx / Caddy / Apache**: add `Access-Control-Allow-Origin: *` on `/portal.glb` (and ensure unknown paths return HTTP `404` rather than an HTML fallback page).
+
+## Placing static portals in a scene (`aw-portal`)
+
+Use the `aw-portal` component on any `<a-entity>` to author fixed site portals alongside user-placed portals:
+
+```html
+<a-entity
+  position="0 0 -9"
+  rotation="0 0 0"
+  aw-portal="url: https://greenhouse.arteeh.com/; title: Greenhouse; subtitle: greenhouse.arteeh.com; color: #3dffa8; preview: assets/portals/greenhouse.jpg; vr: true">
+</a-entity>
+```
+
+- Set `model: procedural` to keep the built-in glowing vortex even when the destination or host has a `/portal.glb`, or pass a custom `.glb` URL to load a specific model.
+- Set `vr: false` on links to regular non-VR websites so visitors see a clear warning before leaving VR, or `vr: true` on confirmed VR worlds (default `vr: auto` checks same-origin, destination `/portal.glb`, and `/world.json`).
 
 ## Testing locally
 

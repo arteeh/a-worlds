@@ -4,7 +4,7 @@ Standalone local humanoid embodiment and stereo-safe planar mirror for [A-Frame 
 
 - **Classic browser script:** `libraries/avatar/avatar.js` (no bundler, no vendor dependencies, no other globals beyond `AFRAME` / `THREE`).
 - **Zero networking:** loading an avatar never joins a room or makes presence/identity requests.
-- **Asset support:** plain humanoid glTF/GLB (e.g. Eris v6), VRM 1.0 (`VRMC_vrm` + `VRMC_node_constraint`), VRM 0.x (`VRM`), and a floating robot head for missing or non-humanoid assets.
+- **Asset support:** plain humanoid glTF/GLB (e.g. Eris v6, Quaternius/Three.js `RobotExpressive.glb` via `Abdomen`/`Torso`/`Palm` bone aliases), VRM 1.0 (`VRMC_vrm` + `VRMC_node_constraint`), VRM 0.x (`VRM`), and a floating robot head for missing or non-humanoid assets.
 
 ## Minimal example
 
@@ -44,9 +44,9 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
 | `src` | `string` | `''` | URL to a humanoid `.glb` or `.vrm` asset. Empty or invalid/non-humanoid assets render the built-in robot. |
-| `camera` | `selector` | `#camera` | Player camera entity inside `#rig` (auto-detected if omitted). |
-| `leftHand` | `selector` | `#left` | Left WebXR controller entity (auto-detected if omitted). |
-| `rightHand` | `selector` | `#right` | Right WebXR controller entity (auto-detected if omitted). |
+| `camera` | `string \| Element` | `` | Selector or element for the camera inside `#rig` (matched via `this.el.querySelector` first before falling back to `document.querySelector`, or auto-detected if omitted). |
+| `leftHand` | `string \| Element` | `` | Selector or element for the left WebXR controller (child-first resolution, or auto-detected if omitted). |
+| `rightHand` | `string \| Element` | `` | Selector or element for the right WebXR controller (child-first resolution, or auto-detected if omitted). |
 | `autoScale` | `boolean` | `true` | Uniformly scales the avatar so eye height matches standing camera height while keeping feet grounded on `y = 0`. |
 | `height` | `number` | `0` | Optional explicit target eye height in meters (`0` = calibrate from camera). |
 | `firstPersonHide` | `boolean` | `true` | Hides head meshes (and head-weighted triangles of mixed `SkinnedMesh` bodies) from the first-person camera while keeping them visible in `aw-mirror`. |
@@ -61,7 +61,12 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 - `load(url)` — load a new GLB/VRM URL (cancels stale in-flight loads and disposes the previous model).
 - `calibrate(targetEyeHeight?)` — recalibrate uniform scale to current or specified eye height.
 - `setFirstPersonHide(enabled)` — toggle first-person head hiding dynamically.
+- `getAvatarRoot()` — returns the avatar root `THREE.Group` wrapper (or `null`).
+- `setMirrorHidden(hidden)` — temporarily hides/restores the avatar wrapper during another component's reflection pass (such as `aw-avatar-stand`) without clobbering normal visibility.
 - `getState()` — returns `{ format, isFallback, scale, eyeHeight, trackedLeft, trackedRight, bones }`.
+
+**Shared module API** (`window.AWorldsAvatar`):
+- `isMirrorRendering()` / `setMirrorRendering(active)` — shared re-entrancy guard used by `aw-mirror` and `aw-avatar-stand` so mirrors never recursively render inside each other.
 
 **Events** (DOM bubbling from `#rig`):
 - `aw-avatar-loaded` — `{ src, format: 'gltf'|'vrm0'|'vrm1'|'robot', isFallback, boneCount, eyeHeight, scale }`

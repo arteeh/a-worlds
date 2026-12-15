@@ -1,9 +1,12 @@
-(function (_root, factory) {
+(function (root, factory) {
   'use strict';
   const api = factory(
     typeof AFRAME !== 'undefined' ? AFRAME : null,
     typeof THREE !== 'undefined' ? THREE : (typeof AFRAME !== 'undefined' && AFRAME ? AFRAME.THREE : null)
   );
+  if (root && typeof root === 'object') {
+    root.AWorldsAvatar = api;
+  }
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
   }
@@ -12,6 +15,15 @@
 
   const THIRD_PERSON_LAYER_DEFAULT = 10;
   const FIRST_PERSON_ONLY_LAYER_DEFAULT = 11;
+  let mirrorRenderingActive = false;
+
+  function isMirrorRendering() {
+    return mirrorRenderingActive;
+  }
+
+  function setMirrorRendering(active) {
+    mirrorRenderingActive = !!active;
+  }
 
   const CANONICAL_BONES = [
     'hips', 'spine', 'chest', 'upperChest', 'neck', 'head',
@@ -33,6 +45,7 @@
     spine0: 'spine',
     spine1: 'spine',
     lowerback: 'spine',
+    abdomen: 'spine',
     chest: 'chest',
     spine2: 'chest',
     torso: 'chest',
@@ -63,6 +76,8 @@
     loarm: 'LowerArm',
     hand: 'Hand',
     wrist: 'Hand',
+    palm: 'Hand',
+    palm2: 'Hand',
     upperleg: 'UpperLeg',
     upleg: 'UpperLeg',
     thigh: 'UpperLeg',
@@ -262,6 +277,8 @@
       if (skinJointSet[n]) continue;
       const node = nodes[n];
       if (!node || !node.name) continue;
+      if (node.skin !== undefined) continue;
+      if (skinJointOrder.length > 0 && node.mesh !== undefined) continue;
       const m = matchBoneAlias(node.name);
       if (m && boneNodeIndices[m] === undefined) {
         boneNodeIndices[m] = n;
@@ -748,7 +765,11 @@
         if (m && !bones[m]) bones[m] = bone;
       }
       sceneRoot.traverse(function (obj) {
-        if (!obj.name) return;
+        if (!obj.name || obj.isSkinnedMesh) return;
+        if (skeletonBones.length > 0) {
+          if (obj.isMesh) return;
+          if (obj.children && obj.children.some(function (ch) { return ch.isSkinnedMesh; })) return;
+        }
         const m2 = matchBoneAlias(obj.name);
         if (m2 && !bones[m2]) bones[m2] = obj;
       });
@@ -1000,8 +1021,11 @@
     };
 
     const headY = rest.head ? rest.head.worldPos.y : 1.46;
-    let eyeHeight = headY + 0.09;
-    const eyeOffsetLocal = new THREE.Vector3(0, 0.09, 0);
+    const topY = isFinite(box.max.y) ? (box.max.y - floorY) : (headY + 0.18);
+    const headSpan = Math.max(0.12, topY - headY);
+    const defaultEyeOffY = Math.max(0.06, Math.min(headSpan * 0.45, headY * 0.35));
+    let eyeHeight = headY + defaultEyeOffY;
+    const eyeOffsetLocal = new THREE.Vector3(0, defaultEyeOffY, 0);
 
     if (rest.leftEye && rest.rightEye) {
       eyeHeight = 0.5 * (rest.leftEye.worldPos.y + rest.rightEye.worldPos.y);
@@ -1081,13 +1105,26 @@
       return loader;
     }
 
+    function parseSelectorProp(val) {
+      if (!val) return '';
+      if (typeof val === 'object' && val.nodeType === 1) return val;
+      return String(val).trim();
+    }
+
+    function stringifySelectorProp(val) {
+      if (!val) return '';
+      if (typeof val === 'string') return val;
+      if (val.id) return '#' + val.id;
+      return '';
+    }
+
     if (!AF.components['aw-avatar']) {
       AF.registerComponent('aw-avatar', {
         schema: {
           src: { type: 'string', default: '' },
-          camera: { type: 'selector', default: null },
-          leftHand: { type: 'selector', default: null },
-          rightHand: { type: 'selector', default: null },
+          camera: { default: '', parse: parseSelectorProp, stringify: stringifySelectorProp },
+          leftHand: { default: '', parse: parseSelectorProp, stringify: stringifySelectorProp },
+          rightHand: { default: '', parse: parseSelectorProp, stringify: stringifySelectorProp },
           autoScale: { type: 'boolean', default: true },
           height: { type: 'number', default: 0 },
           firstPersonHide: { type: 'boolean', default: true },
@@ -1118,6 +1155,9 @@
           this._calibratedVR = false;
 
           this._bodyYaw = 0;
+          this._hasBodyYaw = false;
+          this._mirrorHidden = false;
+          this._visibleBeforeMirror = true;
           this._idleTime = 0;
           this._walkPhase = 0;
           this._walkBlend = 0;
@@ -1168,23 +1208,58 @@
           this.el.removeObject3D('aw-avatar');
         },
 
+        _resolveSelector: function (val) {
+          if (!val) return null;
+          if (typeof val === 'object' && val.nodeType === 1) return val;
+          if (typeof val !== 'string') return null;
+          const sel = val.trim();
+          if (!sel) return null;
+          try {
+            const localMatch = this.el.querySelector(sel);
+            if (localMatch) return localMatch;
+            if (typeof document !== 'undefined') {
+              return document.querySelector(sel);
+            }
+          } catch (_err) {
+          }
+          return null;
+        },
+
         _resolveRigChildren: function () {
           const el = this.el;
-          this._cameraEl = this.data.camera ||
+          this._cameraEl = this._resolveSelector(this.data.camera) ||
             el.querySelector('#camera') ||
             el.querySelector('[camera], a-camera') ||
             (el.sceneEl && el.sceneEl.camera && el.sceneEl.camera.el) ||
             null;
 
-          this._leftEl = this.data.leftHand ||
+          this._leftEl = this._resolveSelector(this.data.leftHand) ||
             el.querySelector('#left') ||
             el.querySelector('[laser-controls*="left"], [hand-controls*="left"], [tracked-controls*="left"]') ||
             null;
 
-          this._rightEl = this.data.rightHand ||
+          this._rightEl = this._resolveSelector(this.data.rightHand) ||
             el.querySelector('#right') ||
             el.querySelector('[laser-controls*="right"], [hand-controls*="right"], [tracked-controls*="right"]') ||
             null;
+        },
+
+        getAvatarRoot: function () {
+          return this._wrapper || null;
+        },
+
+        setMirrorHidden: function (hidden) {
+          if (!this._wrapper) return;
+          if (hidden) {
+            if (!this._mirrorHidden) {
+              this._visibleBeforeMirror = this._wrapper.visible;
+              this._mirrorHidden = true;
+            }
+            this._wrapper.visible = false;
+          } else if (this._mirrorHidden) {
+            this._wrapper.visible = this._visibleBeforeMirror !== false;
+            this._mirrorHidden = false;
+          }
         },
 
         _onEnterVR: function () {
@@ -1207,6 +1282,7 @@
           this._bind = null;
           this._fpState = null;
           this._constraints = [];
+          this._hasBodyYaw = false;
         },
 
         load: function (src) {
@@ -1368,7 +1444,7 @@
             this._scale = 1;
           } else {
             const target = this.data.height > 0 ? this.data.height : this._standingEyeHeight;
-            this._scale = computeAutoScale(this._bind.eyeHeight, target, 0.5, 2.2);
+            this._scale = computeAutoScale(this._bind.eyeHeight, target, 0.25, 2.5);
           }
           this._wrapper.scale.setScalar(this._scale);
         },
@@ -1546,7 +1622,12 @@
           const headPitch = Math.max(-1.25, Math.min(1.25, _e1.x));
           const headRoll = Math.max(-0.7, Math.min(0.7, _e1.z));
 
-          this._bodyYaw = computeBodyYaw(headYaw, this._bodyYaw, 0.55, dt, 7.5, isMoving);
+          if (!this._hasBodyYaw) {
+            this._bodyYaw = headYaw;
+            this._hasBodyYaw = true;
+          } else {
+            this._bodyYaw = computeBodyYaw(headYaw, this._bodyYaw, 0.55, dt, 7.5, isMoving);
+          }
           const relYaw = wrapAngle(headYaw - this._bodyYaw);
 
           const scale = this._scale || 1;
@@ -1563,7 +1644,7 @@
             (off.y || 0),
             headPos.z - bodyFwd.z * backOffset + bodyRight.z * (off.x || 0)
           );
-          this._wrapper.rotation.set(0, 0, 0);
+          this._wrapper.rotation.set(0, this._bodyYaw, 0);
           this._wrapper.updateMatrixWorld(true);
 
           const desiredEyeY = headPos.y * invScale;
@@ -1590,7 +1671,7 @@
 
             const hipsPitch = -crouchDelta * 0.35;
             const hipsRoll = this._walkBlend * Math.sin(this._walkPhase) * 0.03;
-            const hipsDelta = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipsPitch, this._bodyYaw, hipsRoll, 'YXZ'));
+            const hipsDelta = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipsPitch, 0, hipsRoll, 'YXZ'));
             this._setBoneWorldDelta('hips', hipsDelta);
             hipsInfo.bone.updateMatrixWorld(true);
           }
@@ -1602,7 +1683,7 @@
           if (this._bind.rest.neck) spineChain.push({ key: 'neck', wY: 0.24, wR: 0.30, breath: 0 });
 
           let accYaw = 0, accRoll = 0;
-          const chestDelta = new THREE.Quaternion().setFromAxisAngle(_upAxis, this._bodyYaw);
+          const chestDelta = new THREE.Quaternion();
           for (let sc = 0; sc < spineChain.length; sc++) {
             const seg = spineChain[sc];
             accYaw += relYaw * seg.wY;
@@ -1610,7 +1691,7 @@
 
             const bPitch = (seg.key === 'neck' ? headPitch * 0.35 : 0) + breath * seg.breath - crouchDelta * 0.12;
             const segDelta = new THREE.Quaternion().setFromEuler(
-              new THREE.Euler(bPitch, this._bodyYaw + accYaw, accRoll, 'YXZ')
+              new THREE.Euler(bPitch, accYaw, accRoll, 'YXZ')
             );
             this._setBoneWorldDelta(seg.key, segDelta);
             this._bind.rest[seg.key].bone.updateMatrixWorld(true);
@@ -1621,7 +1702,7 @@
 
           if (this._bind.rest.head) {
             const headDelta = new THREE.Quaternion().setFromEuler(
-              new THREE.Euler(headPitch, headYaw, headRoll, 'YXZ')
+              new THREE.Euler(headPitch, relYaw, headRoll, 'YXZ')
             );
             this._setBoneWorldDelta('head', headDelta);
             this._bind.rest.head.bone.updateMatrixWorld(true);
@@ -1643,8 +1724,8 @@
           this._updateArm('left', -1, this._leftEl, chestFwd, chestRight, chestUp, breath, dt);
           this._updateArm('right', 1, this._rightEl, chestFwd, chestRight, chestUp, breath, dt);
 
-          this._updateLeg('left', -1, bodyFwd, bodyRight);
-          this._updateLeg('right', 1, bodyFwd, bodyRight);
+          this._updateLeg('left', -1, _fwdAxis, _rightAxis);
+          this._updateLeg('right', 1, _fwdAxis, _rightAxis);
 
           if (this._constraints && this._constraints.length > 0) {
             this._wrapper.updateMatrixWorld(true);
@@ -1705,8 +1786,9 @@
 
               const handBasis = this._bind.handAxes[sideName];
 
+              const invBodyYawQuat = new THREE.Quaternion().setFromAxisAngle(_upAxis, -this._bodyYaw);
               const palmRoll = new THREE.Quaternion().setFromAxisAngle(_fwdAxis, sideSign * 0.55);
-              const desiredHandDelta = ctrlQuat.clone().multiply(palmRoll).multiply(handBasis.invBasisQuat);
+              const desiredHandDelta = invBodyYawQuat.multiply(ctrlQuat).multiply(palmRoll).multiply(handBasis.invBasisQuat);
               this._setBoneWorldDelta(handKey, desiredHandDelta);
             } else if (lowerDelta) {
 
@@ -1723,6 +1805,7 @@
 
           const restFoot = this._bind.rest[footKey];
           const footRestY = restFoot ? restFoot.worldPos.y : 0.08;
+          const footRestZ = restFoot ? restFoot.worldPos.z : 0;
           const stanceX = this._bind.footStanceX;
 
           const phase = this._walkPhase + (sideSign < 0 ? 0 : Math.PI);
@@ -1732,7 +1815,7 @@
           const footTarget = new THREE.Vector3(
             bodyRight.x * (sideSign * stanceX) + bodyFwd.x * strideFwd,
             footRestY + strideLift,
-            bodyRight.z * (sideSign * stanceX) + bodyFwd.z * strideFwd
+            footRestZ + bodyRight.z * (sideSign * stanceX) + bodyFwd.z * strideFwd
           );
 
           const kneePole = {
@@ -1753,14 +1836,12 @@
 
           if (restFoot) {
             const footPitch = this._walkBlend * Math.max(0, Math.cos(phase)) * -0.25;
-            const footDelta = new THREE.Quaternion().setFromEuler(new THREE.Euler(footPitch, this._bodyYaw, 0, 'YXZ'));
+            const footDelta = new THREE.Quaternion().setFromEuler(new THREE.Euler(footPitch, 0, 0, 'YXZ'));
             this._setBoneWorldDelta(footKey, footDelta);
           }
         }
       });
     }
-
-    let mirrorRenderingActive = false;
 
     if (!AF.components['aw-mirror']) {
       AF.registerComponent('aw-mirror', {
@@ -2079,6 +2160,8 @@
     wrapAngle,
     classifyHeadTriangles,
     buildRobotRig,
+    isMirrorRendering,
+    setMirrorRendering,
     registerComponents
   };
 });

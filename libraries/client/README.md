@@ -153,6 +153,7 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 | `request(options?)` | Sends a new `aw-client:request` with a fresh nonce. Optional `{ capabilities, timeoutMs }`. Returns `{ sent, nonce, capabilities, reason? }`. |
 | `mutate(action, payload)` | Sends a gesture-guarded `aw-client:mutate` request on trusted origins. |
 | `addAvatar({ data, sha256, name, stats })` | Uploads a validated local GLB/VRM binary in chunks to A-Worlds Helper IndexedDB, appends it to the ordered fallback list, and syncs across trusted tabs. |
+| `addAvatarUrl({ url, sha256, bytes, name, stats })` | Saves metadata for a public `https://` hosted GLB/VRM avatar at index 0 of the ordered list without writing binary bytes to IndexedDB, and syncs across trusted tabs. |
 | `removeAvatar(sha256)` | Removes an avatar from the fallback list and deletes its binary from IndexedDB. |
 | `reorderAvatars(orderHashes)` | Updates the fallback priority order across trusted tabs. |
 | `clearAvatars()` / `clearAvatar()` | Clears all stored avatars, resets to guest, and notifies all trusted tabs. |

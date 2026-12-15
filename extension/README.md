@@ -19,8 +19,8 @@ Opt-in Chrome Manifest V3 extension that keeps your local GLB/VRM avatar, moveme
 | `popup.html`, `popup.css`, `popup.js` | Minimal background-helper popup UI for current-site trust, guest mode, pending friend requests, and collapsed sections for trusted sites & lists, account & public profile, and backup & reset. |
 | `lib/avatar-store.js` | IndexedDB (`aw-avatar-store`) and in-memory store keyed by `sha256` for ordered local GLB/VRM avatar binaries with no central size cap. |
 | `lib/protocol.js` | Protocol constants, HTTPS/no-credentials URL validation, binary avatar selection sanitizer, exact-origin & sender checks, mutation parsing. |
-| `lib/state.js` | Pure local state model (schema v5: lightweight avatar metadata, full in-game preferences including `showPortals`, `personalSpaceEnabled`, and `avatarFilter`, saved sites, per-origin grants, guest mode, contacts, export/import/delete, and backward-compatible migration from schemas 1–4). |
-| `lib/controller.js` | Serialized worker orchestration for page requests, gesture-guarded mutations (`update-preferences`, `add-saved-site`, `remove-saved-site`, `set-avatar`, `clear-avatar`), and cross-tab broadcasts. |
+| `lib/state.js` | Pure local state model (schema v6: lightweight avatar metadata with optional public `https://` `url` for hosted avatars, full in-game preferences including `showPortals`, `personalSpaceEnabled`, and `avatarFilter`, saved sites, per-origin grants, guest mode, contacts, export/import/delete, and backward-compatible migration from schemas 1–5). |
+| `lib/controller.js` | Serialized worker orchestration for page requests, gesture-guarded mutations (`update-preferences`, `add-saved-site`, `remove-saved-site`, `upload-avatar-chunk`, `add-avatar`, `add-avatar-url`, `remove-avatar`, `reorder-avatars`, `clear-avatars`, `set-avatar`, `clear-avatar`), and cross-tab broadcasts. |
 
 ## Install unpacked in Chrome
 
@@ -68,7 +68,7 @@ All messages use `window.postMessage(payload, window.location.origin)` on the **
   - Every `'ok'` response is an authoritative snapshot of the site's approved, requested capabilities.
   - Field bounds: `nonce` 32 lowercase hex chars; `avatar` binary GLB/VRM `<= 4 MiB` with 64-hex `sha256` and path-stripped `name` (`<= 48` chars); `speed` in `[1, 5]`; `snapAngle` in `{15, 30, 45}`; `name` 1–48 chars; `url` `https://` only, max 2048 chars, no credentials.
 - **Page → Extension gesture-guarded mutation (`aw-client:mutate`)**
-  - Supported actions: `update-preferences`, `add-saved-site`, `remove-saved-site`, `set-avatar`, `clear-avatar`.
+  - Supported actions: `update-preferences`, `add-saved-site`, `remove-saved-site`, `upload-avatar-chunk`, `add-avatar`, `add-avatar-url`, `remove-avatar`, `reorder-avatars`, `clear-avatars`, `set-avatar`, `clear-avatar`.
   - `content.js` requires a recent trusted user interaction (`pointerdown`, `mousedown`, `keydown`, `touchstart`, `click`, or `change`).
 - **Extension → Page late-load signal (`aw-client:ready`)**
   ```json

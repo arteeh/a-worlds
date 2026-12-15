@@ -40,6 +40,7 @@ export const ALLOWED_MUTATION_ACTIONS = Object.freeze([
   'remove-saved-site',
   'upload-avatar-chunk',
   'add-avatar',
+  'add-avatar-url',
   'remove-avatar',
   'reorder-avatars',
   'clear-avatars',
@@ -70,6 +71,7 @@ export const MAX_SYNCED_SITES = 128;
 const NONCE_RE = /^[0-9a-f]{32}$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 const CONTROL_CHARS_RE = /[\p{Cc}]/u;
+const IPV4_LITERAL_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
 export function isPlainObject(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -122,6 +124,49 @@ export function validateHttpsUrl(value) {
     origin: parsed.origin,
     hostname: parsed.hostname.toLowerCase()
   };
+}
+
+function isPrivateOrLoopbackIpv6(hostname) {
+  const inner = hostname.slice(1, -1).toLowerCase();
+  if (!inner) return true;
+  if (inner === '::' || inner === '::1') return true;
+  if (inner.includes('::ffff:') || inner.startsWith('0:0:0:0:0:ffff:')) return true;
+  const parts = inner.split('::');
+  if (parts.length > 2) return true;
+  const left = parts[0] ? parts[0].split(':') : [];
+  const right = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+  const fill = 8 - (left.length + right.length);
+  if (fill < 0 || (parts.length === 1 && fill !== 0)) return true;
+  const groups = left.concat(new Array(fill).fill('0'), right).map((g) => parseInt(g, 16));
+  if (groups.length !== 8 || groups.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) {
+    return true;
+  }
+  const zeroPrefix5 = groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0 && groups[4] === 0;
+  if (zeroPrefix5 && groups[5] === 0 && groups[6] === 0 && (groups[7] === 0 || groups[7] === 1)) return true;
+  if (zeroPrefix5 && groups[5] === 0xffff) return true;
+  if ((groups[0] & 0xfe00) === 0xfc00) return true;
+  if ((groups[0] & 0xffc0) === 0xfe80) return true;
+  return false;
+}
+
+export function validatePublicAvatarUrl(value) {
+  const base = validateHttpsUrl(value);
+  if (!base.ok) return base;
+  const host = base.hostname.replace(/\.+$/, '');
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) {
+    return { ok: false, error: 'Avatar URL must use a public HTTPS hostname.' };
+  }
+  if (IPV4_LITERAL_RE.test(host)) {
+    return { ok: false, error: 'Raw IPv4 avatar URLs are not allowed.' };
+  }
+  if (host.startsWith('[') && host.endsWith(']')) {
+    if (isPrivateOrLoopbackIpv6(host)) {
+      return { ok: false, error: 'Private or loopback IPv6 avatar URLs are not allowed.' };
+    }
+  } else if (host.includes(':') || !host.includes('.')) {
+    return { ok: false, error: 'Avatar URL must use a public HTTPS hostname.' };
+  }
+  return base;
 }
 
 export function parseExactOrigin(value) {
@@ -261,18 +306,26 @@ export function sanitizeAvatarMetaEntry(raw) {
   if (typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 && raw.updatedAt.length <= 64 && !CONTROL_CHARS_RE.test(raw.updatedAt)) {
     out.updatedAt = raw.updatedAt;
   }
+  if (raw.url !== undefined && raw.url !== null) {
+    const urlCheck = validatePublicAvatarUrl(raw.url);
+    if (!urlCheck.ok) return null;
+    out.url = urlCheck.url;
+  }
   return out;
 }
 
 export function sanitizeAvatarList(raw) {
   if (!Array.isArray(raw)) return [];
   const out = [];
-  const seen = new Set();
+  const seenSha = new Set();
+  const seenUrl = new Set();
   for (const item of raw) {
     if (out.length >= MAX_AVATAR_LIST) break;
     const clean = sanitizeAvatarMetaEntry(item);
-    if (!clean || seen.has(clean.sha256)) continue;
-    seen.add(clean.sha256);
+    if (!clean || seenSha.has(clean.sha256)) continue;
+    if (clean.url && seenUrl.has(clean.url)) continue;
+    seenSha.add(clean.sha256);
+    if (clean.url) seenUrl.add(clean.url);
     out.push(clean);
   }
   return out;

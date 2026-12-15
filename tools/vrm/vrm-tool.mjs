@@ -110,9 +110,15 @@ export const AW_SHARING_ALLOWED_EXTENSIONS = Object.freeze(new Set([
   'KHR_materials_pbrSpecularGlossiness',
   'KHR_texture_transform',
   'KHR_lights_punctual',
+  'KHR_materials_clearcoat',
+  'KHR_materials_sheen',
+  'KHR_materials_transmission',
+  'KHR_materials_volume',
   'VRMC_vrm',
   'VRM',
-  'VRMC_node_constraint'
+  'VRMC_node_constraint',
+  'VRMC_springBone',
+  'VRMC_materials_mtoon'
 ]));
 
 const CENTER_ALIASES = {
@@ -216,11 +222,8 @@ export function parseGlb(input) {
     throw new Error(`Unsupported GLB version: ${version}`);
   }
   const totalLength = view.getUint32(8, true);
-  if (totalLength !== bytes.byteLength) {
+  if (totalLength < 20 || totalLength > bytes.byteLength || (bytes.byteLength - totalLength) > 3) {
     throw new Error(`GLB length header (${totalLength}) does not match file size (${bytes.byteLength})`);
-  }
-  if (totalLength % 4 !== 0) {
-    throw new Error('GLB total length is not 4-byte aligned');
   }
 
   let offset = 12;
@@ -229,16 +232,16 @@ export function parseGlb(input) {
   let chunkIndex = 0;
 
   while (offset < totalLength) {
+    if (totalLength - offset <= 3 && chunkIndex >= 2) {
+      break;
+    }
     if (offset + 8 > totalLength) {
       throw new Error('Truncated GLB chunk header');
     }
     const chunkLen = view.getUint32(offset, true);
     const chunkType = view.getUint32(offset + 4, true);
     offset += 8;
-    if (chunkLen % 4 !== 0) {
-      throw new Error(`GLB chunk ${chunkIndex} length (${chunkLen}) is not 4-byte aligned`);
-    }
-    if (offset + chunkLen > totalLength) {
+    if (offset + chunkLen > totalLength || offset + chunkLen > bytes.byteLength) {
       throw new Error(`GLB chunk ${chunkIndex} extends past end of file`);
     }
     const payload = bytes.subarray(offset, offset + chunkLen);

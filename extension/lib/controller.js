@@ -8,7 +8,8 @@ import {
   parseClientMutation,
   parseClientRequest,
   parseExactOrigin,
-  validateHttpsUrl
+  validateHttpsUrl,
+  validatePublicAvatarUrl
 } from './protocol.js';
 import {
   computeKeyId,
@@ -61,6 +62,7 @@ import {
 } from './trusted-lists.js';
 import {
   addAvatarEntry,
+  addAvatarUrlEntry,
   addOrUpdateContact,
   addSavedSite,
   clearActiveAvatar,
@@ -1307,6 +1309,39 @@ export function createController(env) {
           } else {
             const position = parsed.payload.position === 'start' ? 'start' : 'end';
             res = addAvatarEntry(state, meta, position, env.clock);
+          }
+        } else if (parsed.action === 'add-avatar-url') {
+          const urlCheck = validatePublicAvatarUrl(parsed.payload.url);
+          if (!urlCheck.ok) {
+            return { reply: { nonce: parsed.nonce, ok: false, error: urlCheck.error } };
+          }
+          const sha256 = parsed.payload.sha256;
+          if (!isValidSha256(sha256)) {
+            return { reply: { nonce: parsed.nonce, ok: false, error: 'Invalid avatar checksum.' } };
+          }
+          const bytes = parsed.payload.bytes;
+          if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 20) {
+            return { reply: { nonce: parsed.nonce, ok: false, error: 'Invalid avatar byte length.' } };
+          }
+          const name = sanitizeAvatarName(parsed.payload.name) || 'Custom avatar';
+          const stats = sanitizeAvatarStats(parsed.payload.stats);
+          const meta = {
+            url: urlCheck.url,
+            sha256,
+            bytes,
+            name,
+            updatedAt: nowIso()
+          };
+          if (stats) meta.stats = stats;
+          res = addAvatarUrlEntry(state, meta, env.clock);
+          if (res.ok && typeof avatarStore.pruneExcept === 'function') {
+            const keepSet = new Set(res.avatars.filter((item) => !item.url).map((item) => item.sha256));
+            try {
+              await avatarStore.pruneExcept(keepSet);
+            } catch {
+
+            }
+            invalidateAvatarReadCache();
           }
         } else if (parsed.action === 'remove-avatar') {
           const targetSha = parsed.payload.sha256;

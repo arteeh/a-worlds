@@ -37,12 +37,14 @@
   const GLB_MAGIC = 0x46546c67;
   const GLB_VERSION = 2;
   const CHUNK_JSON = 0x4e4f534a;
+  const CHUNK_BIN = 0x004e4942;
 
   const NONCE_RE = /^[0-9a-f]{32}$/;
   const SHA256_RE = /^[0-9a-f]{64}$/;
   const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
   const CONTROL_CHAR_RE = /[\p{Cc}]/u;
   const HTTPS_SCHEME_RE = /^https:\/\//i;
+  const IPV4_LITERAL_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
   function isPlainObject(value) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -128,6 +130,53 @@
     return { ok: true, url: parsed.href, hostname: parsed.hostname.toLowerCase() };
   }
 
+  function isPrivateOrLoopbackIpv6(hostname) {
+    const inner = hostname.slice(1, -1).toLowerCase();
+    if (!inner) return true;
+    if (inner === '::' || inner === '::1') return true;
+    if (inner.indexOf('::ffff:') !== -1 || inner.indexOf('0:0:0:0:0:ffff:') === 0) return true;
+    const parts = inner.split('::');
+    if (parts.length > 2) return true;
+    const left = parts[0] ? parts[0].split(':') : [];
+    const right = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+    const fill = 8 - (left.length + right.length);
+    if (fill < 0 || (parts.length === 1 && fill !== 0)) return true;
+    const rawGroups = left.concat(new Array(fill).fill('0'), right);
+    if (rawGroups.length !== 8) return true;
+    const groups = [];
+    for (let i = 0; i < 8; i++) {
+      const n = parseInt(rawGroups[i], 16);
+      if (!Number.isInteger(n) || n < 0 || n > 0xffff) return true;
+      groups.push(n);
+    }
+    const zeroPrefix5 = groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0 && groups[4] === 0;
+    if (zeroPrefix5 && groups[5] === 0 && groups[6] === 0 && (groups[7] === 0 || groups[7] === 1)) return true;
+    if (zeroPrefix5 && groups[5] === 0xffff) return true;
+    if ((groups[0] & 0xfe00) === 0xfc00) return true;
+    if ((groups[0] & 0xffc0) === 0xfe80) return true;
+    return false;
+  }
+
+  function validatePublicAvatarUrl(raw) {
+    const base = validateHttpsUrl(raw);
+    if (!base.ok) return base;
+    const host = base.hostname.replace(/\.+$/, '');
+    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) {
+      return { ok: false, reason: 'url-private-host' };
+    }
+    if (IPV4_LITERAL_RE.test(host)) {
+      return { ok: false, reason: 'url-ipv4-literal' };
+    }
+    if (host.startsWith('[') && host.endsWith(']')) {
+      if (isPrivateOrLoopbackIpv6(host)) {
+        return { ok: false, reason: 'url-private-ipv6' };
+      }
+    } else if (host.indexOf(':') !== -1 || host.indexOf('.') === -1) {
+      return { ok: false, reason: 'url-private-host' };
+    }
+    return base;
+  }
+
   function toUint8Array(input) {
     if (input instanceof Uint8Array) return input;
     if (input instanceof ArrayBuffer) return new Uint8Array(input);
@@ -189,17 +238,28 @@
   }
 
   function validateGlbHeader(bytes) {
-    if (!bytes || bytes.byteLength < 20 || (bytes.byteLength % 4) !== 0) {
+    if (!bytes || bytes.byteLength < 20) {
       return false;
     }
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (dv.getUint32(0, true) !== GLB_MAGIC) return false;
     if (dv.getUint32(4, true) !== GLB_VERSION) return false;
-    if (dv.getUint32(8, true) !== bytes.byteLength) return false;
+    const hdrLen = dv.getUint32(8, true);
+    if (hdrLen < 20 || hdrLen > bytes.byteLength || (bytes.byteLength - hdrLen) > 3) return false;
     const jsonLen = dv.getUint32(12, true);
     const jsonType = dv.getUint32(16, true);
-    if (jsonType !== CHUNK_JSON || jsonLen === 0 || (jsonLen % 4) !== 0 || 20 + jsonLen > bytes.byteLength) {
+    if (jsonType !== CHUNK_JSON || jsonLen === 0 || 20 + jsonLen > hdrLen) {
       return false;
+    }
+    const binOffset = 20 + jsonLen;
+    if (binOffset < hdrLen) {
+      if (binOffset + 8 > hdrLen) return false;
+      const binLen = dv.getUint32(binOffset, true);
+      const binType = dv.getUint32(binOffset + 4, true);
+      const binEnd = binOffset + 8 + binLen;
+      if (binType !== CHUNK_BIN || binEnd > bytes.byteLength || binEnd > hdrLen || (bytes.byteLength - binEnd) > 3) {
+        return false;
+      }
     }
     return true;
   }
@@ -220,17 +280,25 @@
       updatedAt
     };
     if (stats) out.stats = stats;
+    if (hasOwn(raw, 'url') && raw.url !== undefined && raw.url !== null) {
+      const urlCheck = validatePublicAvatarUrl(raw.url);
+      if (!urlCheck.ok) return null;
+      out.url = urlCheck.url;
+    }
     return out;
   }
 
   function validateAvatarList(raw) {
     if (!Array.isArray(raw)) return { ok: false, avatars: [] };
     const avatars = [];
-    const seen = Object.create(null);
+    const seenSha = Object.create(null);
+    const seenUrl = Object.create(null);
     for (let i = 0; i < raw.length && avatars.length < MAX_AVATAR_LIST; i++) {
       const entry = validateAvatarMetaEntry(raw[i]);
-      if (!entry || seen[entry.sha256]) continue;
-      seen[entry.sha256] = true;
+      if (!entry || seenSha[entry.sha256]) continue;
+      if (entry.url && seenUrl[entry.url]) continue;
+      seenSha[entry.sha256] = true;
+      if (entry.url) seenUrl[entry.url] = true;
       avatars.push(entry);
     }
     return { ok: true, avatars };
@@ -238,14 +306,22 @@
 
   function validateAvatarSelection(raw) {
     if (!isPlainObject(raw)) return { ok: false, reason: 'avatar-type' };
-    const allowedKeys = { b64: true, data: true, sha256: true, bytes: true, name: true, stats: true, updatedAt: true };
+    const allowedKeys = { b64: true, data: true, url: true, sha256: true, bytes: true, name: true, stats: true, updatedAt: true };
     const keys = Object.keys(raw);
     const extraKeys = [];
     for (let i = 0; i < keys.length; i++) {
       if (!allowedKeys[keys[i]]) extraKeys.push('avatar.' + keys[i]);
     }
+    let hostedUrl = null;
+    if (hasOwn(raw, 'url') && raw.url !== undefined && raw.url !== null) {
+      const uCheck = validatePublicAvatarUrl(raw.url);
+      if (!uCheck.ok) {
+        return { ok: false, reason: 'avatar.url', extraKeys };
+      }
+      hostedUrl = uCheck.url;
+    }
     let bytesData = null;
-    if (hasOwn(raw, 'data') && raw.data !== undefined) {
+    if (hasOwn(raw, 'data') && raw.data !== undefined && raw.data !== null) {
       const view = toUint8Array(raw.data);
       if (view && view.byteLength > 0) {
         bytesData = new Uint8Array(view.byteLength);
@@ -254,13 +330,21 @@
     } else if (hasOwn(raw, 'b64') && typeof raw.b64 === 'string') {
       bytesData = base64ToBytes(raw.b64);
     }
-    if (!bytesData || !validateGlbHeader(bytesData)) {
+    if (bytesData) {
+      if (!validateGlbHeader(bytesData)) {
+        return { ok: false, reason: 'avatar.binary', extraKeys };
+      }
+    } else if (!hostedUrl) {
       return { ok: false, reason: 'avatar.binary', extraKeys };
     }
     if (typeof raw.sha256 !== 'string' || !SHA256_RE.test(raw.sha256)) {
       return { ok: false, reason: 'avatar.sha256', extraKeys };
     }
-    if (raw.bytes !== undefined && raw.bytes !== bytesData.byteLength) {
+    const byteLen = bytesData ? bytesData.byteLength : raw.bytes;
+    if (typeof byteLen !== 'number' || !Number.isSafeInteger(byteLen) || byteLen < 20) {
+      return { ok: false, reason: 'avatar.bytes', extraKeys };
+    }
+    if (bytesData && raw.bytes !== undefined && raw.bytes !== bytesData.byteLength) {
       return { ok: false, reason: 'avatar.bytes', extraKeys };
     }
     const name = sanitizeAvatarName(raw.name) || 'Custom avatar';
@@ -271,11 +355,12 @@
     const avatar = {
       data: bytesData,
       sha256: raw.sha256,
-      bytes: bytesData.byteLength,
+      bytes: byteLen,
       name,
       updatedAt
     };
     if (stats) avatar.stats = stats;
+    if (hostedUrl) avatar.url = hostedUrl;
     return {
       ok: true,
       extraKeys,
@@ -796,6 +881,8 @@
           stats: primary.stats || null,
           updatedAt: primary.updatedAt
         });
+      } else {
+        clearActiveAvatarBlob();
       }
     }
 
@@ -869,6 +956,7 @@
     function ensureAllAvatarBinariesLoaded() {
       for (let i = 0; i < activeAvatarMetaList.length; i++) {
         const meta = activeAvatarMetaList[i];
+        if (meta.url) continue;
         if (!avatarBinaryCache.has(meta.sha256)) {
           fetchAvatarBinaryFromExtension(meta);
         }
@@ -917,9 +1005,18 @@
               stats: activeAvatar.stats || null,
               updatedAt: activeAvatar.updatedAt
             }
-            : null,
+            : (activeAvatarMetaList.length > 0 && activeAvatarMetaList[0].url
+              ? {
+                url: activeAvatarMetaList[0].url,
+                sha256: activeAvatarMetaList[0].sha256,
+                bytes: activeAvatarMetaList[0].bytes,
+                name: activeAvatarMetaList[0].name,
+                stats: activeAvatarMetaList[0].stats || null,
+                updatedAt: activeAvatarMetaList[0].updatedAt
+              }
+              : null),
           avatars: activeAvatarMetaList.map(function (m) {
-            return {
+            const entry = {
               sha256: m.sha256,
               bytes: m.bytes,
               name: m.name,
@@ -927,6 +1024,8 @@
               updatedAt: m.updatedAt,
               loaded: avatarBinaryCache.has(m.sha256)
             };
+            if (m.url) entry.url = m.url;
+            return entry;
           }),
           preferences: clonePreferences(activePreferences),
           savedSites: cloneSavedSites(activeSavedSites),
@@ -989,11 +1088,17 @@
       if (!comp || !comp.data || typeof el.setAttribute !== 'function') {
         return false;
       }
+      if (typeof el.hasAttribute === 'function' && el.hasAttribute('data-aw-avatar-override')) {
+        return false;
+      }
       if (activeAvatarBlobUrl) {
         if (comp.data.src !== activeAvatarBlobUrl) {
           el.setAttribute('aw-avatar', 'src', activeAvatarBlobUrl);
         }
         return true;
+      }
+      if (activeAvatarMetaList.length > 0 && activeAvatarMetaList[0] && activeAvatarMetaList[0].url) {
+        return false;
       }
       if (avatarEnforceGuest || pendingGuestReset) {
         if (comp.data.src !== '') {
@@ -1381,16 +1486,22 @@
             pendingGuestReset = true;
             clearActiveAvatarBlob();
           }
-        } else if (hasOwn(validated, 'avatar') && validated.avatar && validated.avatar.data) {
-          activeAvatarMetaList = [{
+        } else if (hasOwn(validated, 'avatar') && validated.avatar && (validated.avatar.data || validated.avatar.url)) {
+          const singleMeta = {
             sha256: validated.avatar.sha256,
             bytes: validated.avatar.bytes,
             name: validated.avatar.name,
             stats: validated.avatar.stats || null,
             updatedAt: validated.avatar.updatedAt
-          }];
+          };
+          if (validated.avatar.url) singleMeta.url = validated.avatar.url;
+          activeAvatarMetaList = [singleMeta];
           avatarEnforceGuest = true;
-          setActiveAvatarRecord(validated.avatar);
+          if (validated.avatar.data) {
+            setActiveAvatarRecord(validated.avatar);
+          } else {
+            clearActiveAvatarBlob();
+          }
         } else {
           activeAvatarMetaList = [];
           pruneAvatarBinaryCache();
@@ -1550,7 +1661,7 @@
       }
 
       const nonce = generateNonce(win);
-      const timeoutMs = (action === 'set-avatar' || action === 'add-avatar' || action === 'upload-avatar-chunk') ? AVATAR_MUTATE_TIMEOUT_MS : MUTATE_TIMEOUT_MS;
+      const timeoutMs = (action === 'set-avatar' || action === 'add-avatar' || action === 'add-avatar-url' || action === 'upload-avatar-chunk') ? AVATAR_MUTATE_TIMEOUT_MS : MUTATE_TIMEOUT_MS;
       return new Promise(function (resolve) {
         const setT = (win && typeof win.setTimeout === 'function') ? win.setTimeout.bind(win) : setTimeout;
         const timer = setT(function () {
@@ -1667,16 +1778,30 @@
     }
 
     function getAvatarData() {
-      if (!activeAvatar || !activeAvatarBlobUrl) return null;
-      return {
-        data: activeAvatar.data.slice(),
-        sha256: activeAvatar.sha256,
-        bytes: activeAvatar.bytes,
-        name: activeAvatar.name,
-        stats: activeAvatar.stats || null,
-        updatedAt: activeAvatar.updatedAt,
-        url: activeAvatarBlobUrl
-      };
+      if (activeAvatar && activeAvatarBlobUrl) {
+        return {
+          data: activeAvatar.data.slice(),
+          sha256: activeAvatar.sha256,
+          bytes: activeAvatar.bytes,
+          name: activeAvatar.name,
+          stats: activeAvatar.stats || null,
+          updatedAt: activeAvatar.updatedAt,
+          url: activeAvatarBlobUrl
+        };
+      }
+      if (activeAvatarMetaList.length > 0 && activeAvatarMetaList[0].url) {
+        const primary = activeAvatarMetaList[0];
+        return {
+          data: null,
+          sha256: primary.sha256,
+          bytes: primary.bytes,
+          name: primary.name,
+          stats: primary.stats || null,
+          updatedAt: primary.updatedAt,
+          url: primary.url
+        };
+      }
+      return null;
     }
 
     function getAvatarList() {
@@ -1689,7 +1814,7 @@
           stats: meta.stats || null,
           updatedAt: meta.updatedAt,
           data: cached ? cached.slice() : null,
-          url: idx === 0 && activeAvatar && activeAvatar.sha256 === meta.sha256 ? activeAvatarBlobUrl : null
+          url: meta.url || (idx === 0 && activeAvatar && activeAvatar.sha256 === meta.sha256 ? activeAvatarBlobUrl : null)
         };
       });
     }
@@ -1779,6 +1904,68 @@
             avatars: getState().selection.avatars
           };
         });
+      });
+    }
+
+    function addAvatarUrl(input) {
+      if (!isPlainObject(input)) {
+        return Promise.resolve({ ok: false, error: 'Avatar payload must be an object.' });
+      }
+      const urlCheck = validatePublicAvatarUrl(input.url);
+      if (!urlCheck.ok) {
+        return Promise.resolve({ ok: false, error: 'Avatar URL must be a public https:// URL.' });
+      }
+      if (typeof input.sha256 !== 'string' || !SHA256_RE.test(input.sha256)) {
+        return Promise.resolve({ ok: false, error: 'Avatar checksum is required.' });
+      }
+      if (typeof input.bytes !== 'number' || !Number.isSafeInteger(input.bytes) || input.bytes < 20) {
+        return Promise.resolve({ ok: false, error: 'Avatar byte length is required.' });
+      }
+      const name = sanitizeAvatarName(input.name) || 'Custom avatar';
+      const stats = sanitizeAvatarStats(input.stats);
+      if (!isTrusted()) {
+        return Promise.resolve({ ok: false, local: true, error: 'Site is not trusted.' });
+      }
+      const payload = {
+        url: urlCheck.url,
+        sha256: input.sha256,
+        bytes: input.bytes,
+        name
+      };
+      if (stats) payload.stats = stats;
+      return mutate('add-avatar-url', payload).then(function (reply) {
+        if (!reply || !reply.ok) {
+          return { ok: false, error: (reply && reply.error) || 'Could not save avatar.' };
+        }
+        if (isTrusted()) {
+          const nowStr = new Date().toISOString();
+          const nextList = activeAvatarMetaList.filter(function (m) {
+            return m.sha256 !== input.sha256 && m.url !== urlCheck.url;
+          });
+          const entry = {
+            sha256: input.sha256,
+            bytes: input.bytes,
+            name,
+            stats,
+            updatedAt: nowStr,
+            url: urlCheck.url
+          };
+          nextList.unshift(entry);
+          activeAvatarMetaList = nextList.slice(0, MAX_AVATAR_LIST);
+          avatarBinaryCache.delete(input.sha256);
+          pruneAvatarBinaryCache();
+          avatarEnforceGuest = true;
+          pendingGuestReset = false;
+          refreshPrimaryAvatarFromCache();
+          sync();
+          emitChange();
+        }
+        return {
+          ok: true,
+          revision: reply.revision,
+          avatar: getState().selection.avatar,
+          avatars: getState().selection.avatars
+        };
       });
     }
 
@@ -2152,6 +2339,7 @@
       saveSite,
       removeSite,
       addAvatar,
+      addAvatarUrl,
       removeAvatar,
       reorderAvatars,
       clearAvatars,
@@ -2185,6 +2373,7 @@
     saveSite: autoClient.saveSite,
     removeSite: autoClient.removeSite,
     addAvatar: autoClient.addAvatar,
+    addAvatarUrl: autoClient.addAvatarUrl,
     removeAvatar: autoClient.removeAvatar,
     reorderAvatars: autoClient.reorderAvatars,
     clearAvatars: autoClient.clearAvatars,

@@ -579,6 +579,8 @@
         this._virtualCamera = new THREE.PerspectiveCamera();
         this._reflectorPlane = new THREE.Plane();
         this._normal = new THREE.Vector3();
+        this._mirrorRight = new THREE.Vector3();
+        this._mirrorUp = new THREE.Vector3();
         this._reflectorWorldPos = new THREE.Vector3();
         this._cameraWorldPos = new THREE.Vector3();
         this._rotationMatrix = new THREE.Matrix4();
@@ -1589,24 +1591,43 @@
         this._view.reflect(this._normal).negate();
         this._view.add(this._reflectorWorldPos);
 
-        this._rotationMatrix.extractRotation(camera.matrixWorld);
-        this._lookAtPos.set(0, 0, -1).applyMatrix4(this._rotationMatrix);
-        this._lookAtPos.add(this._cameraWorldPos);
+        this._mirrorRight.set(1, 0, 0).applyMatrix4(this._rotationMatrix).normalize();
+        this._mirrorUp.set(0, 1, 0).applyMatrix4(this._rotationMatrix).normalize();
 
-        this._target.subVectors(this._reflectorWorldPos, this._lookAtPos);
-        this._target.reflect(this._normal).negate();
-        this._target.add(this._reflectorWorldPos);
+        this._target.subVectors(this._reflectorWorldPos, this._view);
+        const planeDist = this._target.dot(this._normal);
+        if (planeDist <= 1e-4) {
+          return;
+        }
 
         const vCam = this._virtualCamera;
         vCam.position.copy(this._view);
-        vCam.up.set(0, 1, 0).applyMatrix4(this._rotationMatrix);
-        vCam.up.reflect(this._normal);
-        vCam.lookAt(this._target);
-
-        vCam.far = camera.far;
-        vCam.near = camera.near;
+        vCam.up.copy(this._mirrorUp);
+        this._lookAtPos.copy(this._view).add(this._normal);
+        vCam.lookAt(this._lookAtPos);
         vCam.updateMatrixWorld();
-        vCam.projectionMatrix.copy(camera.projectionMatrix);
+
+        scope.getWorldScale(this._tmpScale);
+        const halfW = Math.max(0.4, this.data.width) * 0.5 * Math.abs(this._tmpScale.x) * 1.01;
+        const halfH = Math.max(0.6, this.data.height) * 0.5 * Math.abs(this._tmpScale.y) * 1.01;
+        const cx = -this._target.dot(this._mirrorRight);
+        const cy = this._target.dot(this._mirrorUp);
+        const near = Math.max(0.05, planeDist);
+        const nearScale = near / planeDist;
+        const far = Math.max(near + 2, camera.far || 1000);
+        vCam.near = near;
+        vCam.far = far;
+        vCam.projectionMatrix.makePerspective(
+          (cx - halfW) * nearScale,
+          (cx + halfW) * nearScale,
+          (cy + halfH) * nearScale,
+          (cy - halfH) * nearScale,
+          near,
+          far
+        );
+        if (vCam.projectionMatrixInverse && typeof vCam.projectionMatrixInverse.copy === 'function') {
+          vCam.projectionMatrixInverse.copy(vCam.projectionMatrix).invert();
+        }
 
         vCam.layers.mask = camera.layers.mask;
         vCam.layers.enable(0);
@@ -1622,35 +1643,6 @@
         this._textureMatrix.multiply(vCam.projectionMatrix);
         this._textureMatrix.multiply(vCam.matrixWorldInverse);
         this._textureMatrix.multiply(scope.matrixWorld);
-
-        this._reflectorPlane.setFromNormalAndCoplanarPoint(this._normal, this._reflectorWorldPos);
-        this._reflectorPlane.applyMatrix4(vCam.matrixWorldInverse);
-
-        this._clipPlane.set(
-          this._reflectorPlane.normal.x,
-          this._reflectorPlane.normal.y,
-          this._reflectorPlane.normal.z,
-          this._reflectorPlane.constant
-        );
-
-        const proj = vCam.projectionMatrix;
-        const q = this._q;
-        q.x = (Math.sign(this._clipPlane.x) + proj.elements[8]) / proj.elements[0];
-        q.y = (Math.sign(this._clipPlane.y) + proj.elements[9]) / proj.elements[5];
-        q.z = -1.0;
-        q.w = (1.0 + proj.elements[10]) / proj.elements[14];
-
-        const clipDot = this._clipPlane.dot(q);
-        if (Math.abs(clipDot) > 1e-6) {
-          this._clipPlane.multiplyScalar(2.0 / clipDot);
-          proj.elements[2] = this._clipPlane.x;
-          proj.elements[6] = this._clipPlane.y;
-          proj.elements[10] = this._clipPlane.z + 1.0;
-          proj.elements[14] = this._clipPlane.w;
-        }
-        if (vCam.projectionMatrixInverse && typeof vCam.projectionMatrixInverse.copy === 'function') {
-          vCam.projectionMatrixInverse.copy(proj).invert();
-        }
 
         const rigEl = this._getLocalRig();
         const rigAvatar = rigEl && rigEl.components && rigEl.components['aw-avatar'];

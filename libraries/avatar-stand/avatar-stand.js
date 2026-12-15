@@ -1200,17 +1200,13 @@
       _matchesCurrentAvatar: function (candidateUrl, candidateName) {
         const myRaw = (this.data.src || '').trim();
         const myNorm = normalizeUrl(myRaw);
-        if (candidateUrl) {
-          const candRaw = String(candidateUrl).trim();
+        const candRaw = candidateUrl ? String(candidateUrl).trim() : '';
+        if (candRaw && candRaw.indexOf('blob:') !== 0) {
           const candNorm = normalizeUrl(candRaw);
-          if (candRaw === myRaw || (myNorm && candNorm === myNorm)) {
-            return true;
-          }
+          return candRaw === myRaw || Boolean(myNorm && candNorm === myNorm);
         }
         if (candidateName && this.data.name) {
-          if (String(candidateName).trim().toLowerCase() === String(this.data.name).trim().toLowerCase()) {
-            return true;
-          }
+          return String(candidateName).trim().toLowerCase() === String(this.data.name).trim().toLowerCase();
         }
         return false;
       },
@@ -1226,6 +1222,7 @@
       _syncStateFromRigAndSharing: function () {
         const sceneEl = this.el.sceneEl;
         const sharing = sceneEl && sceneEl.components && sceneEl.components['aw-sharing'];
+        const myRaw = (this.data.src || '').trim();
         let nextWearing = false;
         let nextSaved = this._saved;
 
@@ -1233,11 +1230,13 @@
           const st = sharing.getState();
           const primary = st && st.localAvatar;
           const list = st && Array.isArray(st.localAvatars) ? st.localAvatars : [];
-          if (primary) {
+          if (typeof sharing.isWearingUrl === 'function' && myRaw && sharing.isWearingUrl(myRaw)) {
+            nextWearing = true;
+          } else if (primary) {
             nextWearing = this._matchesCurrentAvatar(primary.url || primary.src || '', primary.name || '');
           }
-          if (list.length > 0) {
-            let foundSaved = false;
+          let foundSaved = Boolean(typeof sharing.hasSavedAvatarUrl === 'function' && myRaw && sharing.hasSavedAvatarUrl(myRaw));
+          if (!foundSaved) {
             for (let i = 0; i < list.length; i++) {
               const item = list[i];
               if (item && this._matchesCurrentAvatar(item.url || item.src || '', item.name || '')) {
@@ -1245,8 +1244,8 @@
                 break;
               }
             }
-            nextSaved = foundSaved;
           }
+          nextSaved = foundSaved;
         }
 
         if (!nextWearing) {
@@ -1302,6 +1301,12 @@
       _onSceneAvatarLoaded: function (evt) {
         const rigEl = this._getLocalRig();
         if (!rigEl || !evt || evt.target !== rigEl) return;
+        const sceneEl = this.el.sceneEl;
+        const sharing = sceneEl && sceneEl.components && sceneEl.components['aw-sharing'];
+        if (sharing && typeof sharing.getState === 'function') {
+          this._syncStateFromRigAndSharing();
+          return;
+        }
         const detail = evt.detail || {};
         const src = (rigEl.dataset && rigEl.dataset.awAvatarSourceUrl) || detail.src || '';
         this._syncWearStateFromValues(src, '');

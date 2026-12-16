@@ -56,7 +56,7 @@ See [examples/avatar-stand/index.html](../../examples/avatar-stand/index.html) f
 | `frameWidth` | `number` | `0.06` | Frame border thickness in meters. |
 | `accentColor` | `color` | `#5eead4` | Highlight accent for trim, active button state, and loading badge. |
 | `tint` | `color` | `#f0f6fc` | Subtle reflection tint. |
-| `resolution` | `int` | `1024` | Long edge of the screen-aligned live target in pixels (`256`–`2048`). |
+| `resolution` | `int` | `0` | Optional cap on the live target's long edge (`256`–`2048`); `0` follows the scene mirror budget. |
 | `renderDistance` | `number` | `10` | Maximum camera distance (meters) at which reflections re-render. |
 | `preload` | `boolean` | `false` | Queue at startup regardless of distance and count in scene progress. |
 | `loadDistance` | `number` | `18` | Maximum camera distance (meters) before lazy-loading the avatar asset. |
@@ -92,6 +92,6 @@ Set `preload: true` on each participating stand. Read `window.AWorldsAvatarStand
 ## Architecture & multi-stand performance
 
 - **Scene coordinator:** manages all stands in an `<a-scene>` through a shared load queue (up to six concurrent loads for preload stands, otherwise three nearest-first within `loadDistance`), shared desktop canvas pointer hover/click raycasting (paired with `.aw-hit` entities for WebXR `laser-controls`), and reflection render budgeting.
-- **Reflection scheduling:** up to two visible stands per scene reflect the visitor at the real rig position, including head, hands, jump and gait. The camera and rig must be in front of the glass, within range, and the line from reflected eye to rig must cross the mirror width plus a 0.55 m shoulder margin. Stepping aside stops pose and live render work; no idle model replaces the visitor.
-- **Other mirrors:** the shared [mirror pipeline](../avatar/README.md#aw-mirror-attach-to-any-positioned-a-entity) fades inactive glass to a blurred, avatar-free room capture. Other mirrors only show this backdrop inside a reflection.
+- **Reflection scheduling:** stands share the graphics-tier mirror budget with `aw-mirror` (see the [avatar README](../avatar/README.md#clean-removal)). A live stand shows the room; it shows the visitor at the real rig position, including head, hands, jump and gait. The camera and rig must be in front of the glass, within range, and the line from reflected eye to rig must cross the mirror width plus a 0.55 m shoulder margin. Stepping aside stops pose and live render work; no idle model replaces the visitor.
+- **Other mirrors:** the shared [mirror pipeline](../avatar/README.md#aw-mirror-attach-to-any-positioned-a-entity) switches glass outside the budget to a blurred, avatar-free room capture. Other mirrors only show this backdrop inside a reflection.
 - **Clean removal:** `el.removeAttribute('aw-avatar-stand')` unregisters from the scene coordinator, removes the internal proxy rig and UI entities, removes listeners, and disposes render targets, canvas textures, geometries, and materials.

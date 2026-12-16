@@ -6,12 +6,12 @@ Attach `aw-graphics` to `<a-scene>` so a world can use AgX tone mapping, procedu
 
 ## Tiers
 
-| Tier | Target Hardware | PMREM IBL | Real-Time Shadows | Physical PBR | POM Relief | Anisotropy | Mirror Cap |
+| Tier | Target Hardware | PMREM IBL | Real-Time Shadows | Physical PBR | POM Relief | Anisotropy | Mirrors |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `low` | Quest 2, PICO 4, low-end mobile | Off (LightProbe only) | Off | Standard PBR | Off | 1× | 512 px / 1 stand |
-| `medium` | Quest 3, Vision Pro, Steam Frame | 128 px | 1024 px PCF | Standard PBR | Off | 4× | 768 px / 1 stand |
-| `high` | Low-end PCVR / gaming laptops | 256 px | 2048 px PCF | Clearcoat / Sheen / Anisotropy | 8 steps | 8× | 1024 px / 2 stands |
-| `ultra` | High-end PCVR (e.g. RTX 4070 Ti @ 90+ FPS) | 256 px | 4096 px PCF | Full Physical + Transmission | 14 steps + self-shadow | 16× | 1024 px / 2 stands |
+| `low` | Quest 2, PICO 4, low-end mobile | Off (LightProbe only) | Off | Standard PBR | Off | 1× | 512 px / 1, looked-at only |
+| `medium` | Quest 3, Vision Pro, Steam Frame | 128 px | 1024 px PCF | Standard PBR | Off | 4× | 768 px / 2 live |
+| `high` | Low-end PCVR / gaming laptops | 256 px | 2048 px PCF | Clearcoat / Sheen / Anisotropy | 8 steps | 8× | 1024 px / 3 live |
+| `ultra` | High-end PCVR (e.g. RTX 4070 Ti @ 90+ FPS) | 256 px | 4096 px PCF | Full Physical + Transmission | 14 steps + self-shadow | 16× | 2048 px / 4 live |
 
 Default `quality` is `auto`: `aw-graphics` checks `?graphics=low|medium|high|ultra` (or `?quality=...`), then the visitor's portable `graphicsQuality` preference from `AWorldsClient` (extension on trusted sites, `localStorage` for guests), then hardware auto-detection (`detectRecommendedQuality()`). Switching tiers in the in-world **Settings** menu updates shadows, PMREM IBL, materials, POM, anisotropy, particles, volumetrics, and mirror budgets live without reloading (including inside an active WebXR session).
 

@@ -510,7 +510,7 @@
         frameWidth: { type: 'number', default: 0.06 },
         accentColor: { type: 'color', default: '#5eead4' },
         tint: { type: 'color', default: '#f0f6fc' },
-        resolution: { type: 'int', default: 1024 },
+        resolution: { type: 'int', default: 0 },
         renderDistance: { type: 'number', default: 10 },
         preload: { type: 'boolean', default: false },
         loadDistance: { type: 'number', default: 18 },
@@ -858,11 +858,6 @@
           metalness: 0.1
         });
 
-        const backMesh = new THREE.Mesh(new THREE.PlaneGeometry(w + fw * 0.4, h + fw * 0.4), frameMat);
-        backMesh.rotation.y = Math.PI;
-        backMesh.position.set(0, mirrorCenterY, -0.012);
-        fg.add(backMesh);
-
         const plinthW = w + fw * 2 + 0.14;
         const plinthD = 0.28;
         const plinth = new THREE.Mesh(new THREE.BoxGeometry(plinthW, PLINTH_HEIGHT, plinthD), plinthMat);
@@ -871,34 +866,29 @@
         plinth.castShadow = true;
         fg.add(plinth);
 
-        const plinthTrim = new THREE.Mesh(new THREE.BoxGeometry(plinthW - 0.04, 0.008, 0.014), accentMat);
-        plinthTrim.position.set(0, d.floorOffset + PLINTH_HEIGHT + 0.002, plinthD / 2 + 0.015);
-        fg.add(plinthTrim);
+        const frameParts = [
+          { geometry: new THREE.PlaneGeometry(w + fw * 0.4, h + fw * 0.4), rotY: Math.PI, pos: [0, mirrorCenterY, -0.012] }
+        ];
+        const accentParts = [
+          { geometry: new THREE.BoxGeometry(plinthW - 0.04, 0.008, 0.014), pos: [0, d.floorOffset + PLINTH_HEIGHT + 0.002, plinthD / 2 + 0.015] }
+        ];
 
         if (d.frame) {
           const depth = 0.055;
           const barZ = -depth / 2 + 0.01;
-
-          const topBar = new THREE.Mesh(new THREE.BoxGeometry(w + fw * 2, fw, depth), frameMat);
-          topBar.position.set(0, mirrorCenterY + h / 2 + fw / 2, barZ);
-          fg.add(topBar);
-
-          const topAccent = new THREE.Mesh(new THREE.BoxGeometry(w * 0.46, 0.009, 0.012), accentMat);
-          topAccent.position.set(0, mirrorCenterY + h / 2 + fw + 0.004, 0.006);
-          fg.add(topAccent);
-
-          const botBar = new THREE.Mesh(new THREE.BoxGeometry(w + fw * 2, fw * 0.75, depth), frameMat);
-          botBar.position.set(0, mirrorCenterY - h / 2 - (fw * 0.75) / 2, barZ);
-          fg.add(botBar);
-
-          const leftBar = new THREE.Mesh(new THREE.BoxGeometry(fw, h, depth), frameMat);
-          leftBar.position.set(-w / 2 - fw / 2, mirrorCenterY, barZ);
-          fg.add(leftBar);
-
-          const rightBar = new THREE.Mesh(new THREE.BoxGeometry(fw, h, depth), frameMat);
-          rightBar.position.set(w / 2 + fw / 2, mirrorCenterY, barZ);
-          fg.add(rightBar);
+          frameParts.push(
+            { geometry: new THREE.BoxGeometry(w + fw * 2, fw, depth), pos: [0, mirrorCenterY + h / 2 + fw / 2, barZ] },
+            { geometry: new THREE.BoxGeometry(w + fw * 2, fw * 0.75, depth), pos: [0, mirrorCenterY - h / 2 - (fw * 0.75) / 2, barZ] },
+            { geometry: new THREE.BoxGeometry(fw, h, depth), pos: [-w / 2 - fw / 2, mirrorCenterY, barZ] },
+            { geometry: new THREE.BoxGeometry(fw, h, depth), pos: [w / 2 + fw / 2, mirrorCenterY, barZ] }
+          );
+          accentParts.push(
+            { geometry: new THREE.BoxGeometry(w * 0.46, 0.009, 0.012), pos: [0, mirrorCenterY + h / 2 + fw + 0.004, 0.006] }
+          );
         }
+
+        fg.add(new THREE.Mesh(this._mirrors.mergeStaticBoxGeometries(frameParts), frameMat));
+        fg.add(new THREE.Mesh(this._mirrors.mergeStaticBoxGeometries(accentParts), accentMat));
 
         this._frameGroup = fg;
         this._group.add(fg);
@@ -1380,6 +1370,7 @@
           wearing: this._wearing,
           saved: this._saved,
           active: this._isActiveVisitor,
+          live: !!this._live,
           format: this._avatarFormat,
           boneCount: this._avatarBoneCount
         };

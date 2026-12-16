@@ -30,8 +30,10 @@
       anisotropy: 1,
       maxPixelRatio: 1,
       mirrorResolution: 512,
+      maxLiveTotal: 1,
       maxLiveStands: 1,
-      maxLiveMirrors: 1
+      maxLiveMirrors: 1,
+      mirrorMaxDistance: 10
     },
     medium: {
       tier: 'medium',
@@ -52,8 +54,10 @@
       anisotropy: 4,
       maxPixelRatio: 1.5,
       mirrorResolution: 768,
-      maxLiveStands: 1,
-      maxLiveMirrors: 1
+      maxLiveTotal: 2,
+      maxLiveStands: 2,
+      maxLiveMirrors: 2,
+      mirrorMaxDistance: 12
     },
     high: {
       tier: 'high',
@@ -74,8 +78,10 @@
       anisotropy: 8,
       maxPixelRatio: 2,
       mirrorResolution: 1024,
-      maxLiveStands: 2,
-      maxLiveMirrors: 1
+      maxLiveTotal: 3,
+      maxLiveStands: 3,
+      maxLiveMirrors: 3,
+      mirrorMaxDistance: 14
     },
     ultra: {
       tier: 'ultra',
@@ -95,9 +101,11 @@
       particleScale: 1.0,
       anisotropy: 16,
       maxPixelRatio: 2,
-      mirrorResolution: 1024,
-      maxLiveStands: 2,
-      maxLiveMirrors: 1
+      mirrorResolution: 2048,
+      maxLiveTotal: 4,
+      maxLiveStands: 4,
+      maxLiveMirrors: 4,
+      mirrorMaxDistance: 16
     }
   };
 
@@ -1249,6 +1257,9 @@
       if (typeof m.setBudget === 'function') {
         m.setBudget(sceneEl, {
           maxResolution: currentPreset.mirrorResolution,
+          maxLiveTotal: currentPreset.maxLiveTotal,
+          maxDistance: currentPreset.mirrorMaxDistance,
+          focusOnly: currentPreset.tier === 'low',
           maxLiveStands: currentPreset.maxLiveStands,
           maxLiveMirrors: currentPreset.maxLiveMirrors
         });

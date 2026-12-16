@@ -67,6 +67,7 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 
 **Shared module API** (`window.AWorldsAvatar`):
 - `isMirrorRendering()` / `setMirrorRendering(active)` — shared re-entrancy guard used by `aw-mirror` and `aw-avatar-stand` so mirrors never recursively render inside each other.
+- `mirrors.setBudget(sceneEl, { maxResolution, maxLiveTotal, maxLiveMirrors, maxLiveStands, maxDistance, focusOnly })` — scene mirror budget; `aw-graphics` sets it from the active tier. `mirrors.getStats(sceneEl)` reports live counts and the primary target size.
 
 **Events** (DOM bubbling from `#rig`):
 - `aw-avatar-loaded` — `{ src, format: 'gltf'|'vrm0'|'vrm1'|'robot', isFallback, boneCount, eyeHeight, scale }`
@@ -78,7 +79,7 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 | --- | --- | --- | --- |
 | `width` | `number` | `1.6` | Mirror surface width in meters. |
 | `height` | `number` | `2.2` | Mirror surface height in meters. |
-| `resolution` | `int` | `1024` | Long edge of the live reflection in pixels (`256`–`2048`); the other edge follows the drawing buffer or XR eye viewport. |
+| `resolution` | `int` | `0` | Optional per-mirror cap on the live reflection's long edge (`256`–`2048`). `0` follows the scene budget: the graphics tier, or 1024 px without `aw-graphics`. The target never exceeds the drawing buffer or XR eye viewport. |
 | `tint` | `color` | `#eef4fa` | Subtle reflection tint. |
 | `clipBias` | `number` | `0` | Oblique near-plane clip bias to avoid coplanar z-fighting. |
 | `frame` | `boolean` | `true` | Renders an architectural frame and opaque back panel. |
@@ -90,9 +91,9 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 
 ## Clean removal
 
-Both mirror types use a screen-aligned camera with oblique clipping at the glass. Close up, the live texture covers the visible patch rather than the whole mirror. A scene shares a budget of one ordinary mirror plus up to two avatar stands, ranked by view direction and proximity. Mirrors facing away or outside the view skip live rendering. Idle live targets release their storage after three seconds.
+Both mirror types use a screen-aligned camera with oblique clipping at the glass. Close up, the live texture covers the visible patch rather than the whole mirror. Only the part of the target covered by the glass on screen is rendered, so walking close keeps full sharpness at lower cost. Ordinary mirrors and avatar stands share one scene budget. With `aw-graphics`, the tier sets it: `low` renders only the mirror your gaze ray hits (512 px), `medium` two (768 px, 12 m), `high` three (1024 px, 14 m), `ultra` four (up to 2048 px, 16 m). Mirrors you look at come first, then nearer and more central ones. Without `aw-graphics` the budget is one ordinary mirror plus two stands at 1024 px. Mirrors never render inside other mirrors at any tier: other glass shows its blurred placeholder in a reflection. Mirrors facing away or outside the view skip live rendering. Idle live targets release their storage after three seconds.
 
-Each mirror captures a 256×256 room view on startup, at most one capture per scene frame. A shared two-pass blur softens it. This backdrop excludes avatars and replaces other glass with a neutral tint. It fades in over about 180 ms when inactive and replaces live reflections immediately inside other mirrors. After loading new scenery or moving a mirror, call `el.components['aw-mirror'].recaptureBackdrop()` to schedule a fresh capture.
+Each mirror captures a 256×256 room view on startup, at most one capture per scene frame. A shared two-pass blur softens it. This backdrop excludes avatars and replaces other glass with a neutral tint. It replaces the live reflection as soon as a mirror leaves the budget and replaces live reflections immediately inside other mirrors. After loading new scenery or moving a mirror, call `el.components['aw-mirror'].recaptureBackdrop()` to schedule a fresh capture.
 
 Remove either component at runtime with `el.removeAttribute('aw-avatar')` or `el.removeAttribute('aw-mirror')`. Both components unregister listeners, remove their `Object3D`s, and dispose render targets, geometries, materials, and textures.
 

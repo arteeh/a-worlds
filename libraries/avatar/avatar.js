@@ -1851,8 +1851,19 @@
     }
 
     const mirrorScenes = new WeakMap();
+    const mirrorBudgets = new WeakMap();
 
-    function createMirrorScene() {
+    function getBudget(sceneEl) {
+      if (!mirrorBudgets.has(sceneEl)) {
+        mirrorBudgets.set(sceneEl, {
+          maxResolution: 1024, maxLiveTotal: 3, maxLiveStands: 2, maxLiveMirrors: 1,
+          maxDistance: Infinity, focusOnly: false
+        });
+      }
+      return mirrorBudgets.get(sceneEl);
+    }
+
+    function createMirrorScene(sceneEl) {
       const blur = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
         uniforms: {
           sourceMap: { value: null },
@@ -1879,7 +1890,7 @@
           }`
       }));
       blur.frustumCulled = false;
-      const rtType = THREE.HalfFloatType || THREE.UnsignedByteType;
+      const rtType = sceneEl.renderer?.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType;
       return {
         all: new Set(),
         blur,
@@ -1892,7 +1903,11 @@
         direction: new THREE.Vector3(),
         offset: new THREE.Vector3(),
         normal: new THREE.Vector3(),
-        budget: { maxResolution: 2048, maxLiveStands: 2, maxLiveMirrors: 1 }
+        ray: new THREE.Ray(),
+        hit: new THREE.Vector3(),
+        corner: new THREE.Vector4(),
+        crop: new THREE.Matrix4(),
+        budget: getBudget(sceneEl)
       };
     }
 
@@ -1900,12 +1915,12 @@
       const sceneEl = owner.el.sceneEl;
       let state = mirrorScenes.get(sceneEl);
       if (!state) {
-        state = createMirrorScene();
+        state = createMirrorScene(sceneEl);
         mirrorScenes.set(sceneEl, state);
       }
       state.all.add(owner);
       owner._mirrorState = state;
-      const rtType = THREE.HalfFloatType || THREE.UnsignedByteType;
+      const rtType = state.scratch.texture.type;
       owner._renderTarget = new THREE.WebGLRenderTarget(1, 1, { type: rtType });
       owner._backdropTarget = new THREE.WebGLRenderTarget(256, 256, { type: rtType });
       owner._needsBackdrop = true;
@@ -1967,7 +1982,7 @@
       owner._renderTarget = null;
     }
 
-    function mirrorPass(owner, renderer, scene, camera, backdrop) {
+    function mirrorPass(owner, renderer, scene, camera, backdrop, viewport) {
       const state = owner._mirrorState;
       const hidden = [];
       const surfaces = [];
@@ -1980,12 +1995,15 @@
       const target = renderer.getRenderTarget();
       const xr = renderer.xr.enabled;
       const shadows = renderer.shadowMap.autoUpdate;
-      renderer.getCurrentViewport(owner._savedViewport);
+      const autoUpdate = scene.matrixWorldAutoUpdate;
+      if (viewport) owner._savedViewport.copy(viewport);
+      else renderer.getCurrentViewport(owner._savedViewport);
       const proxy = owner._proxyEl && owner._proxyEl.object3D;
       setMirrorRendering(true);
       try {
         renderer.xr.enabled = false;
         renderer.shadowMap.autoUpdate = false;
+        if (!backdrop) scene.matrixWorldAutoUpdate = false;
         hide(owner._group);
         hide(owner._uiEl && owner._uiEl.object3D);
         for (const other of state.all) {
@@ -2004,8 +2022,8 @@
           const rig = owner._getLocalRig();
           const avatar = rig && rig.components['aw-avatar'];
           if (avatar) hide(avatar.getAvatarRoot());
-          proxy.visible = true;
-          proxy.updateMatrixWorld(true);
+          proxy.visible = owner._isActiveVisitor;
+          if (proxy.visible) proxy.updateMatrixWorld(true);
         }
         renderer.setRenderTarget(backdrop ? owner._backdropTarget : owner._renderTarget);
         renderer.state.buffers.depth.setMask(true);
@@ -2040,6 +2058,7 @@
         setMirrorRendering(false);
         renderer.xr.enabled = xr;
         renderer.shadowMap.autoUpdate = shadows;
+        scene.matrixWorldAutoUpdate = autoUpdate;
         renderer.setRenderTarget(target);
         renderer.state.viewport(owner._savedViewport);
       }
@@ -2074,10 +2093,11 @@
       cam.getWorldPosition(eye);
       cam.getWorldDirection(direction);
       frustum.setFromProjectionMatrix(matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-      const stands = [];
-      const mirrors = [];
+      const { budget, ray, hit } = state;
+      const candidates = [];
       let capture;
       for (const owner of state.all) {
+        const wasLive = owner._live;
         owner._live = false;
         const surface = owner._mirrorMesh;
         if (owner._proxyEl) owner._isActiveVisitor = false;
@@ -2094,22 +2114,33 @@
         box.copy(surface.geometry.boundingBox).applyMatrix4(surface.matrixWorld);
         if (!frustum.intersectsBox(box)) continue;
         const dist = offset.length();
-        if (owner._proxyEl && !owner._visitorInGlass(dist)) continue;
-        owner._priority = dist - 1.5 * offset.normalize().dot(direction);
-        (owner._proxyEl ? stands : mirrors).push(owner);
+        if (dist > budget.maxDistance) continue;
+        if (owner._proxyEl && (dist > owner.data.renderDistance || owner._loadState !== 'ready')) continue;
+        ray.set(eye, direction).applyMatrix4(matrix.copy(surface.matrixWorld).invert());
+        const focused = !!ray.intersectBox(surface.geometry.boundingBox, hit);
+        if (!focused && budget.focusOnly) continue;
+        owner._focused = focused;
+        owner._priority = focused ? hit.applyMatrix4(surface.matrixWorld).distanceTo(eye)
+          : dist + 4 * (1 - offset.normalize().dot(direction)) - (wasLive ? 0.25 : 0);
+        owner._distance = dist;
+        candidates.push(owner);
       }
-      const compare = (a, b) => a._priority - b._priority;
-      stands.sort(compare);
-      mirrors.sort(compare);
-      const maxStands = state.budget ? state.budget.maxLiveStands : 2;
-      const maxMirrors = state.budget ? state.budget.maxLiveMirrors : 1;
-      for (const stand of stands.slice(0, maxStands)) {
-        stand._live = true;
-        stand._isActiveVisitor = true;
-        stand._syncProxyPose(time, delta);
-      }
-      for (const mirror of mirrors.slice(0, maxMirrors)) {
-        mirror._live = true;
+      candidates.sort((a, b) => Number(b._focused) - Number(a._focused) || a._priority - b._priority);
+      let stands = 0;
+      let mirrors = 0;
+      for (const owner of candidates) {
+        if (stands + mirrors >= budget.maxLiveTotal) break;
+        if (owner._proxyEl) {
+          if (stands >= budget.maxLiveStands) continue;
+          stands++;
+          owner._isActiveVisitor = owner._visitorInGlass(owner._distance);
+          if (owner._isActiveVisitor) owner._syncProxyPose(time, delta);
+        } else {
+          if (mirrors >= budget.maxLiveMirrors) continue;
+          mirrors++;
+        }
+        owner._live = true;
+        owner._liveRank = mirrors + stands - 1;
       }
       const step = Math.min(1, (delta || 16) / 180);
       for (const owner of state.all) {
@@ -2121,7 +2152,7 @@
           uniforms.tDiffuse.value = null;
           owner._renderTarget.setSize(1, 1);
         }
-        mix.value = owner._live ? Math.min(1, mix.value + step) : Math.max(0, mix.value - step);
+        mix.value = owner._live ? Math.min(1, mix.value + step) : 0;
       }
       if (capture && !first) captureBackdrop(capture);
     }
@@ -2184,6 +2215,7 @@
       vCam.near = camera.near;
       vCam.updateMatrixWorld();
       vCam.projectionMatrix.copy(camera.projectionMatrix);
+      vCam.projectionMatrix.elements[8] *= -1;
 
       const third = this.data.thirdPersonLayer ?? THIRD_PERSON_LAYER_DEFAULT;
       const first = this.data.firstPersonOnlyLayer ?? FIRST_PERSON_ONLY_LAYER_DEFAULT;
@@ -2235,39 +2267,97 @@
         vCam.projectionMatrixInverse.copy(proj).invert();
       }
 
-      const cap = this._mirrorState && this._mirrorState.budget ? this._mirrorState.budget.maxResolution : 2048;
-      const side = Math.max(256, Math.min(2048, cap, this.data.resolution));
+      const cap = this._mirrorState.budget.maxResolution;
+      const side = Math.max(256, Math.min(cap, this.data.resolution || cap));
       const size = renderer.getDrawingBufferSize(this._drawSize);
-      const aspect = camera.viewport && camera.viewport.w > 0
-        ? camera.viewport.z / camera.viewport.w
-        : size.x / Math.max(1, size.y);
-      const width = Math.max(1, Math.round(side * Math.min(aspect, 1)));
-      const height = Math.max(1, Math.round(side / Math.max(aspect, 1)));
+      const viewport = camera.viewport;
+      const w = viewport ? viewport.z : size.x;
+      const h = viewport ? viewport.w : size.y;
+      if (w <= 0 || h <= 0) return;
+      const ratio = Math.min(1, side / Math.max(w, h));
+      const width = Math.max(1, Math.round(w * ratio));
+      const height = Math.max(1, Math.round(h * ratio));
       const target = this._renderTarget;
       if (Math.abs(target.width - width) > 2 || Math.abs(target.height - height) > 2) {
         target.setSize(width, height);
       }
-      mirrorPass(this, renderer, scene, vCam, false);
+      if (!cropToGlass(this, vCam, target)) return;
+      mirrorPass(this, renderer, scene, vCam, false, viewport);
+    }
+
+    function cropToGlass(owner, camera, target) {
+      const { corner, crop } = owner._mirrorState;
+      const { width, height } = target;
+      const { min, max } = owner._mirrorMesh.geometry.boundingBox;
+      let left = width;
+      let bottom = height;
+      let right = 0;
+      let top = 0;
+      for (let i = 0; i < 4; i++) {
+        corner.set(i & 1 ? min.x : max.x, i & 2 ? min.y : max.y, 0, 1).applyMatrix4(owner._textureMatrix);
+        if (corner.w <= 0.001) {
+          target.viewport.set(0, 0, width, height);
+          target.scissorTest = false;
+          return true;
+        }
+        const x = width * corner.x / corner.w;
+        const y = height * corner.y / corner.w;
+        left = Math.min(left, x);
+        bottom = Math.min(bottom, y);
+        right = Math.max(right, x);
+        top = Math.max(top, y);
+      }
+      left = Math.max(0, Math.floor(left) - 2);
+      bottom = Math.max(0, Math.floor(bottom) - 2);
+      right = Math.min(width, Math.ceil(right) + 2);
+      top = Math.min(height, Math.ceil(top) + 2);
+      const w = right - left;
+      const h = top - bottom;
+      if (w <= 0 || h <= 0) return false;
+      target.viewport.set(left, bottom, w, h);
+      target.scissor.copy(target.viewport);
+      target.scissorTest = true;
+      crop.set(
+        width / w, 0, 0, (width - right - left) / w,
+        0, height / h, 0, (height - top - bottom) / h,
+        0, 0, 1, 0,
+        0, 0, 0, 1
+      );
+      camera.projectionMatrix.premultiply(crop);
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      return true;
     }
 
     function setBudget(sceneEl, budget) {
-      let state = mirrorScenes.get(sceneEl);
-      if (!state) {
-        state = createMirrorScene();
-        mirrorScenes.set(sceneEl, state);
+      const result = getBudget(sceneEl);
+      if (!budget) return result;
+      if (Number.isFinite(budget.maxResolution)) {
+        result.maxResolution = Math.max(256, Math.min(2048, Math.round(budget.maxResolution)));
       }
-      if (budget && typeof budget === 'object') {
-        if (Number.isFinite(budget.maxResolution)) {
-          state.budget.maxResolution = Math.max(256, Math.min(2048, Math.round(budget.maxResolution)));
-        }
-        if (Number.isFinite(budget.maxLiveStands)) {
-          state.budget.maxLiveStands = Math.max(0, Math.min(4, Math.round(budget.maxLiveStands)));
-        }
-        if (Number.isFinite(budget.maxLiveMirrors)) {
-          state.budget.maxLiveMirrors = Math.max(0, Math.min(2, Math.round(budget.maxLiveMirrors)));
-        }
+      for (const key of ['maxLiveTotal', 'maxLiveMirrors', 'maxLiveStands']) {
+        if (Number.isFinite(budget[key])) result[key] = Math.max(0, Math.min(6, Math.round(budget[key])));
       }
-      return state.budget;
+      if (Number.isFinite(budget.maxDistance)) result.maxDistance = Math.max(0, budget.maxDistance);
+      if (typeof budget.focusOnly === 'boolean') result.focusOnly = budget.focusOnly;
+      return result;
+    }
+
+    function getStats(sceneEl) {
+      const state = mirrorScenes.get(sceneEl);
+      let liveStands = 0;
+      let liveMirrors = 0;
+      let primary;
+      for (const owner of state?.all || []) {
+        if (!owner._live) continue;
+        if (owner._proxyEl) liveStands++;
+        else liveMirrors++;
+        if (!owner._liveRank) primary = owner._renderTarget;
+      }
+      return {
+        liveStands, liveMirrors, liveTotal: liveStands + liveMirrors,
+        lastTargetWidth: primary?.width || 0, lastTargetHeight: primary?.height || 0,
+        budget: { ...getBudget(sceneEl) }
+      };
     }
 
     function recaptureAll(sceneEl) {
@@ -2279,15 +2369,64 @@
     }
 
     Object.assign(mirrors, {
-      initMirror, createMirrorMaterial, disposeMirror, tickMirrors, renderReflection, recaptureBackdrop, setBudget, recaptureAll
+      initMirror, createMirrorMaterial, disposeMirror, tickMirrors, renderReflection, recaptureBackdrop, setBudget, getStats, recaptureAll, mergeStaticBoxGeometries
     });
+
+    function mergeStaticBoxGeometries(parts) {
+      let totalVerts = 0;
+      let totalIndices = 0;
+      const built = [];
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        const geo = p.geometry;
+        if (p.rotY) geo.rotateY(p.rotY);
+        if (p.pos) geo.translate(p.pos[0], p.pos[1], p.pos[2]);
+        const pos = geo.attributes.position;
+        const idx = geo.index;
+        totalVerts += pos.count;
+        totalIndices += idx ? idx.count : pos.count;
+        built.push(geo);
+      }
+      const positions = new Float32Array(totalVerts * 3);
+      const normals = new Float32Array(totalVerts * 3);
+      const uvs = new Float32Array(totalVerts * 2);
+      const indices = new Uint32Array(totalIndices);
+      let vOff = 0;
+      let iOff = 0;
+      for (let i = 0; i < built.length; i++) {
+        const geo = built[i];
+        const pos = geo.attributes.position;
+        const norm = geo.attributes.normal;
+        const uv = geo.attributes.uv;
+        positions.set(pos.array, vOff * 3);
+        if (norm) normals.set(norm.array, vOff * 3);
+        if (uv) uvs.set(uv.array, vOff * 2);
+        if (geo.index) {
+          const arr = geo.index.array;
+          for (let j = 0; j < arr.length; j++) indices[iOff + j] = arr[j] + vOff;
+          iOff += arr.length;
+        } else {
+          for (let j = 0; j < pos.count; j++) indices[iOff + j] = vOff + j;
+          iOff += pos.count;
+        }
+        vOff += pos.count;
+        geo.dispose();
+      }
+      const out = new THREE.BufferGeometry();
+      out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      out.setIndex(new THREE.BufferAttribute(indices, 1));
+      out.computeBoundingSphere();
+      return out;
+    }
 
     if (!AF.components['aw-mirror']) {
       AF.registerComponent('aw-mirror', {
         schema: {
           width: { type: 'number', default: 1.6 },
           height: { type: 'number', default: 2.2 },
-          resolution: { type: 'int', default: 1024 },
+          resolution: { type: 'int', default: 0 },
           tint: { type: 'color', default: '#eef4fa' },
           clipBias: { type: 'number', default: 0 },
           frame: { type: 'boolean', default: true },
@@ -2352,31 +2491,21 @@
             roughness: 0.65,
             metalness: 0.25
           });
-          const backGeo = new THREE.PlaneGeometry(w, h);
-          const backMesh = new THREE.Mesh(backGeo, backMat);
-          backMesh.rotation.y = Math.PI;
-          backMesh.position.z = -0.006;
-          fg.add(backMesh);
-
+          const frameParts = [
+            { geometry: new THREE.PlaneGeometry(w, h), rotY: Math.PI, pos: [0, 0, -0.006] }
+          ];
           if (data.frame) {
             const fw = Math.max(0.01, data.frameWidth);
             const depth = 0.04;
-            const topBar = new THREE.Mesh(new THREE.BoxGeometry(w + fw * 2, fw, depth), backMat);
-            topBar.position.set(0, h / 2 + fw / 2, -depth / 2 + 0.008);
-            fg.add(topBar);
-
-            const botBar = new THREE.Mesh(new THREE.BoxGeometry(w + fw * 2, fw, depth), backMat);
-            botBar.position.set(0, -h / 2 - fw / 2, -depth / 2 + 0.008);
-            fg.add(botBar);
-
-            const leftBar = new THREE.Mesh(new THREE.BoxGeometry(fw, h, depth), backMat);
-            leftBar.position.set(-w / 2 - fw / 2, 0, -depth / 2 + 0.008);
-            fg.add(leftBar);
-
-            const rightBar = new THREE.Mesh(new THREE.BoxGeometry(fw, h, depth), backMat);
-            rightBar.position.set(w / 2 + fw / 2, 0, -depth / 2 + 0.008);
-            fg.add(rightBar);
+            const barZ = -depth / 2 + 0.008;
+            frameParts.push(
+              { geometry: new THREE.BoxGeometry(w + fw * 2, fw, depth), pos: [0, h / 2 + fw / 2, barZ] },
+              { geometry: new THREE.BoxGeometry(w + fw * 2, fw, depth), pos: [0, -h / 2 - fw / 2, barZ] },
+              { geometry: new THREE.BoxGeometry(fw, h, depth), pos: [-w / 2 - fw / 2, 0, barZ] },
+              { geometry: new THREE.BoxGeometry(fw, h, depth), pos: [w / 2 + fw / 2, 0, barZ] }
+            );
           }
+          fg.add(new THREE.Mesh(mergeStaticBoxGeometries(frameParts), backMat));
 
           this._frameGroup = fg;
           this._group.add(fg);

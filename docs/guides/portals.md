@@ -11,9 +11,9 @@ When a visitor places a portal to `https://destination.example/some/page`, `aw-p
 1. **Destination site's `/portal.glb`** — Fetches `https://destination.example/portal.glb` over HTTPS (`mode: 'cors'`, cached per origin for the session).
 2. **Explicit `preview` image (static portals)** — If the destination does not host `/portal.glb` and a static `aw-portal` specifies `preview`, keeps the preview-framed procedural oval instead of substituting the current site's generic `/portal.glb`.
 3. **Current site's `/portal.glb`** — Otherwise falls back to the current site's own `/portal.glb` so a world can give unknown destinations a house style.
-4. **Built-in procedural portal** — If neither exists (or when `model: procedural` is set), keeps the built-in procedural light portal: a `1.5 m × 2.0 m` vertical oval with a braided glowing light rim, animated dimensional interior vortex (or parallax preview artwork), ground light pool, orbiting and rising energy sparks, and a vibrant palette.
+4. **Built-in procedural portal** — If neither exists (or when `model: procedural` is set), keeps the built-in procedural light portal: a `1.85 m × 2.5 m` vertical oval with a braided glowing light rim, animated dimensional interior vortex (or crisp destination preview framed by the glowing border), ground light pool, orbiting and rising energy sparks, and a vibrant palette.
 
-If a custom `/portal.glb` succeeds, it crossfades smoothly into place while retaining the standard walk-through trigger volume, floating destination nameplate (always showing the real destination origin), and diegetic selection and delete controls.
+If a custom `/portal.glb` succeeds, it crossfades smoothly into place while retaining the standard walk-through trigger volume, floating destination nameplate (always showing the real destination origin), and diegetic delete/hide selection on user-placed portals.
 
 ## Style guide recommendations
 
@@ -22,17 +22,17 @@ Because `aw-portals` does not force-scale or clip your model, following these sh
 | Guideline | Recommended value |
 | --- | --- |
 | **Silhouette** | Vertical oval |
-| **Height** | `2.0` meters (`Y = 0` to `Y = 2.0`) |
-| **Width** | `1.5` meters (`X = -0.75` to `X = +0.75`) |
+| **Height** | `2.5` meters (`Y = 0` to `Y = 2.5`) |
+| **Width** | `1.85` meters (`X = -0.925` to `X = +0.925`) |
 | **Pivot / origin** | Bottom center at `(0, 0, 0)`, resting flush on the floor (`Y = 0`) |
 | **Forward direction** | Front facing `+Z` (toward the person placing the portal) |
-| **Nameplate clearance** | Leave space above `Y = 2.15` where the destination pill floats |
+| **Nameplate clearance** | Leave space above `Y = 2.65` where the destination pill floats |
 
 ### Show your spawn view inside the oval
 
-Inside the `1.5 m × 2.0 m` oval opening, display a crisp screenshot of **what a visitor actually sees when they spawn into your site**:
+Inside the `1.85 m × 2.5 m` oval opening, display a crisp screenshot of **what a visitor actually sees when they spawn into your site**:
 
-- Capture a clean `3:4` portrait screenshot (`768 × 1024` works nicely) straight from your site's spawn point with UI overlays hidden so the framing matches the `1.5 m × 2.0 m` vertical oval without stretching.
+- Capture a clean `3:4` portrait screenshot (`768 × 1024` works nicely) straight from your site's spawn point with UI overlays hidden so the framing matches the `1.85 m × 2.5 m` vertical oval without stretching.
 - Map the image cleanly onto a double-sided oval mesh (or paired front `+Z` and back `-Z` discs with horizontally mirrored back UVs) so the doorway looks inviting from both sides.
 - Drive the interior window with an `emissiveTexture` (or `KHR_materials_unlit`) in addition to `baseColorTexture` so your spawn preview remains vivid and legible in both dark night worlds and bright outdoor daylight scenes.
 
@@ -81,7 +81,7 @@ Use the `aw-portal` component on any `<a-entity>` to author fixed site portals a
 
 1. Put your `portal.glb` at the root of your local static server.
 2. Enable `allowLocalhost: true` on `<a-scene aw-portals="allowLocalhost: true">` while developing locally.
-3. Place a portal pointing to `http://localhost:PORT/` and inspect it from both the front and the back, in both dark and bright lighting, and verify clicking selects it and walking through aligns with your oval doorway.
+3. Place a portal pointing to `http://localhost:PORT/` and inspect it from both the front and the back, in both dark and bright lighting, and verify walking through aligns with your oval doorway (and clicking a user-placed portal selects it for Delete).
 4. Listen to `aw-portal-model-ready` on `<a-scene>` to confirm `event.detail.source === 'destination'`.
 
 For the full `aw-portals` component API and safety model, see [libraries/portals/README.md](../../libraries/portals/README.md).

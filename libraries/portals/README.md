@@ -9,7 +9,7 @@ A portal starts with one validated HTTPS URL — no menu, multiplayer server, or
 
 ## Visual design & `/portal.glb` convention
 
-Every portal occupies a canonical **1.5 m wide × 2.0 m tall** vertical oval resting on the ground (`Y = 0`, uniformly scaled by `size` when set) with a minimal frosted-glass destination pill floating above it.
+Every portal occupies a canonical **1.85 m wide × 2.5 m tall** vertical oval resting on the ground (`Y = 0`, uniformly scaled by `size` when set) with a minimal frosted-glass destination pill floating above it.
 
 When placed, `aw-portals` renders its procedural light portal immediately (with an optional `preview` image rendered inside the glowing oval with aspect-fit, viewpoint parallax, and swirling glowing rim) and resolves a custom glTF model asynchronously according to `model`:
 
@@ -21,7 +21,7 @@ When placed, `aw-portals` renders its procedural light portal immediately (with 
   3. **Current site `/portal.glb`** — Otherwise falls back to the current site's `/portal.glb`.
   4. **Built-in procedural portal** — Custom GLSL vertical oval made of layered braided light filaments, a 3D Fresnel light core, a swirling dimensional interior vortex with parallax depth, a ground light pool, and orbiting/rising spark particles.
 
-Custom `/portal.glb` portals keep the exact `1.5 m × 2.0 m` invisible `.aw-hit` volume, walk-through doorway trigger, destination pill, and diegetic selection halo.
+Custom `/portal.glb` portals keep the exact `1.85 m × 2.5 m` walk-through doorway trigger, destination pill, and (for user-placed and remote portals) diegetic selection halo and delete/hide pill.
 
 ## Minimal example
 
@@ -88,12 +88,12 @@ Site authors can place permanent, unremovable portals directly in HTML or via DO
 | `size` | `number` | `1` | Uniform scale multiplier (also scales walk-through trigger bounds proportionally). |
 | `vr` | `string` | `'auto'` | `'auto' \| 'true' \| 'false'`. Controls non-VR destination warnings. |
 | `model` | `string` | `'auto'` | `'auto' \| 'procedural' \| '<glb-url>'`. Controls custom 3D model resolution. |
-| `walkEntry` | `string` | `''` | Optional per-portal walk-through override (`'confirm' \| 'direct' \| 'off'`). |
+| `walkEntry` | `string` | `''` | Optional per-portal walk-through override (`'auto' \| 'confirm' \| 'direct' \| 'off'`). |
 | `name` | `string` | `''` | Optional identifier forwarded in `aw-portal-enter` detail and `navigate(url, portal)`. |
 
-Static portals share the full rendering, selection, walk-through, confirmation, and VR raycast machinery with user-placed portals while following static rules:
+Static portals share the full rendering, walk-through, and non-VR confirmation machinery with user-placed portals while following static rules:
 
-- **Unremovable:** Only a centered `Enter →` pill appears when selected (no `Delete ×`/`Hide ×` pill or dialog button; `Delete`/`Backspace` is ignored). `dismissPortal(id, 'user')` returns `false` unless `{ force: true }` is passed, and `dismissAll()` skips static portals unless `{ includeStatic: true }` is passed.
+- **Walk-through only & unremovable:** Static portals are non-clickable (no `.aw-hit` hit target, no hover effect, and no selection/action bar). Visitors simply walk through them. `dismissPortal(id, 'user')` returns `false` unless `{ force: true }` is passed, and `dismissAll()` skips static portals unless `{ includeStatic: true }` is passed.
 - **Never expire:** `expiresAt` is `Infinity`; the nameplate omits countdown timers and audience badges.
 - **Separate from quotas & sharing:** Excluded from `maxPortals` / `getLocalPortals()` and ignored by `aw-shared-portals` so static portals are never broadcast or gossiped to peers.
 
@@ -109,7 +109,7 @@ Both static and user-placed portals support `vr: 'auto' | 'true' | 'false'`:
 
 Movement controls (`aw-controls`) stay active during portal placement so visitors can walk or turn to find clear ground. Opening the menu (`aw-menu-change` with `{ open: true }`) cancels active placement, deselects any selected portal, and closes confirmation dialogs.
 
-Placed portals remain clean and sculptural at rest with no permanently bolted buttons. Selecting a portal highlights it with a thin luminous halo and reveals minimal floating `Enter →` and `Delete ×` (or `Hide ×` for remote portals) pills directly above the arch.
+Portals have no hover animations and no click-to-enter flow — walking through a portal is the only way to enter. Static portals are completely non-clickable. Clicking or laser-clicking a user-placed or remote portal highlights it with a thin luminous halo and reveals a single centered `Delete ×` (or `Hide ×` for remote portals) pill directly above the arch; clicking the portal again deselects it.
 
 | Action | Desktop | Touch | XR controllers (`#left` / `#right`) |
 | --- | --- | --- | --- |
@@ -118,10 +118,10 @@ Placed portals remain clean and sculptural at rest with no permanently bolted bu
 | Rotate preview | Mouse wheel, `[` / `]`, `R` / `Shift+R`, or compact HUD `⟲` / `⟳` | HUD `⟲` / `⟳` buttons | Right grip (`+15°`), left grip (`-15°`), or in-VR `.aw-hit` buttons |
 | Confirm placement | Left-click canvas (not drag), `Enter`, or HUD `Place` | Tap near preview or tap HUD `Place` | Trigger (`triggerdown`) |
 | Cancel placement | `Esc`, right-click canvas, or HUD `Cancel` | HUD `Cancel` button | `B` (`bbuttondown`), in-VR `Cancel`, or open menu (`Y`) |
-| Select placed portal | Left-click portal | Tap portal | Laser-click `.aw-hit` portal |
-| Deselect portal | `Esc` or click empty ground | Tap empty ground | `B` (`bbuttondown`) or grip |
-| Enter placed portal | Click `Enter →` when selected, click selected portal again, press `Enter`, or walk through to confirm | Tap `Enter →` when selected (or tap selected portal again / walk through) | Laser-click `Enter →` when selected (or laser-click selected portal / walk through to confirm) |
-| Remove placed portal | Select portal and press `Delete` / `Backspace`, or click `Delete ×` | Select portal and tap `Delete ×` | Select portal and laser-click `Delete ×` |
+| Select user/remote portal | Left-click portal | Tap portal | Laser-click `.aw-hit` portal |
+| Deselect portal | Click portal again, `Esc`, or click empty ground | Tap portal again or empty ground | Laser-click portal again, `B` (`bbuttondown`), or grip |
+| Enter any portal | Walk deliberately into the portal | Walk deliberately into the portal | Walk deliberately into the portal |
+| Remove user/remote portal | Select portal and press `Delete` / `Backspace`, or click `Delete ×` / `Hide ×` | Select portal and tap `Delete ×` / `Hide ×` | Select portal and laser-click `Delete ×` / `Hide ×` |
 
 ## Scene DOM events
 
@@ -162,8 +162,8 @@ All events bubble on `<a-scene>`.
 | `spawnClearance` | `number` | `1.5` | Minimum clearance around `[aw-spawn]` elements (can be widened per-entity via `data-aw-radius`). |
 | `personClearance` | `number` | `1.3` | Minimum clearance around `[aw-person]` elements (can be widened per-entity via `data-aw-radius`). |
 | `portalClearance` | `number` | `1.5` | Minimum clearance between placed portals. |
-| `armDelay` | `number` | `1.5` | Seconds after placement before walk-through confirmation arms. |
-| `walkEntry` | `string` | `'confirm'` | `'confirm'` opens deliberate confirmation when walking forward through a portal; `'off'` requires clicking `Enter`. |
+| `armDelay` | `number` | `1.2` | Seconds after placement before walk-through arms (`0.4` s for static portals, `1.2` s for user/remote portals). |
+| `walkEntry` | `string` | `'auto'` | `'auto'` enters verified VR destinations directly on deliberate walk-in and shows a confirmation warning for non-VR / unknown-VR sites; `'direct'` always enters directly; `'confirm'` always confirms; `'off'` disables walk-through. |
 | `allowLocalhost` | `boolean` | `false` | Allows `http://localhost`, `http://127.0.0.1`, and `http://[::1]` for local development. Non-loopback `http:` is always rejected. |
 | `cameraSelector` | `string` | `'#camera'` | Camera entity selector. |
 | `rigSelector` | `string` | `'#rig'` | Player rig selector. |
@@ -198,8 +198,8 @@ Access via `const portals = scene.components['aw-portals']`:
 - **Real origin always shown:** Floating portal pills and confirmation dialogs display `new URL(url).origin` directly (never spoofable by `title`).
 - **Unsafe URLs rejected:** Rejects `javascript:`, `data:`, `blob:`, `file:`, `vbscript:`, `mailto:`, non-loopback `http:`, embedded credentials (`user:pass@host`), relative URLs, and control characters.
 - **Only me by default:** [Shared portals](../shared-portals/) can add Anyone here or verified Friends. Unsupported audiences are rejected, never widened.
-- **Deliberate entry only:** A portal appearing near someone can never trigger navigation. Walk-through requires being outside first, waiting past `armDelay`, crossing the doorway plane while facing forward, and confirming entry.
-- **Ordinary links & Back:** Confirmation and blocked-navigation dialogs always include a normal `<a href="..." rel="noopener noreferrer">` link. Standard browser Back (`pageshow`, including BFCache) resets traversal state, purges expired portals, and offers a dismissible `Enter VR` prompt when returning from an immersive visit without installing any permanent return portal.
+- **Deliberate entry only:** A portal appearing near someone can never trigger navigation. Walk-through requires being outside first (`>= max(1.45 * size, minDistance * 0.9)`), waiting past `armDelay` (`0.4` s static, `1.2` s user/remote), moving actively and cumulatively (`>= 0.18 * size`) toward the portal plane while facing forward, and stepping into the doorway entry slab (`|localZ| <= 0.44 * size`). VR destinations enter directly; non-VR or unknown-VR destinations open a warning confirmation dialog.
+- **Fallback links & Back:** If automatic navigation is blocked, prevented, or times out, a fallback dialog surfaces a normal `<a href="..." rel="noopener noreferrer">` link. Standard browser Back (`pageshow`, including BFCache) resets traversal state, purges expired portals, and offers a dismissible `Enter VR` prompt when returning from an immersive visit without installing any permanent return portal.
 
 ## Clean removal
 

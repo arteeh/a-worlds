@@ -36,11 +36,14 @@
   const RETURN_STORAGE_KEY = 'aw-portals:last-nav';
   const STYLE_ID = 'aw-portals-styles';
 
-  const PORTAL_WIDTH = 1.5;
-  const PORTAL_HEIGHT = 2.0;
+  const PORTAL_WIDTH = 1.85;
+  const PORTAL_HEIGHT = 2.5;
   const PORTAL_RX = PORTAL_WIDTH * 0.5;
   const PORTAL_RY = PORTAL_HEIGHT * 0.5;
   const PORTAL_CENTER_Y = PORTAL_RY;
+  const PORTAL_NAMEPLATE_Y = 2.76;
+  const PORTAL_NAMEPLATE_SELECTED_Y = 2.98;
+  const PORTAL_ACTION_BAR_Y = 2.72;
   const PORTAL_GLB_PATH = '/portal.glb';
   const PORTAL_GLB_TIMEOUT_MS = 8000;
   const PORTAL_GLB_MISSING_TTL_MS = 300000;
@@ -183,8 +186,9 @@
     '  float alpha = edgeMask * mix(0.88, 0.98, innerRim) * uOpacity;',
     '  if (uHasPreview > 0.001) {',
     '    float pAng = atan(p.y, p.x);',
-    '    float pEdge = smoothstep(0.64, 1.0, r);',
-    '    float pSwirl = pAng + pEdge * pEdge * (1.15 + 0.25 * sin(uTime * 0.7)) + uTime * 0.28 * pEdge * pEdge;',
+    '    float pEdge = smoothstep(0.76, 1.0, r);',
+    '    float pEdge2 = pEdge * pEdge;',
+    '    float pSwirl = pAng + pEdge2 * (0.28 + 0.10 * sin(uTime * 0.85 + pAng * 2.0));',
     '    vec2 pq = vec2(cos(pSwirl), sin(pSwirl)) * r * 0.5 + 0.5;',
     '    if (!gl_FrontFacing) {',
     '      pq.x = 1.0 - pq.x;',
@@ -195,19 +199,20 @@
     '    } else {',
     '      pq.y = (pq.y - 0.5) / k + 0.5;',
     '    }',
-    '    vec2 pShift = clamp(vd.xy / max(abs(vd.z), 0.35), -1.0, 1.0) * 0.045;',
+    '    vec2 pShift = clamp(vd.xy / max(abs(vd.z), 0.35), -1.0, 1.0) * 0.025 * (1.0 - pEdge * 0.6);',
     '    if (!gl_FrontFacing) {',
     '      pShift.x = -pShift.x;',
     '    }',
     '    pq = clamp(pq - pShift, vec2(0.002), vec2(0.998));',
     '    vec3 img = texture2D(uPreviewMap, pq).rgb;',
-    '    float streak = pow(0.5 + 0.5 * sin(pAng * 7.0 - uTime * 2.2 + r * 16.0), 5.0) * pEdge;',
-    '    vec3 pCol = mix(img, uColorA * 0.62, pEdge * 0.54) + mix(uColorA, uColorCore, 0.35) * streak * 0.52;',
-    '    pCol += mix(uColorA, uColorCore, 0.4) * smoothstep(0.84, 1.0, r) * (0.85 + uHover * 0.45 + uSelected * 0.35);',
-    '    pCol *= 0.96 + 0.04 * sin(uTime * 2.6 + r * 18.0);',
-    '    pCol += uColorA * (uHover * 0.12 + uSelected * 0.10);',
+    '    float streak = pow(0.5 + 0.5 * sin(pAng * 7.0 - uTime * 2.2 + r * 14.0), 5.0) * pEdge2;',
+    '    vec3 rimGlowCol = mix(uColorA, uColorB, 0.35);',
+    '    vec3 pCol = mix(img, mix(img, rimGlowCol, 0.45), pEdge2 * 0.48);',
+    '    pCol += mix(uColorA, uColorCore, 0.42) * streak * 0.45;',
+    '    pCol += mix(uColorA, uColorCore, 0.45) * smoothstep(0.88, 1.0, r) * (0.78 + uSelected * 0.25);',
+    '    pCol += uColorA * (uSelected * 0.08);',
     '    col = mix(col, pCol, uHasPreview);',
-    '    alpha = mix(alpha, edgeMask * mix(0.97, 1.0, pEdge) * uOpacity, uHasPreview);',
+    '    alpha = mix(alpha, edgeMask * mix(0.99, 1.0, pEdge) * uOpacity, uHasPreview);',
     '  }',
     '  gl_FragColor = vec4(col, alpha);',
     '}'
@@ -673,7 +678,7 @@
   function normalizeWalkEntryOption(raw) {
     if (typeof raw !== 'string') return '';
     const lower = raw.trim().toLowerCase();
-    if (lower === 'confirm' || lower === 'direct' || lower === 'off') return lower;
+    if (lower === 'auto' || lower === 'confirm' || lower === 'direct' || lower === 'off') return lower;
     return '';
   }
 
@@ -1143,7 +1148,7 @@
         uSeed: { value: seed },
         uPreviewMap: { value: getEmptyPreviewTexture() },
         uHasPreview: { value: 0 },
-        uPreviewAspect: { value: 0.75 },
+        uPreviewAspect: { value: PORTAL_WIDTH / PORTAL_HEIGHT },
         uPortalAspect: { value: PORTAL_WIDTH / PORTAL_HEIGHT }
       },
       vertexShader: PORTAL_COMMON_VERT,
@@ -1160,8 +1165,8 @@
     interiorMesh.renderOrder = 1;
     group.add(interiorMesh);
 
-    const rimPlaneW = PORTAL_WIDTH + 0.72;
-    const rimPlaneH = PORTAL_HEIGHT + 0.72;
+    const rimPlaneW = PORTAL_WIDTH + 0.84;
+    const rimPlaneH = PORTAL_HEIGHT + 0.84;
     const rimMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
@@ -1198,7 +1203,7 @@
       ));
     }
     const ovalCurve = new THREE.CatmullRomCurve3(ellipsePoints, true);
-    const tubeGeo = new THREE.TubeGeometry(ovalCurve, 84, 0.022, 10, true);
+    const tubeGeo = new THREE.TubeGeometry(ovalCurve, 84, 0.024, 10, true);
     const tubeMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
@@ -1238,7 +1243,7 @@
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide
     });
-    const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 1.55), groundMat);
+    const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.85, 1.92), groundMat);
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.position.set(0, 0.015, 0);
     groundMesh.renderOrder = 1;
@@ -1280,7 +1285,7 @@
     sparkGeo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
     sparkGeo.setAttribute('aMix', new THREE.BufferAttribute(mixes, 1));
     sparkGeo.setAttribute('aMode', new THREE.BufferAttribute(modes, 1));
-    sparkGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, PORTAL_CENTER_Y, 0), 2.2);
+    sparkGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, PORTAL_CENTER_Y, 0), 2.8);
 
     const sparkMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -1312,15 +1317,15 @@
   }
 
   function buildSelectionHaloVisuals(accentHex) {
-    const haloW = PORTAL_WIDTH + 0.56;
-    const haloH = PORTAL_HEIGHT + 0.56;
+    const haloW = PORTAL_WIDTH + 0.64;
+    const haloH = PORTAL_HEIGHT + 0.64;
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
         uColor: { value: hexToVec3(accentHex || COLOR_VALID) },
         uIntensity: { value: 0 },
         uPlaneSize: { value: new THREE.Vector2(haloW, haloH) },
-        uRadii: { value: new THREE.Vector2(PORTAL_RX + 0.085, PORTAL_RY + 0.085) }
+        uRadii: { value: new THREE.Vector2(PORTAL_RX + 0.095, PORTAL_RY + 0.095) }
       },
       vertexShader: PORTAL_RIM_VERT,
       fragmentShader: PORTAL_SELECT_HALO_FRAG,
@@ -1338,8 +1343,8 @@
 
   function buildPreviewGhostVisuals() {
     const group = new THREE.Group();
-    const planeW = PORTAL_WIDTH + 0.44;
-    const planeH = PORTAL_HEIGHT + 0.44;
+    const planeW = PORTAL_WIDTH + 0.52;
+    const planeH = PORTAL_HEIGHT + 0.52;
     const ghostMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
@@ -1363,7 +1368,7 @@
     const segs = 48;
     for (let i = 0; i <= segs; i++) {
       const a = (i / segs) * Math.PI * 2;
-      footPoints.push(new THREE.Vector3(Math.cos(a) * PORTAL_RX, 0.02, Math.sin(a) * 0.28));
+      footPoints.push(new THREE.Vector3(Math.cos(a) * PORTAL_RX, 0.02, Math.sin(a) * 0.34));
     }
     const footGeo = new THREE.BufferGeometry().setFromPoints(footPoints);
     const footMat = new THREE.LineBasicMaterial({ color: COLOR_VALID, transparent: true, opacity: 0.85 });
@@ -1371,9 +1376,9 @@
     group.add(footLine);
 
     const arrowShape = new THREE.Shape();
-    arrowShape.moveTo(0, 0.56);
-    arrowShape.lineTo(-0.14, 0.36);
-    arrowShape.lineTo(0.14, 0.36);
+    arrowShape.moveTo(0, 0.62);
+    arrowShape.lineTo(-0.16, 0.40);
+    arrowShape.lineTo(0.16, 0.40);
     arrowShape.closePath();
     const arrowGeo = new THREE.ShapeGeometry(arrowShape);
     const arrowMat = new THREE.MeshBasicMaterial({
@@ -1442,8 +1447,8 @@
       spawnClearance: { type: 'number', default: 1.5 },
       personClearance: { type: 'number', default: 1.3 },
       portalClearance: { type: 'number', default: 1.5 },
-      armDelay: { type: 'number', default: 1.5 },
-      walkEntry: { type: 'string', default: 'confirm' },
+      armDelay: { type: 'number', default: 1.2 },
+      walkEntry: { type: 'string', default: 'auto' },
       allowLocalhost: { type: 'boolean', default: false },
       cameraSelector: { type: 'string', default: '#camera' },
       rigSelector: { type: 'string', default: '#rig' },
@@ -1493,9 +1498,6 @@
       this._navTimer = null;
       this._toastTimer = null;
       this._lastCountdownTick = 0;
-      this._hoverPortalHit = null;
-      this._vrHoverPortalId = null;
-      this._cursorOwned = false;
       this._destroyed = false;
 
       this._hasPointerAim = false;
@@ -1639,7 +1641,6 @@
       }
 
       this._unbindControllers();
-      this._restoreCursor();
 
       if (this._containerEl && this._containerEl.parentNode) {
         this._containerEl.parentNode.removeChild(this._containerEl);
@@ -1938,7 +1939,7 @@
 
     selectPortal: function (id) {
       const portal = this._portals.get(id);
-      if (!portal || portal.hidden) return false;
+      if (!portal || portal.hidden || portal.isStatic) return false;
       if (this._selectedPortalId === id) return true;
 
       if (this._selectedPortalId) {
@@ -1981,11 +1982,8 @@
       if (portal.actionBarEl) {
         portal.actionBarEl.setAttribute('visible', selected && !portal.hidden ? 'true' : 'false');
       }
-      const actionEls = [portal.enterBtnEl, portal.deleteBtnEl];
-      for (let i = 0; i < actionEls.length; i++) {
-        const el = actionEls[i];
-        if (!el) continue;
-        el.setAttribute('class', selected && !portal.hidden ? 'aw-hit' : '');
+      if (portal.deleteBtnEl) {
+        portal.deleteBtnEl.setAttribute('class', selected && !portal.hidden ? 'aw-hit' : '');
       }
       this._refreshPortalCard(portal, Date.now());
     },
@@ -2016,12 +2014,6 @@
         const selected = this._portals.get(this._selectedPortalId);
         if (selected && selected.isRemote) {
           this.deselectPortal();
-        }
-      }
-      if (nextHidden && this._hoverPortalHit) {
-        const hovered = this._portals.get(this._hoverPortalHit.portalId);
-        if (hovered && hovered.isRemote) {
-          this._setDesktopHover(null);
         }
       }
       this._refreshRaycasters();
@@ -2086,6 +2078,10 @@
           existing.createdAt = now;
           existing.wasOutside = false;
           existing.lastLocalZ = null;
+          existing.lastViewerPos = null;
+          existing.approachAccum = 0;
+          existing.approachSide = 0;
+          existing.zHistory.length = 0;
         }
         if (existing.el) {
           existing.el.setAttribute('position', existing.position.x + ' ' + existing.position.y + ' ' + existing.position.z);
@@ -2239,6 +2235,10 @@
         if (moved) {
           portal.wasOutside = false;
           portal.lastLocalZ = null;
+          portal.lastViewerPos = null;
+          portal.approachAccum = 0;
+          portal.approachSide = 0;
+          portal.zHistory.length = 0;
         }
       }
       if (Number.isFinite(opts.rotationY)) {
@@ -2594,7 +2594,9 @@
       this._navigating = true;
       const wasInVR = this._isInVR();
       this._saveReturnHint(portal, wasInVR);
-      this._renderConfirmDialog(portal, method, true, 'Opening ' + portal.origin + '\u2026');
+      if (this._confirmPortalId === portal.id) {
+        this._renderConfirmDialog(portal, method, true, 'Opening ' + portal.origin + '\u2026');
+      }
       this._destroyVRConfirmPanel();
 
       const performNav = function () {
@@ -2647,13 +2649,6 @@
       if (this._selectedPortalId === id) {
         this._selectedPortalId = null;
       }
-      if (this._hoverPortalHit && this._hoverPortalHit.portalId === id) {
-        this._hoverPortalHit = null;
-        this._restoreCursor();
-      }
-      if (this._vrHoverPortalId === id) {
-        this._vrHoverPortalId = null;
-      }
 
       this._portals.delete(id);
       if (portal.remoteKey && this._remoteKeyToId.get(portal.remoteKey) === id) {
@@ -2673,9 +2668,6 @@
       }
       if (portal.nameplateObj && portal.nameplateObj.group) {
         disposeObject3D(portal.nameplateObj.group, false);
-      }
-      if (portal.enterPillObj && portal.enterPillObj.group) {
-        disposeObject3D(portal.enterPillObj.group, false);
       }
       if (portal.deletePillObj && portal.deletePillObj.group) {
         disposeObject3D(portal.deletePillObj.group, false);
@@ -2874,13 +2866,13 @@
       if (reasonTex) textures.push(reasonTex);
       const reasonObj = createDoubleSidedTexturedGroup(1.36, 0.24, reasonTex, 1);
       const reasonEl = document.createElement('a-entity');
-      reasonEl.setAttribute('position', '0 2.24 0');
+      reasonEl.setAttribute('position', '0 2.76 0');
       reasonEl.setAttribute('visible', 'false');
       reasonEl.setObject3D('mesh', reasonObj.group);
       root.appendChild(reasonEl);
 
       const vrBar = document.createElement('a-entity');
-      vrBar.setAttribute('position', '0 2.18 0.04');
+      vrBar.setAttribute('position', '0 2.70 0.04');
       vrBar.setAttribute('visible', this._isInVR() ? 'true' : 'false');
 
       const makeVRBtn = function (label, x, bg, border, fg, onClick) {
@@ -2950,7 +2942,7 @@
           drawPreviewReasonPill(this._preview.reasonTex.ctx, 640, 112, this._placing.validation.message);
           this._preview.reasonTex.texture.needsUpdate = true;
           this._preview.reasonEl.setAttribute('visible', 'true');
-          this._preview.reasonEl.setAttribute('position', this._isInVR() ? '0 2.44 0' : '0 2.24 0');
+          this._preview.reasonEl.setAttribute('position', this._isInVR() ? '0 2.96 0' : '0 2.76 0');
         } else {
           this._preview.reasonEl.setAttribute('visible', 'false');
         }
@@ -3189,10 +3181,6 @@
       if (portal.selectionHalo && portal.selectionHalo.material) {
         portal.selectionHalo.material.uniforms.uColor.value.copy(colorA);
       }
-      if (portal.enterTex) {
-        drawGlassPillTexture(portal.enterTex.ctx, 280, 96, 'Enter \u2192', 'rgba(18, 42, 46, 0.90)', palette.primary, '#eefcff');
-        portal.enterTex.texture.needsUpdate = true;
-      }
     },
 
     _clearPortalPreview: function (portal) {
@@ -3204,7 +3192,7 @@
         const u = portal.proceduralVisuals.interiorMat.uniforms;
         u.uPreviewMap.value = getEmptyPreviewTexture();
         u.uHasPreview.value = 0;
-        u.uPreviewAspect.value = 0.75;
+        u.uPreviewAspect.value = PORTAL_WIDTH / PORTAL_HEIGHT;
       }
       if (portal.previewTexture && portal.previewTexture !== EMPTY_PREVIEW_TEXTURE) {
         if (typeof portal.previewTexture.dispose === 'function') {
@@ -3233,7 +3221,7 @@
           tex.anisotropy = 4;
           tex.needsUpdate = true;
           const img = tex.image;
-          const aspect = img && img.width && img.height ? img.width / img.height : 0.75;
+          const aspect = img && img.width && img.height ? img.width / img.height : PORTAL_WIDTH / PORTAL_HEIGHT;
           portal.previewTexture = tex;
           portal.previewLoaded = true;
           portal.previewBlend = 0.02;
@@ -3528,59 +3516,51 @@
       customEl.setObject3D('mesh', customHolder);
       root.appendChild(customEl);
 
-      const selectionHalo = buildSelectionHaloVisuals(palette.primary);
-      const haloEl = document.createElement('a-entity');
-      haloEl.setObject3D('mesh', selectionHalo.mesh);
-      root.appendChild(haloEl);
-
-      const hitGeo = new THREE.CircleGeometry(1, 32);
-      hitGeo.scale(PORTAL_RX, PORTAL_RY, 1);
-      const hitMat = new THREE.MeshBasicMaterial({
-        colorWrite: false,
-        depthWrite: false,
-        transparent: true,
-        opacity: 0,
-        side: THREE.DoubleSide
-      });
-      const hitMesh = new THREE.Mesh(hitGeo, hitMat);
-      const hitEl = document.createElement('a-entity');
-      hitEl.setAttribute('class', 'aw-hit');
-      hitEl.setAttribute('data-aw-portal-id', id);
-      hitEl.setAttribute('data-aw-portal-action', 'aperture');
-      hitEl.setAttribute('position', '0 ' + PORTAL_CENTER_Y + ' 0');
-      hitEl.setObject3D('mesh', hitMesh);
-      root.appendChild(hitEl);
+      let selectionHalo = null;
+      let hitMesh = null;
+      let hitEl = null;
+      let actionBarEl = null;
+      let deleteBtn = null;
+      let deletePillObj = null;
+      const hitTargets = [];
 
       const cardTex = createCanvasTexture(768, 176, function () {});
       if (cardTex) textures.push(cardTex);
-      const nameplateObj = createDoubleSidedTexturedGroup(1.24, 0.285, cardTex, 1);
+      const nameplateObj = createDoubleSidedTexturedGroup(1.28, 0.29, cardTex, 1);
       const nameplateEl = document.createElement('a-entity');
-      nameplateEl.setAttribute('position', '0 2.22 0');
+      nameplateEl.setAttribute('position', '0 ' + PORTAL_NAMEPLATE_Y + ' 0');
       nameplateEl.setObject3D('mesh', nameplateObj.group);
       root.appendChild(nameplateEl);
 
-      const actionBarEl = document.createElement('a-entity');
-      actionBarEl.setAttribute('data-aw-portal-actions', id);
-      actionBarEl.setAttribute('position', '0 2.18 0.02');
-      actionBarEl.setAttribute('visible', 'false');
-
-      const enterTex = createCanvasTexture(280, 96, function (ctx, w, h) {
-        drawGlassPillTexture(ctx, w, h, 'Enter \u2192', 'rgba(18, 42, 46, 0.90)', palette.primary, '#eefcff');
-      });
-      if (enterTex) textures.push(enterTex);
-
-      const enterPillObj = createDoubleSidedTexturedGroup(0.46, 0.155, enterTex, 1);
-      const enterBtn = document.createElement('a-entity');
-      enterBtn.setAttribute('class', '');
-      enterBtn.setAttribute('data-aw-portal-id', id);
-      enterBtn.setAttribute('data-aw-portal-action', 'enter');
-      enterBtn.setAttribute('position', isStatic ? '0 0 0' : '-0.26 0 0');
-      enterBtn.setObject3D('mesh', enterPillObj.group);
-      actionBarEl.appendChild(enterBtn);
-
-      let deleteBtn = null;
-      let deletePillObj = null;
       if (!isStatic) {
+        selectionHalo = buildSelectionHaloVisuals(palette.primary);
+        const haloEl = document.createElement('a-entity');
+        haloEl.setObject3D('mesh', selectionHalo.mesh);
+        root.appendChild(haloEl);
+
+        const hitGeo = new THREE.CircleGeometry(1, 32);
+        hitGeo.scale(PORTAL_RX, PORTAL_RY, 1);
+        const hitMat = new THREE.MeshBasicMaterial({
+          colorWrite: false,
+          depthWrite: false,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide
+        });
+        hitMesh = new THREE.Mesh(hitGeo, hitMat);
+        hitEl = document.createElement('a-entity');
+        hitEl.setAttribute('class', 'aw-hit');
+        hitEl.setAttribute('data-aw-portal-id', id);
+        hitEl.setAttribute('data-aw-portal-action', 'aperture');
+        hitEl.setAttribute('position', '0 ' + PORTAL_CENTER_Y + ' 0');
+        hitEl.setObject3D('mesh', hitMesh);
+        root.appendChild(hitEl);
+
+        actionBarEl = document.createElement('a-entity');
+        actionBarEl.setAttribute('data-aw-portal-actions', id);
+        actionBarEl.setAttribute('position', '0 ' + PORTAL_ACTION_BAR_Y + ' 0.02');
+        actionBarEl.setAttribute('visible', 'false');
+
         const deleteLabel = cfg.isRemote ? 'Hide \u00d7' : 'Delete \u00d7';
         const deleteTex = createCanvasTexture(280, 96, function (ctx, w, h) {
           drawGlassPillTexture(ctx, w, h, deleteLabel, 'rgba(46, 14, 24, 0.90)', COLOR_INVALID, '#ffd2d9');
@@ -3592,50 +3572,27 @@
         deleteBtn.setAttribute('class', '');
         deleteBtn.setAttribute('data-aw-portal-id', id);
         deleteBtn.setAttribute('data-aw-portal-action', 'dismiss');
-        deleteBtn.setAttribute('position', '0.26 0 0');
+        deleteBtn.setAttribute('position', '0 0 0');
         deleteBtn.setObject3D('mesh', deletePillObj.group);
         actionBarEl.appendChild(deleteBtn);
-      }
+        root.appendChild(actionBarEl);
 
-      root.appendChild(actionBarEl);
+        const bindXRHit = function (el, action) {
+          el.addEventListener('click', function (evt) {
+            if (self._menuOpen || self._placing) return;
+            if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+            self._handlePortalAction(id, action);
+          });
+        };
 
-      const bindXRHit = function (el, action) {
-        el.addEventListener('click', function (evt) {
-          if (self._menuOpen || self._placing) return;
-          if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
-          self._handlePortalAction(id, action, 'xr-click');
-        });
-        el.addEventListener('raycaster-intersected', function () {
-          if (action === 'aperture') {
-            self._vrHoverPortalId = id;
-          } else {
-            el.setAttribute('scale', '1.08 1.08 1');
-          }
-        });
-        el.addEventListener('raycaster-intersected-cleared', function () {
-          if (action === 'aperture') {
-            if (self._vrHoverPortalId === id) self._vrHoverPortalId = null;
-          } else {
-            el.setAttribute('scale', '1 1 1');
-          }
-        });
-      };
-
-      bindXRHit(hitEl, 'aperture');
-      bindXRHit(enterBtn, 'enter');
-      if (deleteBtn) {
+        bindXRHit(hitEl, 'aperture');
         bindXRHit(deleteBtn, 'dismiss');
+
+        hitTargets.push({ el: deleteBtn, action: 'dismiss', portalId: id, requiresSelected: true });
+        hitTargets.push({ el: hitEl, action: 'aperture', portalId: id, requiresSelected: false });
       }
 
       this._containerEl.appendChild(root);
-
-      const hitTargets = [
-        { el: enterBtn, action: 'enter', portalId: id, requiresSelected: true }
-      ];
-      if (deleteBtn) {
-        hitTargets.push({ el: deleteBtn, action: 'dismiss', portalId: id, requiresSelected: true });
-      }
-      hitTargets.push({ el: hitEl, action: 'aperture', portalId: id, requiresSelected: false });
 
       const portal = {
         id,
@@ -3688,9 +3645,6 @@
         nameplateEl,
         nameplateObj,
         actionBarEl,
-        enterBtnEl: enterBtn,
-        enterPillObj,
-        enterTex,
         deleteBtnEl: deleteBtn,
         deletePillObj,
         cardTex,
@@ -3700,6 +3654,10 @@
         hitTargets,
         wasOutside: false,
         lastLocalZ: null,
+        lastViewerPos: null,
+        approachAccum: 0,
+        approachSide: 0,
+        zHistory: [],
         lastWalkPromptAt: 0
       };
 
@@ -3732,9 +3690,6 @@
       const isSelected = this._selectedPortalId === portal.id && !portal.hidden;
       if (portal.actionBarEl) {
         portal.actionBarEl.setAttribute('visible', isSelected ? 'true' : 'false');
-      }
-      if (portal.enterBtnEl) {
-        portal.enterBtnEl.setAttribute('class', isSelected ? 'aw-hit' : '');
       }
       if (portal.deleteBtnEl) {
         portal.deleteBtnEl.setAttribute('class', isSelected ? 'aw-hit' : '');
@@ -3803,23 +3758,9 @@
           self._refreshPortalCard(portal, now);
         }
 
-        const isSelected = self._selectedPortalId === portal.id;
-        const isPointerHovered = Boolean(
-          (self._hoverPortalHit && self._hoverPortalHit.portalId === portal.id) ||
-          self._vrHoverPortalId === portal.id
-        );
-        let proxHover = 0;
-        if (viewerPos) {
-          const scale = portal.size || 1;
-          const hoverRange = 2.8 * scale;
-          const d = distXZ(viewerPos, portal.position);
-          if (d < hoverRange) {
-            proxHover = Math.max(0, Math.min(1, (hoverRange - d) / (1.8 * scale))) * 0.65;
-          }
-        }
-        const targetHover = isPointerHovered ? 1 : proxHover;
+        const isSelected = !portal.isStatic && self._selectedPortalId === portal.id;
         const targetSelected = isSelected ? 1 : 0;
-        portal.hoverAmt += (targetHover - portal.hoverAmt) * smooth;
+        portal.hoverAmt = 0;
         portal.selectedAmt += (targetSelected - portal.selectedAmt) * smooth;
 
         if (portal.hasCustomModel && portal.customBlend < 1) {
@@ -3846,7 +3787,7 @@
           for (let i = 0; i < mats.length; i++) {
             const u = mats[i].uniforms;
             u.uTime.value = tSec;
-            u.uHover.value = portal.hoverAmt;
+            u.uHover.value = 0;
             u.uSelected.value = portal.selectedAmt;
             u.uOpacity.value = procOpacity;
           }
@@ -3857,10 +3798,7 @@
         }
 
         if (portal.selectionHalo && portal.selectionHalo.mesh) {
-          const haloIntensity = Math.max(
-            portal.selectedAmt,
-            portal.hasCustomModel ? portal.hoverAmt * 0.42 : portal.hoverAmt * 0.22
-          );
+          const haloIntensity = portal.selectedAmt;
           portal.selectionHalo.mesh.visible = haloIntensity > 0.015;
           if (portal.selectionHalo.mesh.visible) {
             portal.selectionHalo.material.uniforms.uTime.value = tSec;
@@ -3869,13 +3807,20 @@
         }
 
         if (portal.nameplateEl && portal.nameplateEl.object3D) {
-          const targetY = isSelected ? 2.47 : 2.22;
+          const targetY = isSelected ? PORTAL_NAMEPLATE_SELECTED_Y : PORTAL_NAMEPLATE_Y;
           const curY = portal.nameplateEl.object3D.position.y;
           portal.nameplateEl.object3D.position.y = curY + (targetY - curY) * smooth;
         }
 
-        if (!portal.hidden && checkWalk && viewerPos) {
-          self._checkPortalWalkThrough(portal, viewerPos, viewerFwd, now);
+        if (!portal.hidden && viewerPos) {
+          if (checkWalk) {
+            self._checkPortalWalkThrough(portal, viewerPos, viewerFwd, now);
+          } else {
+            portal.lastLocalZ = null;
+            portal.lastViewerPos = null;
+            portal.approachAccum = 0;
+            portal.zHistory.length = 0;
+          }
         }
       });
 
@@ -3890,7 +3835,7 @@
       const dist = Math.hypot(dx, dz);
 
       const scale = portal.size || 1;
-      const outsideThreshold = Math.max(1.1 * scale, this.data.minDistance * 0.8);
+      const outsideThreshold = Math.max(1.45 * scale, this.data.minDistance * 0.9);
       if (dist >= outsideThreshold) {
         portal.wasOutside = true;
       }
@@ -3902,51 +3847,103 @@
 
       const prevZ = portal.lastLocalZ;
       portal.lastLocalZ = localZ;
+      portal.lastViewerPos = { x: viewerPos.x, y: viewerPos.y, z: viewerPos.z };
 
-      const walkMode = portal.walkEntry || this.data.walkEntry;
+      const history = portal.zHistory;
+      const windowMs = 160;
+      let oldestInWindow = null;
+      while (history.length > 0 && now - history[0].t > windowMs) {
+        history.shift();
+      }
+      if (history.length > 0) {
+        oldestInWindow = history[0];
+      }
+      history.push({ t: now, z: localZ });
+
+      const approachCorridor = 1.6 * scale;
+      const curAbsZ = Math.abs(localZ);
+      const curSide = localZ >= 0 ? 1 : -1;
+
+      if (prevZ === null) {
+        portal.approachAccum = 0;
+        portal.approachSide = curSide;
+        return;
+      }
+
+      const prevAbsZ = Math.abs(prevZ);
+      const crossed = (prevZ > 0 && localZ <= 0) || (prevZ < 0 && localZ >= 0);
+      const inwardStep = crossed ? prevAbsZ : (prevAbsZ - curAbsZ);
+
+      if (!portal.wasOutside || dist > approachCorridor || Math.abs(localX) > PORTAL_RX * 1.45 * scale) {
+        portal.approachAccum = 0;
+        portal.approachSide = curSide;
+      } else if (inwardStep > 0) {
+        if (!crossed && portal.approachSide !== 0 && portal.approachSide !== curSide) {
+          portal.approachAccum = 0;
+        }
+        portal.approachAccum += inwardStep;
+        if (!crossed) {
+          portal.approachSide = curSide;
+        }
+      } else if (inwardStep < -0.02) {
+        portal.approachAccum = 0;
+        portal.approachSide = curSide;
+      }
+
+      const walkMode = normalizeWalkEntryOption(portal.walkEntry) || normalizeWalkEntryOption(this.data.walkEntry) || 'auto';
       if (walkMode === 'off') return;
       if (!portal.wasOutside) return;
-      if ((now - portal.createdAt) / 1000 < this.data.armDelay) return;
-      if (now - portal.lastWalkPromptAt < 3000) return;
-      if (prevZ === null) return;
 
-      const crossed = (prevZ > 0 && localZ <= 0) || (prevZ < 0 && localZ >= 0);
-      if (!crossed) return;
-      if (Math.abs(localX) > PORTAL_RX * scale) return;
-      if (viewerPos.y < portal.position.y - 0.1 || viewerPos.y > portal.position.y + PORTAL_HEIGHT * scale + 0.15) return;
+      const configuredArm = Number.isFinite(this.data.armDelay) ? Math.max(0, this.data.armDelay) : 1.2;
+      const requiredArmDelay = portal.isStatic ? Math.min(0.4, configuredArm) : configuredArm;
+      if ((now - portal.createdAt) / 1000 < requiredArmDelay) return;
+      if (now - portal.lastWalkPromptAt < 3000) return;
+
+      const inSlab = curAbsZ <= 0.44 * scale;
+      if (!inSlab && !crossed) return;
+      if (Math.abs(localX) > PORTAL_RX * 1.12 * scale) return;
+      if (viewerPos.y < portal.position.y - 0.2 || viewerPos.y > portal.position.y + PORTAL_HEIGHT * scale + 0.35) return;
+
+      const movingInwardNow = crossed || (prevAbsZ - curAbsZ > 0.0005);
+      let recentInward = inwardStep;
+      if (oldestInWindow) {
+        const oldZ = oldestInWindow.z;
+        const oldCrossed = (oldZ > 0 && localZ <= 0) || (oldZ < 0 && localZ >= 0);
+        const oldInward = oldCrossed ? Math.abs(oldZ) : (Math.abs(oldZ) - curAbsZ);
+        if (oldInward > recentInward) {
+          recentInward = oldInward;
+        }
+      }
+      if (!movingInwardNow || recentInward <= 0.015) return;
+      if (portal.approachAccum < 0.18 * scale) return;
 
       if (viewerFwd) {
         const normalX = Math.sin(portal.rotationY);
         const normalZ = Math.cos(portal.rotationY);
-        const travelSign = prevZ > 0 ? -1 : 1;
+        const approachSign = prevZ !== 0 ? (prevZ > 0 ? 1 : -1) : (portal.approachSide || 1);
+        const travelSign = -approachSign;
         const dot = viewerFwd.x * (normalX * travelSign) + viewerFwd.z * (normalZ * travelSign);
-        if (dot < 0.2) return;
+        if (dot < 0.15) return;
       }
 
       portal.lastWalkPromptAt = now;
-      if (walkMode === 'direct') {
+      portal.approachAccum = 0;
+      portal.zHistory.length = 0;
+      if (walkMode === 'direct' || (walkMode === 'auto' && portal.vrStatus === 'vr')) {
         this.enterPortal(portal.id, { method: 'walk' });
       } else {
         this.openConfirm(portal.id, 'walk');
       }
     },
 
-    _handlePortalAction: function (id, action, method) {
+    _handlePortalAction: function (id, action) {
       const portal = this._portals.get(id);
-      if (!portal || portal.hidden) return;
+      if (!portal || portal.hidden || portal.isStatic) return;
       if (action === 'dismiss') {
-        if (!portal.isStatic) {
-          this.dismissPortal(id, 'user');
-        }
-      } else if (action === 'enter') {
-        if (portal.isRemote || portal.isStatic || portal.vrStatus !== 'vr') {
-          this.openConfirm(id, method || 'button');
-        } else {
-          this.enterPortal(id, { method: method || 'button' });
-        }
+        this.dismissPortal(id, 'user');
       } else if (action === 'aperture') {
         if (this._selectedPortalId === id) {
-          this.openConfirm(id, method || 'aperture');
+          this.deselectPortal();
         } else {
           this.selectPortal(id);
         }
@@ -4046,11 +4043,6 @@
           this.dismissPortal(this._selectedPortalId, 'user');
           return;
         }
-        if (evt.key === 'Enter') {
-          evt.preventDefault();
-          this.openConfirm(this._selectedPortalId, 'keyboard');
-          return;
-        }
         if (evt.key === 'Escape') {
           evt.preventDefault();
           this.deselectPortal();
@@ -4079,7 +4071,7 @@
     },
 
     _handlePointerMove: function (evt) {
-      if (this._isInVR()) return;
+      if (this._isInVR() || !this._placing) return;
       const canvas = this._getCanvas();
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
@@ -4087,19 +4079,8 @@
 
       this._pointerNdc.x = ((evt.clientX - rect.left) / rect.width) * 2 - 1;
       this._pointerNdc.y = -((evt.clientY - rect.top) / rect.height) * 2 + 1;
-
-      if (this._placing) {
-        this._hasPointerAim = true;
-        this._placing.manualPoint = false;
-        return;
-      }
-
-      if (!this._menuOpen && !this._confirmPortalId && this._portals.size > 0 && evt.target === canvas) {
-        const hit = this._raycastPortalsDesktop(this._pointerNdc);
-        this._setDesktopHover(hit);
-      } else if (this._hoverPortalHit) {
-        this._setDesktopHover(null);
-      }
+      this._hasPointerAim = true;
+      this._placing.manualPoint = false;
     },
 
     _handlePointerDown: function (evt) {
@@ -4162,7 +4143,7 @@
       if (!this._menuOpen && !this._confirmPortalId && down.button === 0 && this._portals.size > 0) {
         const hit = this._raycastPortalsDesktop(this._pointerNdc);
         if (hit) {
-          this._handlePortalAction(hit.portalId, hit.action, down.pointerType === 'touch' ? 'touch' : 'click');
+          this._handlePortalAction(hit.portalId, hit.action);
         } else if (this._selectedPortalId) {
           this.deselectPortal();
         }
@@ -4221,35 +4202,6 @@
       return meshToTarget.get(hits[0].object) || null;
     },
 
-    _setDesktopHover: function (target) {
-      if (this._hoverPortalHit === target) return;
-      if (this._hoverPortalHit && this._hoverPortalHit.action !== 'aperture') {
-        this._hoverPortalHit.el.setAttribute('scale', '1 1 1');
-      }
-      this._hoverPortalHit = target;
-      const canvas = this._getCanvas();
-      if (target) {
-        if (target.action !== 'aperture') {
-          target.el.setAttribute('scale', '1.08 1.08 1');
-        }
-        if (canvas) {
-          canvas.style.cursor = 'pointer';
-          this._cursorOwned = true;
-        }
-      } else {
-        this._restoreCursor();
-      }
-    },
-
-    _restoreCursor: function () {
-      if (!this._cursorOwned) return;
-      const canvas = this._getCanvas();
-      if (canvas && canvas.style.cursor === 'pointer') {
-        canvas.style.cursor = '';
-      }
-      this._cursorOwned = false;
-    },
-
     _handleNavigationBlocked: function (portal, reason, message) {
       this._navigating = false;
       if (this._navTimer) {
@@ -4280,7 +4232,16 @@
       const now = Date.now();
       const expired = [];
       this._portals.forEach(function (p) {
-        if (now >= p.expiresAt) expired.push(p.id);
+        if (now >= p.expiresAt) {
+          expired.push(p.id);
+        } else {
+          p.wasOutside = false;
+          p.lastLocalZ = null;
+          p.lastViewerPos = null;
+          p.approachAccum = 0;
+          p.approachSide = 0;
+          p.zHistory.length = 0;
+        }
       });
       for (let i = 0; i < expired.length; i++) {
         this.dismissPortal(expired[i], 'expired');
@@ -4663,13 +4624,15 @@
         dialog.appendChild(notice);
       }
 
-      const directLink = document.createElement('a');
-      directLink.className = 'aw-portals-link';
-      directLink.setAttribute('data-aw-portals-direct-link', '');
-      directLink.href = portal.url;
-      directLink.rel = 'noopener noreferrer';
-      directLink.textContent = 'Open link directly: ' + portal.origin;
-      dialog.appendChild(directLink);
+      if (!isNavigating && noticeMessage) {
+        const directLink = document.createElement('a');
+        directLink.className = 'aw-portals-link';
+        directLink.setAttribute('data-aw-portals-direct-link', '');
+        directLink.href = portal.url;
+        directLink.rel = 'noopener noreferrer';
+        directLink.textContent = 'Open link directly: ' + portal.origin;
+        dialog.appendChild(directLink);
+      }
 
       const actions = document.createElement('div');
       actions.className = 'aw-portals-actions';

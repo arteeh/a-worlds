@@ -78,7 +78,7 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 | --- | --- | --- | --- |
 | `width` | `number` | `1.6` | Mirror surface width in meters. |
 | `height` | `number` | `2.2` | Mirror surface height in meters. |
-| `resolution` | `int` | `1024` | Horizontal render-target resolution (`128`–`2048`). |
+| `resolution` | `int` | `1024` | Long edge of the live reflection in pixels (`256`–`2048`); the other edge follows the drawing buffer or XR eye viewport. |
 | `tint` | `color` | `#eef4fa` | Subtle reflection tint. |
 | `clipBias` | `number` | `0` | Oblique near-plane clip bias to avoid coplanar z-fighting. |
 | `frame` | `boolean` | `true` | Renders an architectural frame and opaque back panel. |
@@ -89,6 +89,10 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 | `enabled` | `boolean` | `true` | Pauses reflection rendering when `false`. |
 
 ## Clean removal
+
+Both mirror types use a screen-aligned camera with oblique clipping at the glass. Close up, the live texture covers the visible patch rather than the whole mirror. A scene shares a budget of one ordinary mirror plus up to two avatar stands, ranked by view direction and proximity. Mirrors facing away or outside the view skip live rendering. Idle live targets release their storage after three seconds.
+
+Each mirror captures a 256×256 room view on startup, at most one capture per scene frame. A shared two-pass blur softens it. This backdrop excludes avatars and replaces other glass with a neutral tint. It fades in over about 180 ms when inactive and replaces live reflections immediately inside other mirrors. After loading new scenery or moving a mirror, call `el.components['aw-mirror'].recaptureBackdrop()` to schedule a fresh capture.
 
 Remove either component at runtime with `el.removeAttribute('aw-avatar')` or `el.removeAttribute('aw-mirror')`. Both components unregister listeners, remove their `Object3D`s, and dispose render targets, geometries, materials, and textures.
 

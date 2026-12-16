@@ -15,6 +15,7 @@
 
   const THIRD_PERSON_LAYER_DEFAULT = 10;
   const FIRST_PERSON_ONLY_LAYER_DEFAULT = 11;
+  const mirrors = {};
   let mirrorRenderingActive = false;
 
   function isMirrorRendering() {
@@ -1137,6 +1138,7 @@
         },
 
         init: function () {
+          this._standProxy = this.el.hasAttribute('data-aw-stand-proxy');
           this._loadGen = 0;
           this._loader = createVrmAwareLoader();
           this._wrapper = new THREE.Group();
@@ -1480,6 +1482,7 @@
 
         _isControllerTracked: function (ctrlEl, localPos) {
           if (!ctrlEl || !ctrlEl.object3D) return false;
+          if (this._standProxy) return Boolean(ctrlEl.object3D.visible);
           if (this.data.trackHands === 'never') return false;
           if (this.data.trackHands === 'always') return true;
 
@@ -1567,6 +1570,10 @@
         },
 
         tick: function (_time, timeDelta) {
+          if (!this._standProxy) this._updatePose(timeDelta);
+        },
+
+        _updatePose: function (timeDelta) {
           if (!this._bind || !this._bones || !this._modelRoot) return;
           if (!this._cameraEl) this._resolveRigChildren();
 
@@ -1843,6 +1850,404 @@
       });
     }
 
+    const mirrorScenes = new WeakMap();
+
+    function createMirrorScene() {
+      const blur = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+        uniforms: {
+          sourceMap: { value: null },
+          stepUv: { value: new THREE.Vector2() }
+        },
+        depthTest: false,
+        depthWrite: false,
+        vertexShader: `
+          varying vec2 tex;
+          void main(){
+            tex = uv;
+            gl_Position = vec4(position.xy, 0., 1.);
+          }`,
+        fragmentShader: `
+          varying vec2 tex;
+          uniform sampler2D sourceMap;
+          uniform vec2 stepUv;
+          void main(){
+            vec3 sum = vec3(0.);
+            for(int i = -7; i <= 7; i++){
+              sum += texture2D(sourceMap, tex + stepUv * float(i)).rgb * (8. - abs(float(i)));
+            }
+            gl_FragColor = vec4(sum / 64., 1.);
+          }`
+      }));
+      blur.frustumCulled = false;
+      return {
+        all: new Set(),
+        blur,
+        scratch: new THREE.WebGLRenderTarget(256, 256, { depthBuffer: false }),
+        camera: new THREE.PerspectiveCamera(),
+        frustum: new THREE.Frustum(),
+        matrix: new THREE.Matrix4(),
+        box: new THREE.Box3(),
+        eye: new THREE.Vector3(),
+        direction: new THREE.Vector3(),
+        offset: new THREE.Vector3(),
+        normal: new THREE.Vector3()
+      };
+    }
+
+    function createMirrorMaterial(owner) {
+      const sceneEl = owner.el.sceneEl;
+      let state = mirrorScenes.get(sceneEl);
+      if (!state) {
+        state = createMirrorScene();
+        mirrorScenes.set(sceneEl, state);
+      }
+      state.all.add(owner);
+      owner._mirrorState = state;
+      owner._renderTarget = new THREE.WebGLRenderTarget(1, 1, {
+        type: THREE.HalfFloatType || THREE.UnsignedByteType
+      });
+      owner._backdropTarget = new THREE.WebGLRenderTarget(256, 256);
+      owner._needsBackdrop = true;
+      owner._live = false;
+      owner._lastLiveTime = 0;
+      owner._textureMatrix = new THREE.Matrix4();
+      return new THREE.ShaderMaterial({
+        name: 'AWMirrorMaterial',
+        uniforms: {
+          tDiffuse: { value: null },
+          tBackdrop: { value: null },
+          uBackdropReady: { value: false },
+          uLiveMix: { value: 0 },
+          uTint: { value: new THREE.Color(owner.data.tint) },
+          uTextureMatrix: { value: owner._textureMatrix }
+        },
+        vertexShader: `
+          uniform mat4 uTextureMatrix;
+          varying vec4 vUv;
+          varying vec2 vPlaneUv;
+          void main(){
+            vPlaneUv = vec2(1. - uv.x, uv.y);
+            vUv = uTextureMatrix * vec4(position, 1.);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+          }`,
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform sampler2D tBackdrop;
+          uniform bool uBackdropReady;
+          uniform float uLiveMix;
+          uniform vec3 uTint;
+          varying vec4 vUv;
+          varying vec2 vPlaneUv;
+          void main(){
+            vec3 base = vec3(.12, .16, .21);
+            if(uBackdropReady) base = mix(base, texture2D(tBackdrop, vPlaneUv).rgb, .87);
+            if(uLiveMix > 0. && vUv.w > .0001) base = mix(base, texture2DProj(tDiffuse, vUv).rgb, uLiveMix);
+            gl_FragColor = vec4(base * uTint, 1.);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`
+      });
+    }
+
+    function disposeMirror(owner) {
+      const state = owner._mirrorState;
+      if (!state) return;
+      state.all.delete(owner);
+      if (!state.all.size) {
+        state.scratch.dispose();
+        state.blur.material.dispose();
+        state.blur.geometry.dispose();
+        mirrorScenes.delete(owner.el.sceneEl);
+      }
+      owner._mirrorState = null;
+      owner._backdropTarget.dispose();
+      owner._backdropTarget = null;
+      owner._renderTarget.dispose();
+      owner._renderTarget = null;
+    }
+
+    function mirrorPass(owner, renderer, scene, camera, backdrop) {
+      const state = owner._mirrorState;
+      const hidden = [];
+      const surfaces = [];
+      const hide = function (obj) {
+        if (obj && obj.visible) {
+          hidden.push(obj);
+          obj.visible = false;
+        }
+      };
+      const target = renderer.getRenderTarget();
+      const xr = renderer.xr.enabled;
+      const shadows = renderer.shadowMap.autoUpdate;
+      renderer.getCurrentViewport(owner._savedViewport);
+      const proxy = owner._proxyEl && owner._proxyEl.object3D;
+      setMirrorRendering(true);
+      try {
+        renderer.xr.enabled = false;
+        renderer.shadowMap.autoUpdate = false;
+        hide(owner._group);
+        hide(owner._uiEl && owner._uiEl.object3D);
+        for (const other of state.all) {
+          if (other === owner) continue;
+          const u = other._mirrorMesh.material.uniforms;
+          surfaces.push([u, u.uLiveMix.value, u.uBackdropReady.value]);
+          u.uLiveMix.value = 0;
+          if (backdrop) u.uBackdropReady.value = false;
+        }
+        if (backdrop) {
+          for (const el of owner.el.sceneEl.querySelectorAll('[aw-avatar]')) {
+            const avatar = el.components && el.components['aw-avatar'];
+            if (avatar) hide(avatar.getAvatarRoot());
+          }
+        } else if (proxy) {
+          const rig = owner._getLocalRig();
+          const avatar = rig && rig.components['aw-avatar'];
+          if (avatar) hide(avatar.getAvatarRoot());
+          proxy.visible = true;
+          proxy.updateMatrixWorld(true);
+        }
+        renderer.setRenderTarget(backdrop ? owner._backdropTarget : owner._renderTarget);
+        renderer.state.buffers.depth.setMask(true);
+        if (!renderer.autoClear) renderer.clear();
+        renderer.render(scene, camera);
+        const uniforms = owner._mirrorMesh.material.uniforms;
+        if (backdrop) {
+          const { blur, scratch } = state;
+          const { sourceMap, stepUv } = blur.material.uniforms;
+          sourceMap.value = owner._backdropTarget.texture;
+          stepUv.value.set(1.5 / 256, 0);
+          renderer.setRenderTarget(scratch);
+          renderer.render(blur, camera);
+          sourceMap.value = scratch.texture;
+          stepUv.value.set(0, 1.5 / 256);
+          renderer.setRenderTarget(owner._backdropTarget);
+          renderer.render(blur, camera);
+          sourceMap.value = null;
+          uniforms.tBackdrop.value = owner._backdropTarget.texture;
+          uniforms.uBackdropReady.value = true;
+          owner._needsBackdrop = false;
+        } else {
+          uniforms.tDiffuse.value = owner._renderTarget.texture;
+        }
+      } finally {
+        if (proxy) proxy.visible = false;
+        for (const obj of hidden) obj.visible = true;
+        for (const [u, mix, ready] of surfaces) {
+          u.uLiveMix.value = mix;
+          u.uBackdropReady.value = ready;
+        }
+        setMirrorRendering(false);
+        renderer.xr.enabled = xr;
+        renderer.shadowMap.autoUpdate = shadows;
+        renderer.setRenderTarget(target);
+        renderer.state.viewport(owner._savedViewport);
+      }
+    }
+
+    function captureBackdrop(owner) {
+      const { camera } = owner._mirrorState;
+      const scene = owner.el.sceneEl;
+      const surface = owner._mirrorMesh;
+      const { width, height } = surface.geometry.parameters;
+      surface.updateWorldMatrix(true, false);
+      camera.position.set(0, 0, -2.4).applyMatrix4(surface.matrixWorld);
+      surface.getWorldQuaternion(camera.quaternion);
+      camera.rotateY(Math.PI);
+      camera.aspect = width / height;
+      camera.fov = 60;
+      camera.near = 2.405 * surface.getWorldScale(owner._normal).z;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      mirrorPass(owner, scene.renderer, scene.object3D, camera, true);
+    }
+
+    function tickMirrors(time, delta) {
+      const scene = this.el.sceneEl;
+      const state = this._mirrorState;
+      const cam = scene.camera;
+      if (!state || state.time === time || !scene.renderer || !cam) return;
+      const first = state.time === undefined;
+      state.time = time;
+      const { frustum, matrix, box, eye, direction, normal, offset } = state;
+      cam.updateWorldMatrix(true, false);
+      cam.getWorldPosition(eye);
+      cam.getWorldDirection(direction);
+      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      const stands = [];
+      const mirrors = [];
+      let capture;
+      for (const owner of state.all) {
+        owner._live = false;
+        const surface = owner._mirrorMesh;
+        if (owner._proxyEl) owner._isActiveVisitor = false;
+        if (!surface || owner.data.enabled === false || !owner.el.isPlaying) continue;
+        if (owner._needsBackdrop && !capture) capture = owner;
+        let parent = surface;
+        while (parent && parent.visible) parent = parent.parent;
+        if (parent) continue;
+        surface.updateWorldMatrix(true, false);
+        normal.set(0, 0, 1).transformDirection(surface.matrixWorld);
+        offset.setFromMatrixPosition(surface.matrixWorld).sub(eye);
+        if (offset.dot(normal) >= -0.02) continue;
+        if (!surface.geometry.boundingBox) surface.geometry.computeBoundingBox();
+        box.copy(surface.geometry.boundingBox).applyMatrix4(surface.matrixWorld);
+        if (!frustum.intersectsBox(box)) continue;
+        const dist = offset.length();
+        if (owner._proxyEl && !owner._visitorInGlass(dist)) continue;
+        owner._priority = dist - 1.5 * offset.normalize().dot(direction);
+        (owner._proxyEl ? stands : mirrors).push(owner);
+      }
+      const compare = (a, b) => a._priority - b._priority;
+      stands.sort(compare);
+      mirrors.sort(compare);
+      for (const stand of stands.slice(0, 2)) {
+        stand._live = true;
+        stand._isActiveVisitor = true;
+        stand._syncProxyPose(time, delta);
+      }
+      if (mirrors.length) mirrors[0]._live = true;
+      const step = Math.min(1, (delta || 16) / 180);
+      for (const owner of state.all) {
+        const uniforms = owner._mirrorMesh.material.uniforms;
+        const mix = uniforms.uLiveMix;
+        if (owner._live) {
+          owner._lastLiveTime = time;
+        } else if (uniforms.tDiffuse.value && time - owner._lastLiveTime > 3000) {
+          uniforms.tDiffuse.value = null;
+          owner._renderTarget.setSize(1, 1);
+        }
+        mix.value = owner._live ? Math.min(1, mix.value + step) : Math.max(0, mix.value - step);
+      }
+      if (capture && !first) captureBackdrop(capture);
+    }
+
+    function recaptureBackdrop() {
+      this._needsBackdrop = true;
+    }
+
+    function initMirror() {
+      this._virtualCamera = new THREE.PerspectiveCamera();
+
+      this._reflectorPlane = new THREE.Plane();
+      this._normal = new THREE.Vector3();
+      this._reflectorWorldPos = new THREE.Vector3();
+      this._cameraWorldPos = new THREE.Vector3();
+      this._rotationMatrix = new THREE.Matrix4();
+      this._lookAtPos = new THREE.Vector3(0, 0, -1);
+      this._clipPlane = new THREE.Vector4();
+      this._view = new THREE.Vector3();
+      this._target = new THREE.Vector3();
+      this._q = new THREE.Vector4();
+      this._savedViewport = new THREE.Vector4();
+      this._drawSize = new THREE.Vector2();
+    }
+
+    function renderReflection(renderer, scene, camera) {
+      if (!this._live || mirrorRenderingActive || !this._mirrorMesh || !this._renderTarget) {
+        return;
+      }
+
+      const scope = this._mirrorMesh;
+      this._reflectorWorldPos.setFromMatrixPosition(scope.matrixWorld);
+      this._cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
+
+      this._rotationMatrix.extractRotation(scope.matrixWorld);
+      this._normal.set(0, 0, 1).applyMatrix4(this._rotationMatrix).normalize();
+
+      this._view.subVectors(this._reflectorWorldPos, this._cameraWorldPos);
+
+      if (this._view.dot(this._normal) >= -0.02) return;
+
+      this._view.reflect(this._normal).negate();
+      this._view.add(this._reflectorWorldPos);
+
+      this._rotationMatrix.extractRotation(camera.matrixWorld);
+      this._lookAtPos.set(0, 0, -1).applyMatrix4(this._rotationMatrix);
+      this._lookAtPos.add(this._cameraWorldPos);
+
+      this._target.subVectors(this._reflectorWorldPos, this._lookAtPos);
+      this._target.reflect(this._normal).negate();
+      this._target.add(this._reflectorWorldPos);
+
+      const vCam = this._virtualCamera;
+      vCam.position.copy(this._view);
+      vCam.up.set(0, 1, 0).applyMatrix4(this._rotationMatrix);
+      vCam.up.reflect(this._normal);
+      vCam.lookAt(this._target);
+
+      vCam.far = camera.far;
+      vCam.near = camera.near;
+      vCam.updateMatrixWorld();
+      vCam.projectionMatrix.copy(camera.projectionMatrix);
+
+      const third = this.data.thirdPersonLayer ?? THIRD_PERSON_LAYER_DEFAULT;
+      const first = this.data.firstPersonOnlyLayer ?? FIRST_PERSON_ONLY_LAYER_DEFAULT;
+      vCam.layers.mask = camera.layers.mask;
+      vCam.layers.enable(0);
+      if (third >= 0 && third <= 31) {
+        vCam.layers.enable(third);
+      }
+      if (first >= 0 && first <= 31) {
+        vCam.layers.disable(first);
+      }
+
+      this._textureMatrix.set(
+        0.5, 0.0, 0.0, 0.5,
+        0.0, 0.5, 0.0, 0.5,
+        0.0, 0.0, 0.5, 0.5,
+        0.0, 0.0, 0.0, 1.0
+      );
+      this._textureMatrix.multiply(vCam.projectionMatrix);
+      this._textureMatrix.multiply(vCam.matrixWorldInverse);
+      this._textureMatrix.multiply(scope.matrixWorld);
+
+      this._reflectorPlane.setFromNormalAndCoplanarPoint(this._normal, this._reflectorWorldPos);
+      this._reflectorPlane.applyMatrix4(vCam.matrixWorldInverse);
+
+      this._clipPlane.set(
+        this._reflectorPlane.normal.x,
+        this._reflectorPlane.normal.y,
+        this._reflectorPlane.normal.z,
+        this._reflectorPlane.constant
+      );
+
+      const proj = vCam.projectionMatrix;
+      const q = this._q;
+      q.x = (Math.sign(this._clipPlane.x) + proj.elements[8]) / proj.elements[0];
+      q.y = (Math.sign(this._clipPlane.y) + proj.elements[9]) / proj.elements[5];
+      q.z = -1.0;
+      q.w = (1.0 + proj.elements[10]) / proj.elements[14];
+
+      const clipDot = this._clipPlane.dot(q);
+      if (!Number.isFinite(clipDot) || Math.abs(clipDot) <= 1e-5) return;
+      const clipBias = isFinite(this.data.clipBias) ? this.data.clipBias : 0;
+      this._clipPlane.multiplyScalar(2.0 / clipDot);
+      proj.elements[2] = this._clipPlane.x;
+      proj.elements[6] = this._clipPlane.y;
+      proj.elements[10] = this._clipPlane.z + 1.0 - clipBias;
+      proj.elements[14] = this._clipPlane.w;
+      if (vCam.projectionMatrixInverse && typeof vCam.projectionMatrixInverse.copy === 'function') {
+        vCam.projectionMatrixInverse.copy(proj).invert();
+      }
+
+      const side = Math.max(256, Math.min(2048, this.data.resolution));
+      const size = renderer.getDrawingBufferSize(this._drawSize);
+      const aspect = camera.viewport && camera.viewport.w > 0
+        ? camera.viewport.z / camera.viewport.w
+        : size.x / Math.max(1, size.y);
+      const width = Math.max(1, Math.round(side * Math.min(aspect, 1)));
+      const height = Math.max(1, Math.round(side / Math.max(aspect, 1)));
+      const target = this._renderTarget;
+      if (Math.abs(target.width - width) > 2 || Math.abs(target.height - height) > 2) {
+        target.setSize(width, height);
+      }
+      mirrorPass(this, renderer, scene, vCam, false);
+    }
+
+    Object.assign(mirrors, {
+      initMirror, createMirrorMaterial, disposeMirror, tickMirrors, renderReflection, recaptureBackdrop
+    });
+
     if (!AF.components['aw-mirror']) {
       AF.registerComponent('aw-mirror', {
         schema: {
@@ -1865,22 +2270,7 @@
           this._renderTarget = null;
           this._mirrorMesh = null;
           this._frameGroup = null;
-          this._virtualCamera = new THREE.PerspectiveCamera();
-
-          this._reflectorPlane = new THREE.Plane();
-          this._normal = new THREE.Vector3();
-          this._reflectorWorldPos = new THREE.Vector3();
-          this._cameraWorldPos = new THREE.Vector3();
-          this._rotationMatrix = new THREE.Matrix4();
-          this._lookAtPos = new THREE.Vector3(0, 0, -1);
-          this._clipPlane = new THREE.Vector4();
-          this._view = new THREE.Vector3();
-          this._target = new THREE.Vector3();
-          this._q = new THREE.Vector4();
-          this._textureMatrix = new THREE.Matrix4();
-          this._savedViewport = new THREE.Vector4();
-          this._savedScissor = new THREE.Vector4();
-
+          initMirror.call(this);
           this.el.setObject3D('mesh', this._group);
         },
 
@@ -1894,10 +2284,7 @@
         },
 
         _disposeInternal: function () {
-          if (this._renderTarget) {
-            this._renderTarget.dispose();
-            this._renderTarget = null;
-          }
+          disposeMirror(this);
           if (this._mirrorMesh) {
             if (this._mirrorMesh.parent) this._mirrorMesh.parent.remove(this._mirrorMesh);
             disposeObject3D(this._mirrorMesh);
@@ -1916,50 +2303,7 @@
           const data = this.data;
           const w = Math.max(0.1, data.width);
           const h = Math.max(0.1, data.height);
-          const resW = Math.max(128, Math.min(2048, data.resolution));
-          const resH = Math.max(128, Math.min(2048, Math.round(resW * (h / w))));
-
-          const rtOpts = {
-            minFilter: THREE.LinearFilter,
-            magFilter: THREE.LinearFilter,
-            format: THREE.RGBAFormat,
-            type: THREE.HalfFloatType
-          };
-
-          if (typeof THREE.HalfFloatType === 'undefined') {
-            rtOpts.type = THREE.UnsignedByteType;
-          }
-          this._renderTarget = new THREE.WebGLRenderTarget(resW, resH, rtOpts);
-
-          const tintColor = new THREE.Color(data.tint);
-          const shaderMat = new THREE.ShaderMaterial({
-            name: 'AWMirrorMaterial',
-            uniforms: {
-              tDiffuse: { value: this._renderTarget.texture },
-              uTint: { value: tintColor },
-              uTextureMatrix: { value: this._textureMatrix }
-            },
-            vertexShader: [
-              'uniform mat4 uTextureMatrix;',
-              'varying vec4 vUv;',
-              'void main() {',
-              '  vUv = uTextureMatrix * vec4(position, 1.0);',
-              '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
-              '}'
-            ].join('\n'),
-            fragmentShader: [
-              'uniform sampler2D tDiffuse;',
-              'uniform vec3 uTint;',
-              'varying vec4 vUv;',
-              'void main() {',
-              '  vec4 base = texture2DProj(tDiffuse, vUv);',
-              '  gl_FragColor = vec4(base.rgb * uTint, 1.0);',
-              '  #include <tonemapping_fragment>',
-              '  #include <colorspace_fragment>',
-              '}'
-            ].join('\n')
-          });
-
+          const shaderMat = createMirrorMaterial(this);
           const geo = new THREE.PlaneGeometry(w, h);
           const mesh = new THREE.Mesh(geo, shaderMat);
           mesh.name = 'aw-mirror-surface';
@@ -2004,138 +2348,9 @@
           this._group.add(fg);
         },
 
-        _renderReflection: function (renderer, scene, camera) {
-          if (!this.data.enabled || mirrorRenderingActive || !this._mirrorMesh || !this._renderTarget) {
-            return;
-          }
-
-          const scope = this._mirrorMesh;
-          this._reflectorWorldPos.setFromMatrixPosition(scope.matrixWorld);
-          this._cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
-
-          this._rotationMatrix.extractRotation(scope.matrixWorld);
-          this._normal.set(0, 0, 1).applyMatrix4(this._rotationMatrix).normalize();
-
-          this._view.subVectors(this._reflectorWorldPos, this._cameraWorldPos);
-
-          if (this._view.dot(this._normal) >= -1e-4) return;
-
-          this._view.reflect(this._normal).negate();
-          this._view.add(this._reflectorWorldPos);
-
-          this._rotationMatrix.extractRotation(camera.matrixWorld);
-          this._lookAtPos.set(0, 0, -1).applyMatrix4(this._rotationMatrix);
-          this._lookAtPos.add(this._cameraWorldPos);
-
-          this._target.subVectors(this._reflectorWorldPos, this._lookAtPos);
-          this._target.reflect(this._normal).negate();
-          this._target.add(this._reflectorWorldPos);
-
-          const vCam = this._virtualCamera;
-          vCam.position.copy(this._view);
-          vCam.up.set(0, 1, 0).applyMatrix4(this._rotationMatrix);
-          vCam.up.reflect(this._normal);
-          vCam.lookAt(this._target);
-
-          vCam.far = camera.far;
-          vCam.near = camera.near;
-          vCam.updateMatrixWorld();
-          vCam.projectionMatrix.copy(camera.projectionMatrix);
-
-          vCam.layers.mask = camera.layers.mask;
-          vCam.layers.enable(0);
-          if (this.data.thirdPersonLayer >= 0 && this.data.thirdPersonLayer <= 31) {
-            vCam.layers.enable(this.data.thirdPersonLayer);
-          }
-          if (this.data.firstPersonOnlyLayer >= 0 && this.data.firstPersonOnlyLayer <= 31) {
-            vCam.layers.disable(this.data.firstPersonOnlyLayer);
-          }
-
-          this._textureMatrix.set(
-            0.5, 0.0, 0.0, 0.5,
-            0.0, 0.5, 0.0, 0.5,
-            0.0, 0.0, 0.5, 0.5,
-            0.0, 0.0, 0.0, 1.0
-          );
-          this._textureMatrix.multiply(vCam.projectionMatrix);
-          this._textureMatrix.multiply(vCam.matrixWorldInverse);
-          this._textureMatrix.multiply(scope.matrixWorld);
-
-          this._reflectorPlane.setFromNormalAndCoplanarPoint(this._normal, this._reflectorWorldPos);
-          this._reflectorPlane.applyMatrix4(vCam.matrixWorldInverse);
-
-          this._clipPlane.set(
-            this._reflectorPlane.normal.x,
-            this._reflectorPlane.normal.y,
-            this._reflectorPlane.normal.z,
-            this._reflectorPlane.constant
-          );
-
-          const proj = vCam.projectionMatrix;
-          const q = this._q;
-          q.x = (Math.sign(this._clipPlane.x) + proj.elements[8]) / proj.elements[0];
-          q.y = (Math.sign(this._clipPlane.y) + proj.elements[9]) / proj.elements[5];
-          q.z = -1.0;
-          q.w = (1.0 + proj.elements[10]) / proj.elements[14];
-
-          const clipDot = this._clipPlane.dot(q);
-          if (Math.abs(clipDot) > 1e-6) {
-            const clipBias = isFinite(this.data.clipBias) ? this.data.clipBias : 0;
-            this._clipPlane.multiplyScalar(2.0 / clipDot);
-            proj.elements[2] = this._clipPlane.x;
-            proj.elements[6] = this._clipPlane.y;
-            proj.elements[10] = this._clipPlane.z + 1.0 - clipBias;
-            proj.elements[14] = this._clipPlane.w;
-          }
-          if (vCam.projectionMatrixInverse && typeof vCam.projectionMatrixInverse.copy === 'function') {
-            vCam.projectionMatrixInverse.copy(proj).invert();
-          }
-
-          const prevXrEnabled = renderer.xr.enabled;
-          const prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
-          const prevRenderTarget = renderer.getRenderTarget();
-          const prevFrameVisible = this._frameGroup ? this._frameGroup.visible : true;
-          const hasViewportApi = typeof renderer.getCurrentViewport === 'function' &&
-            renderer.state && typeof renderer.state.viewport === 'function';
-          const hasScissorApi = typeof renderer.getScissor === 'function' &&
-            typeof renderer.getScissorTest === 'function' &&
-            renderer.state && typeof renderer.state.scissor === 'function';
-          let prevScissorTest = false;
-
-          if (hasViewportApi) {
-            renderer.getCurrentViewport(this._savedViewport);
-          }
-          if (hasScissorApi) {
-            prevScissorTest = renderer.getScissorTest();
-            if (prevScissorTest) renderer.getScissor(this._savedScissor);
-          }
-
-          mirrorRenderingActive = true;
-          scope.visible = false;
-          if (this._frameGroup) this._frameGroup.visible = false;
-          renderer.xr.enabled = false;
-          renderer.shadowMap.autoUpdate = false;
-
-          try {
-            renderer.setRenderTarget(this._renderTarget);
-            renderer.state.buffers.depth.setMask(true);
-            if (renderer.autoClear === false) renderer.clear();
-            renderer.render(scene, vCam);
-          } finally {
-            scope.visible = true;
-            if (this._frameGroup) this._frameGroup.visible = prevFrameVisible;
-            renderer.xr.enabled = prevXrEnabled;
-            renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
-            renderer.setRenderTarget(prevRenderTarget);
-            if (hasViewportApi) {
-              renderer.state.viewport(this._savedViewport);
-            }
-            if (hasScissorApi && prevScissorTest) {
-              renderer.state.scissor(this._savedScissor);
-            }
-            mirrorRenderingActive = false;
-          }
-        }
+        tick: tickMirrors,
+        recaptureBackdrop,
+        _renderReflection: renderReflection
       });
     }
   }
@@ -2160,6 +2375,7 @@
     wrapAngle,
     classifyHeadTriangles,
     buildRobotRig,
+    mirrors,
     isMirrorRendering,
     setMirrorRendering,
     registerComponents

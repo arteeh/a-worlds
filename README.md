@@ -8,7 +8,7 @@ Nobody had to upload either world to the same platform. The two authors never ha
 
 A-Worlds is a project to make that experience possible with [A-Frame](https://aframe.io/), WebXR and small JavaScript libraries. We call a world a **site** because it has a URL, an independent owner and a life outside any one app.
 
-[Visit Hub](https://arteeh.com/) · [Visit Greenhouse](https://greenhouse.arteeh.com/) · [Build a first site](docs/guides/getting-started.md) · [Roadmap](#roadmap)
+[Welcome Lounge](https://arteeh.com/lounge/) · [Town Square](https://arteeh.com/square/) · [Hub](https://arteeh.com/) · [Greenhouse](https://greenhouse.arteeh.com/) · [Build a first site](docs/guides/getting-started.md) · [Roadmap](#roadmap)
 
 > **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. These libraries are prototypes, not a stable SDK. Personal portals and the optional personal client are available; shared portals are experimental.
 

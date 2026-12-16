@@ -8,6 +8,7 @@ Independent prototypes for A-Frame 1.8.0. Load A-Frame first and include just th
 | [avatar/avatar.js](avatar/) | Player rig · `aw-avatar`, separate entity · `aw-mirror` | Embody a local visitor without joining a room. |
 | [menu/menu.js](menu/) | Scene · `aw-menu` | Show available features and manage this origin’s saved destinations. |
 | [portals/portals.js](portals/) | Scene · `aw-portals` | Preview a personal portal and travel deliberately. |
+| [graphics/graphics.js](graphics/) | Scene · `aw-graphics` | Preset-aware AgX, PMREM IBL, soft shadows, physical PBR, stereo POM and instancing helpers. |
 | [orbit/orbit.js](orbit/) | Sky and planet entities | Procedural stars and ringed planet, no skybox download. |
 | [directory/directory.js](directory/) | Plain web page | Read optional [site manifests](../docs/manifest.md) and directories. |
 | [client/client.js](client/) | Document | Receive one approved avatar, preference set or bookmark. |

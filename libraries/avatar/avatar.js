@@ -1879,10 +1879,11 @@
           }`
       }));
       blur.frustumCulled = false;
+      const rtType = THREE.HalfFloatType || THREE.UnsignedByteType;
       return {
         all: new Set(),
         blur,
-        scratch: new THREE.WebGLRenderTarget(256, 256, { depthBuffer: false }),
+        scratch: new THREE.WebGLRenderTarget(256, 256, { depthBuffer: false, type: rtType }),
         camera: new THREE.PerspectiveCamera(),
         frustum: new THREE.Frustum(),
         matrix: new THREE.Matrix4(),
@@ -1890,7 +1891,8 @@
         eye: new THREE.Vector3(),
         direction: new THREE.Vector3(),
         offset: new THREE.Vector3(),
-        normal: new THREE.Vector3()
+        normal: new THREE.Vector3(),
+        budget: { maxResolution: 2048, maxLiveStands: 2, maxLiveMirrors: 1 }
       };
     }
 
@@ -1903,10 +1905,9 @@
       }
       state.all.add(owner);
       owner._mirrorState = state;
-      owner._renderTarget = new THREE.WebGLRenderTarget(1, 1, {
-        type: THREE.HalfFloatType || THREE.UnsignedByteType
-      });
-      owner._backdropTarget = new THREE.WebGLRenderTarget(256, 256);
+      const rtType = THREE.HalfFloatType || THREE.UnsignedByteType;
+      owner._renderTarget = new THREE.WebGLRenderTarget(1, 1, { type: rtType });
+      owner._backdropTarget = new THREE.WebGLRenderTarget(256, 256, { type: rtType });
       owner._needsBackdrop = true;
       owner._live = false;
       owner._lastLiveTime = 0;
@@ -2100,12 +2101,16 @@
       const compare = (a, b) => a._priority - b._priority;
       stands.sort(compare);
       mirrors.sort(compare);
-      for (const stand of stands.slice(0, 2)) {
+      const maxStands = state.budget ? state.budget.maxLiveStands : 2;
+      const maxMirrors = state.budget ? state.budget.maxLiveMirrors : 1;
+      for (const stand of stands.slice(0, maxStands)) {
         stand._live = true;
         stand._isActiveVisitor = true;
         stand._syncProxyPose(time, delta);
       }
-      if (mirrors.length) mirrors[0]._live = true;
+      for (const mirror of mirrors.slice(0, maxMirrors)) {
+        mirror._live = true;
+      }
       const step = Math.min(1, (delta || 16) / 180);
       for (const owner of state.all) {
         const uniforms = owner._mirrorMesh.material.uniforms;
@@ -2230,7 +2235,8 @@
         vCam.projectionMatrixInverse.copy(proj).invert();
       }
 
-      const side = Math.max(256, Math.min(2048, this.data.resolution));
+      const cap = this._mirrorState && this._mirrorState.budget ? this._mirrorState.budget.maxResolution : 2048;
+      const side = Math.max(256, Math.min(2048, cap, this.data.resolution));
       const size = renderer.getDrawingBufferSize(this._drawSize);
       const aspect = camera.viewport && camera.viewport.w > 0
         ? camera.viewport.z / camera.viewport.w
@@ -2244,8 +2250,36 @@
       mirrorPass(this, renderer, scene, vCam, false);
     }
 
+    function setBudget(sceneEl, budget) {
+      let state = mirrorScenes.get(sceneEl);
+      if (!state) {
+        state = createMirrorScene();
+        mirrorScenes.set(sceneEl, state);
+      }
+      if (budget && typeof budget === 'object') {
+        if (Number.isFinite(budget.maxResolution)) {
+          state.budget.maxResolution = Math.max(256, Math.min(2048, Math.round(budget.maxResolution)));
+        }
+        if (Number.isFinite(budget.maxLiveStands)) {
+          state.budget.maxLiveStands = Math.max(0, Math.min(4, Math.round(budget.maxLiveStands)));
+        }
+        if (Number.isFinite(budget.maxLiveMirrors)) {
+          state.budget.maxLiveMirrors = Math.max(0, Math.min(2, Math.round(budget.maxLiveMirrors)));
+        }
+      }
+      return state.budget;
+    }
+
+    function recaptureAll(sceneEl) {
+      const state = mirrorScenes.get(sceneEl);
+      if (!state) return;
+      for (const owner of state.all) {
+        owner._needsBackdrop = true;
+      }
+    }
+
     Object.assign(mirrors, {
-      initMirror, createMirrorMaterial, disposeMirror, tickMirrors, renderReflection, recaptureBackdrop
+      initMirror, createMirrorMaterial, disposeMirror, tickMirrors, renderReflection, recaptureBackdrop, setBudget, recaptureAll
     });
 
     if (!AF.components['aw-mirror']) {

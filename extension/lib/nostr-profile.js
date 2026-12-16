@@ -680,6 +680,13 @@ export function validateProfileDraft(rawDraft) {
     picture = picCheck.url;
   }
 
+  let banner = '';
+  if (typeof rawDraft.banner === 'string' && rawDraft.banner.trim()) {
+    const bannerCheck = sanitizeProfileHttpsUrl(rawDraft.banner);
+    if (!bannerCheck.ok) return { ok: false, error: `Banner URL: ${bannerCheck.error}` };
+    banner = bannerCheck.url;
+  }
+
   const rawLinkLines = Array.isArray(rawDraft.links)
     ? rawDraft.links
     : typeof rawDraft.links === 'string'
@@ -702,7 +709,7 @@ export function validateProfileDraft(rawDraft) {
 
   return {
     ok: true,
-    profile: { name, about, picture, links }
+    profile: { name, about, picture, banner, links }
   };
 }
 
@@ -728,6 +735,7 @@ export async function createSignedProfileEvent({
   };
   if (checked.profile.about) contentObj.about = checked.profile.about;
   if (checked.profile.picture) contentObj.picture = checked.profile.picture;
+  if (checked.profile.banner) contentObj.banner = checked.profile.banner;
   if (checked.profile.links.length > 0) {
     contentObj.website = checked.profile.links[0];
     contentObj.links = checked.profile.links;
@@ -758,6 +766,7 @@ export async function createSignedProfileEvent({
       name: checked.profile.name,
       about: checked.profile.about,
       picture: checked.profile.picture,
+      banner: checked.profile.banner,
       links: checked.profile.links,
       createdAt: event.created_at,
       keyId: keyRecord.keyId,
@@ -866,6 +875,11 @@ export async function verifyBoundProfileEvent(
     const picCheck = sanitizeProfileHttpsUrl(parsed.picture);
     if (picCheck.ok) picture = picCheck.url;
   }
+  let banner = '';
+  if (typeof parsed.banner === 'string' && parsed.banner.trim()) {
+    const bannerCheck = sanitizeProfileHttpsUrl(parsed.banner);
+    if (bannerCheck.ok) banner = bannerCheck.url;
+  }
   const links = sanitizeProfileLinks(parsed.links, parsed.website);
 
   return {
@@ -877,6 +891,7 @@ export async function verifyBoundProfileEvent(
       name,
       about,
       picture,
+      banner,
       links,
       createdAt: event.created_at,
       keyId: expectedKeyId,
@@ -901,8 +916,13 @@ export function extractSanitizedUnsignedProfile(rawEvent) {
     const picCheck = sanitizeProfileHttpsUrl(parsed.picture);
     if (picCheck.ok) picture = picCheck.url;
   }
+  let banner = '';
+  if (typeof parsed.banner === 'string' && parsed.banner.trim()) {
+    const bannerCheck = sanitizeProfileHttpsUrl(parsed.banner);
+    if (bannerCheck.ok) banner = bannerCheck.url;
+  }
   const links = sanitizeProfileLinks(parsed.links, parsed.website);
-  return { name, about, picture, links };
+  return { name, about, picture, banner, links };
 }
 
 function getMessageByteLength(data) {

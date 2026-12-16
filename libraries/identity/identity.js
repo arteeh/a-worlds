@@ -43,6 +43,18 @@
   const MSG_ID_REPLY = 'aw-identity:reply';
   const MSG_ID_STATUS = 'aw-identity:status';
   const MSG_ID_PEER_CONTACT_UPDATE = 'aw-identity:peer-contact-update';
+  const MSG_ID_ACCOUNT_GET = 'aw-identity:account-get';
+  const MSG_ID_ACCOUNT_CREATE = 'aw-identity:account-create';
+  const MSG_ID_ACCOUNT_PUBLISH = 'aw-identity:account-publish-profile';
+  const MSG_ID_ACCOUNT_REFRESH = 'aw-identity:account-refresh-profile';
+  const MSG_ID_ACCOUNT_UNLINK = 'aw-identity:account-unlink-profile';
+  const MSG_ID_ACCOUNT_ACCEPT = 'aw-identity:account-accept-friend';
+  const MSG_ID_ACCOUNT_DECLINE = 'aw-identity:account-decline-friend';
+  const MSG_ID_ACCOUNT_REMOVE = 'aw-identity:account-remove-friend';
+  const MSG_ID_ACCOUNT_DELETE = 'aw-identity:account-delete';
+  const ACCOUNT_REFRESH_INTERVAL_MS = 4000;
+  const ACCOUNT_SLOW_TIMEOUT_MS = 30000;
+  const MAX_PROFILE_NAME_INPUT = 48;
 
   const NONCE_RE = /^[0-9a-f]{32}$/;
   const KEY_ID_RE = /^[0-9a-f]{64}$/;
@@ -631,7 +643,7 @@
 
   function sanitizeProfileAbout(value) {
     if (typeof value !== 'string') return '';
-    const trimmed = value.trim().replace(/s+/g, ' ');
+    const trimmed = value.trim().replace(/\s+/g, ' ');
     if (!trimmed || CONTROL_CHARS_RE.test(trimmed)) return '';
     return trimmed.slice(0, MAX_PROFILE_ABOUT_LENGTH);
   }
@@ -683,6 +695,7 @@
       name,
       about: sanitizeProfileAbout(raw.about || ''),
       picture: sanitizeProfileHttpsUrl(raw.picture || ''),
+      banner: sanitizeProfileHttpsUrl(raw.banner || ''),
       links: sanitizeProfileLinks(raw.links, null),
       createdAt: Number.isSafeInteger(raw.createdAt) ? raw.createdAt : 0,
       keyId: raw.keyId,
@@ -822,6 +835,7 @@
                 name,
                 about: sanitizeProfileAbout(parsed.about || ''),
                 picture: sanitizeProfileHttpsUrl(parsed.picture || ''),
+                banner: sanitizeProfileHttpsUrl(parsed.banner || ''),
                 links: sanitizeProfileLinks(parsed.links, parsed.website),
                 createdAt: rawEvent.created_at,
                 keyId: expectedKeyId,
@@ -1094,16 +1108,17 @@
       return true;
     }
 
-    function requestExtension(type, body) {
+    function requestExtension(type, body, timeoutMs) {
       if (destroyed || !isTopWindow || !exactOrigin) {
         return Promise.resolve({ status: 'unavailable' });
       }
       const requestId = randomHex16(cryptoObj);
+      const waitMs = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : EXT_REQUEST_TIMEOUT_MS;
       return new Promise(function (resolve) {
         const timer = setTimeout(function () {
           pendingExtRequests.delete(requestId);
           resolve({ status: 'timeout' });
-        }, EXT_REQUEST_TIMEOUT_MS);
+        }, waitMs);
 
         pendingExtRequests.set(requestId, { resolve, timer });
 
@@ -1472,6 +1487,7 @@
         });
 
         if (wasActive || keyChanged || reason) {
+          fetchAccount(true);
           emitLocalChange(reason || 'disabled');
           emitFriendsChangeIfChanged();
         }
@@ -1491,6 +1507,10 @@
       local.fingerprint = fingerprint;
       local.profile = nextProfile;
       local.nostrEvent = nextNostrEvent;
+
+      if (!wasActive || keyChanged || profileChanged) {
+        fetchAccount(true);
+      }
 
       if (!wasActive || keyChanged) {
         emitLocalChange(null);
@@ -1579,6 +1599,7 @@
 
       if (data.type === MSG_CLIENT_READY && data.version === PROTOCOL_VERSION) {
         refreshExtensionStatus();
+        fetchAccount(true);
       }
     }
 
@@ -1701,8 +1722,6 @@
       }
     }
 
-    let showDetails = false;
-
     function buildVerificationModalItems() {
       const modalItems = [];
       if (local.active) {
@@ -1743,111 +1762,473 @@
       return modalItems;
     }
 
-    function openVerificationModal(menu) {
-      if (!menu || typeof menu.openModal !== 'function') return;
-      menu.openModal({
-        id: 'identity-verification',
-        title: 'Verification details',
-        width: 680,
-        getItems: buildVerificationModalItems,
-        actions: [{
-          id: 'identity-verification-close',
-          label: 'Close',
-          variant: 'primary',
-          onClick: function () {
-            menu.closeModal('close');
-          }
-        }]
+    let accountInfo = null;
+    let accountFetchAt = 0;
+    let accountFetchPending = false;
+    let accountBusy = null;
+    let accountError = '';
+    let accountNotice = '';
+    let profileDraft = null;
+
+    function isClientTrusted() {
+      const client = win.AWorldsClient || global.AWorldsClient;
+      if (!client || typeof client.getState !== 'function') return false;
+      try {
+        const st = client.getState();
+        return Boolean(st && st.trusted);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function isExtensionTrusted() {
+      return isClientTrusted() || Boolean(accountInfo && accountInfo.status === 'ok');
+    }
+
+    function sanitizeAccountReply(reply) {
+      if (!isPlainObject(reply) || typeof reply.hasAccount !== 'boolean') return null;
+      const contacts = Array.isArray(reply.contacts) ? reply.contacts.filter(function (c) {
+        return isPlainObject(c) && isValidKeyId(c.keyId);
+      }).map(function (c) {
+        return {
+          keyId: c.keyId,
+          nickname: sanitizeLabel(c.nickname || '') || null,
+          addedAt: typeof c.addedAt === 'string' ? c.addedAt : null
+        };
+      }) : [];
+      const pending = Array.isArray(reply.pendingRequests) ? reply.pendingRequests.filter(function (r) {
+        return isPlainObject(r) && isValidKeyId(r.keyId);
+      }).map(function (r) {
+        return {
+          keyId: r.keyId,
+          fingerprint: typeof r.fingerprint === 'string' ? r.fingerprint : formatFingerprint(r.keyId),
+          direction: r.direction === 'outgoing' ? 'outgoing' : 'incoming',
+          name: sanitizeLabel(r.name || '') || null,
+          verified: Boolean(r.verified),
+          peerId: isValidPeerId(r.peerId) ? r.peerId : null
+        };
+      }) : [];
+      let nostr = null;
+      if (isPlainObject(reply.nostrProfile)) {
+        const np = reply.nostrProfile;
+        const prof = np.profile && isPlainObject(np.profile) ? np.profile : null;
+        const draft = np.draft && isPlainObject(np.draft) ? np.draft : null;
+        nostr = {
+          verified: Boolean(np.verified),
+          mode: typeof np.mode === 'string' ? np.mode : 'generated',
+          npub: typeof np.npub === 'string' ? np.npub : null,
+          relays: Array.isArray(np.relays) ? np.relays.filter(function (u) { return typeof u === 'string'; }).slice(0, 8) : [],
+          publishedRelays: Array.isArray(np.publishedRelays) ? np.publishedRelays.length : 0,
+          profile: prof ? {
+            name: sanitizeLabel(prof.name || ''),
+            about: sanitizeProfileAbout(prof.about || ''),
+            picture: sanitizeProfileHttpsUrl(prof.picture || ''),
+            banner: sanitizeProfileHttpsUrl(prof.banner || ''),
+            links: sanitizeProfileLinks(prof.links, null)
+          } : null,
+          draft: draft ? {
+            name: sanitizeLabel(draft.name || ''),
+            about: sanitizeProfileAbout(draft.about || ''),
+            picture: sanitizeProfileHttpsUrl(draft.picture || ''),
+            banner: sanitizeProfileHttpsUrl(draft.banner || ''),
+            links: sanitizeProfileLinks(draft.links, null)
+          } : null
+        };
+      }
+      return {
+        status: 'ok',
+        hasAccount: reply.hasAccount,
+        keyId: isValidKeyId(reply.keyId) ? reply.keyId : null,
+        fingerprint: typeof reply.fingerprint === 'string' ? reply.fingerprint : null,
+        nostrProfile: nostr,
+        contacts,
+        pendingRequests: pending
+      };
+    }
+
+    function fetchAccount(force) {
+      if (destroyed || !isTopWindow || !exactOrigin) return Promise.resolve(accountInfo);
+      if (accountFetchPending) return Promise.resolve(accountInfo);
+      if (!force && now() - accountFetchAt < ACCOUNT_REFRESH_INTERVAL_MS) return Promise.resolve(accountInfo);
+      accountFetchPending = true;
+      accountFetchAt = now();
+      return requestExtension(MSG_ID_ACCOUNT_GET, {}).then(function (reply) {
+        accountFetchPending = false;
+        if (destroyed) return null;
+        const prevJson = JSON.stringify(accountInfo);
+        if (reply && reply.status === 'ok') {
+          accountInfo = sanitizeAccountReply(reply);
+        } else if (reply && reply.status === 'denied') {
+          accountInfo = { status: 'denied', reason: typeof reply.reason === 'string' ? reply.reason : 'denied' };
+        } else if (reply && reply.status === 'rate-limited') {
+          return accountInfo;
+        } else if (!isClientTrusted()) {
+          accountInfo = null;
+        }
+        if (JSON.stringify(accountInfo) !== prevJson) refreshMenu();
+        return accountInfo;
       });
     }
 
-    function buildMenuItems(menuArg) {
-      const menu = menuArg || (scene && scene.components && scene.components['aw-menu']) || null;
-      let localStatusText = 'Browsing as guest · Sign in with the browser extension.';
-      if (local.active) {
-        if (local.profile && local.profile.name) {
-          const mono = profileMonogram(local.profile.name, local.keyId);
-          localStatusText = '[' + mono + '] ' + local.profile.name + ' · Signed in';
+    function describeAccountFailure(reply) {
+      if (!reply) return 'The extension did not answer.';
+      if (reply.status === 'gesture-required') return 'Click the button again to confirm.';
+      if (reply.status === 'rate-limited') return 'Too many requests. Try again in a moment.';
+      if (reply.status === 'timeout' || reply.status === 'unavailable') return 'The extension did not answer.';
+      if (reply.status === 'denied') return reply.reason === 'guest' ? 'Guest mode is on in the extension.' : 'This site is not trusted.';
+      return typeof reply.reason === 'string' && reply.reason ? reply.reason : 'Something went wrong.';
+    }
+
+    function accountAction(type, body, timeoutMs, successNotice) {
+      if (accountBusy) return Promise.resolve({ status: 'busy' });
+      accountBusy = type;
+      accountError = '';
+      accountNotice = '';
+      refreshMenu();
+      return requestExtension(type, body || {}, timeoutMs || EXT_REQUEST_TIMEOUT_MS * 2).then(function (reply) {
+        accountBusy = null;
+        if (destroyed) return reply;
+        const summary = sanitizeAccountReply(reply);
+        if (summary) {
+          accountInfo = summary;
+          accountFetchAt = now();
+        }
+        if (reply && reply.status === 'ok') {
+          accountNotice = successNotice || '';
         } else {
-          localStatusText = 'Signed in';
+          accountError = describeAccountFailure(reply);
         }
-      }
-      const items = [{
-        type: 'text',
-        text: localStatusText
-      }];
+        refreshMenu();
+        return reply;
+      });
+    }
 
-      if (menu && typeof menu.openModal === 'function') {
-        items.push({
-          type: 'button',
-          id: 'account-details',
-          label: 'Verification details',
-          variant: 'ghost',
-          onClick: function () {
-            openVerificationModal(menu);
+    function currentProfileView() {
+      const np = accountInfo && accountInfo.nostrProfile;
+      if (np && np.profile && np.profile.name) return np.profile;
+      if (local.profile && local.profile.name) {
+        return {
+          name: local.profile.name,
+          about: local.profile.about || '',
+          picture: local.profile.picture || '',
+          banner: local.profile.banner || '',
+          links: Array.isArray(local.profile.links) ? local.profile.links : []
+        };
+      }
+      return null;
+    }
+
+    function splitList(value) {
+      if (typeof value !== 'string') return [];
+      return value.split(/[\s,]+/).map(function (v) { return v.trim(); }).filter(Boolean);
+    }
+
+    function startProfileDraft() {
+      const np = accountInfo && accountInfo.nostrProfile;
+      const base = (np && np.draft) || currentProfileView() || {};
+      profileDraft = {
+        name: base.name || '',
+        about: base.about || '',
+        picture: base.picture || '',
+        banner: base.banner || '',
+        links: Array.isArray(base.links) ? base.links.join(' ') : '',
+        relays: np && Array.isArray(np.relays) ? np.relays.join(' ') : ''
+      };
+    }
+
+    function friendInRoom(keyId) {
+      let found = null;
+      peers.forEach(function (rec) {
+        if (!found && rec.verified && rec.keyId === keyId && !isPeerBlocked(rec.id)) found = rec;
+      });
+      return found;
+    }
+
+    function openExtensionInstall(menu) {
+      if (menu && typeof menu.openExtensionInstall === 'function') menu.openExtensionInstall();
+    }
+
+    function buildProfileEditorItems() {
+      const d = profileDraft || {};
+      const items = [
+        {
+          type: 'input', id: 'profile-name', label: 'Display name', value: d.name, placeholder: 'Your name', maxLength: MAX_PROFILE_NAME_INPUT,
+          onChange: function (v) { d.name = v; }
+        },
+        {
+          type: 'input', id: 'profile-about', label: 'Bio / About', value: d.about, placeholder: 'A short line about you', maxLength: MAX_PROFILE_ABOUT_LENGTH,
+          onChange: function (v) { d.about = v; }
+        },
+        {
+          type: 'input', id: 'profile-picture', label: 'Profile picture URL', value: d.picture, placeholder: 'https://example.com/me.png', mono: true, maxLength: MAX_PROFILE_URL_LENGTH,
+          onChange: function (v) { d.picture = v; }
+        },
+        {
+          type: 'input', id: 'profile-banner', label: 'Banner URL', value: d.banner, placeholder: 'https://example.com/banner.jpg', mono: true, maxLength: MAX_PROFILE_URL_LENGTH,
+          onChange: function (v) { d.banner = v; }
+        },
+        {
+          type: 'input', id: 'profile-links', label: 'Website / Links', value: d.links, placeholder: 'https://example.com', mono: true, maxLength: MAX_PROFILE_URL_LENGTH,
+          onChange: function (v) { d.links = v; }
+        },
+        {
+          type: 'input', id: 'profile-relays', label: 'Relays', value: d.relays, placeholder: 'wss://relay.example.com', mono: true, maxLength: 2048,
+          onChange: function (v) { d.relays = v; }
+        },
+        { type: 'text', text: 'Your profile is public. Visits, rooms, friends and voice are never published.', tone: 'info' }
+      ];
+      if (accountBusy === MSG_ID_ACCOUNT_PUBLISH) items.push({ type: 'text', text: 'Publishing…', tone: 'info' });
+      if (accountError) items.push({ type: 'text', text: accountError, tone: 'danger' });
+      return items;
+    }
+
+    function openProfileEditor(menu) {
+      if (!menu || typeof menu.openModal !== 'function') return;
+      startProfileDraft();
+      accountError = '';
+      const hasProfile = Boolean(accountInfo && accountInfo.nostrProfile);
+      menu.openModal({
+        id: 'account-edit-profile',
+        title: 'Edit profile',
+        subtitle: 'Shown to people you meet in any world.',
+        width: 860,
+        getItems: buildProfileEditorItems,
+        getActions: function () {
+          const busy = Boolean(accountBusy);
+          const actions = [
+            {
+              id: 'profile-cancel',
+              label: 'Cancel',
+              variant: 'secondary',
+              onClick: function () { menu.closeModal('cancel'); }
+            }
+          ];
+          if (hasProfile) {
+            actions.push({
+              id: 'profile-refresh',
+              label: 'Refresh',
+              variant: 'secondary',
+              disabled: busy,
+              onClick: function () {
+                accountAction(MSG_ID_ACCOUNT_REFRESH, {}, ACCOUNT_SLOW_TIMEOUT_MS, 'Profile refreshed.').then(function (reply) {
+                  if (reply && reply.status === 'ok') {
+                    startProfileDraft();
+                    menu.refresh();
+                  }
+                });
+              }
+            });
+            actions.push({
+              id: 'profile-unlink',
+              label: 'Unlink',
+              variant: 'danger',
+              disabled: busy,
+              onClick: function () {
+                accountAction(MSG_ID_ACCOUNT_UNLINK, {}, null, 'Public profile unlinked.').then(function (reply) {
+                  if (reply && reply.status === 'ok') menu.closeModal('unlinked');
+                });
+              }
+            });
           }
-        });
-      } else {
-        items.push({
-          type: 'toggle',
-          id: 'account-details',
-          label: 'Show verification codes',
-          value: showDetails,
-          onChange: function (v) {
-            showDetails = Boolean(v);
-            refreshMenu();
-          }
-        });
-        if (showDetails && local.active) {
-          items.push({ type: 'text', text: 'Your verification code: ' + shortFingerprint(local.fingerprint), tone: 'info' });
-          if (local.profile && local.profile.npub) {
-            items.push({ type: 'text', text: 'Public profile ID: ' + local.profile.npub.slice(0, 24) + '…' });
-          }
+          actions.push({
+            id: 'profile-save',
+            label: busy ? 'Saving…' : 'Save & Publish',
+            primary: true,
+            weight: 1.6,
+            disabled: busy,
+            onClick: function () {
+              const d = profileDraft || {};
+              const body = {
+                profile: {
+                  name: d.name || '',
+                  about: d.about || '',
+                  picture: d.picture || '',
+                  banner: d.banner || '',
+                  links: splitList(d.links)
+                }
+              };
+              const relays = splitList(d.relays);
+              if (relays.length > 0) body.relays = relays;
+              accountAction(MSG_ID_ACCOUNT_PUBLISH, body, ACCOUNT_SLOW_TIMEOUT_MS, 'Profile saved.').then(function (reply) {
+                if (reply && reply.status === 'ok') {
+                  menu.closeModal('saved');
+                  refreshExtensionStatus();
+                } else {
+                  menu.refresh();
+                }
+              });
+            }
+          });
+          return actions;
+        },
+        onClose: function () {
+          profileDraft = null;
         }
-      }
+      });
+    }
 
-      items.push({ type: 'heading', text: 'People here' });
+    function confirmDeleteAccount(menu) {
+      menu.openModal({
+        id: 'account-delete-confirm',
+        title: 'Delete account permanently?',
+        subtitle: 'This cannot be undone.',
+        width: 680,
+        items: [
+          { type: 'text', text: 'Your account and public profile link are removed from this browser. Friends will need to add you again.', tone: 'danger' }
+        ],
+        actions: [
+          {
+            id: 'account-delete-cancel',
+            label: 'Keep account',
+            variant: 'secondary',
+            onClick: function () { menu.closeModal('cancel'); }
+          },
+          {
+            id: 'account-delete-confirm',
+            label: 'Delete account',
+            variant: 'danger',
+            onClick: function () {
+              accountAction(MSG_ID_ACCOUNT_DELETE, { confirm: 'delete-account' }, null, 'Account deleted.').then(function () {
+                menu.closeModal('deleted');
+              });
+            }
+          }
+        ]
+      });
+    }
 
+    function openAdvancedModal(menu) {
+      if (!menu || typeof menu.openModal !== 'function') return;
+      menu.openModal({
+        id: 'account-advanced',
+        title: 'Advanced',
+        width: 720,
+        getItems: function () {
+          const items = buildVerificationModalItems();
+          const np = accountInfo && accountInfo.nostrProfile;
+          if (np && np.npub) {
+            items.push({ type: 'text', text: 'Profile key: ' + np.npub });
+          }
+          if (np && np.relays && np.relays.length > 0) {
+            items.push({ type: 'text', text: 'Relays: ' + np.relays.join(', ') });
+          }
+          return items;
+        },
+        actions: [
+          {
+            id: 'account-advanced-delete',
+            label: 'Delete account',
+            variant: 'danger',
+            disabled: !(accountInfo && accountInfo.hasAccount),
+            onClick: function () { confirmDeleteAccount(menu); }
+          },
+          {
+            id: 'account-advanced-close',
+            label: 'Close',
+            variant: 'primary',
+            onClick: function () { menu.closeModal('close'); }
+          }
+        ]
+      });
+    }
+
+    function openFriendModal(menu, contact) {
+      if (!menu || typeof menu.openModal !== 'function') return;
+      const here = friendInRoom(contact.keyId);
+      menu.openModal({
+        id: 'account-friend',
+        title: contact.nickname || 'Friend',
+        subtitle: here ? 'In this room now' : 'Not in this room',
+        width: 640,
+        items: [
+          { type: 'text', text: 'Verification code: ' + shortFingerprint(formatFingerprint(contact.keyId)) }
+        ],
+        actions: [
+          {
+            id: 'account-friend-remove',
+            label: 'Remove friend',
+            variant: 'danger',
+            onClick: function () {
+              menu.openModal({
+                id: 'account-friend-remove-confirm',
+                title: 'Remove ' + (contact.nickname || 'this friend') + '?',
+                width: 620,
+                items: [{ type: 'text', text: 'You can add each other again later.' }],
+                actions: [
+                  {
+                    id: 'account-friend-remove-cancel',
+                    label: 'Cancel',
+                    variant: 'secondary',
+                    onClick: function () { menu.closeModal('cancel'); }
+                  },
+                  {
+                    id: 'account-friend-remove-confirm',
+                    label: 'Remove',
+                    variant: 'danger',
+                    onClick: function () {
+                      accountAction(MSG_ID_ACCOUNT_REMOVE, { keyId: contact.keyId }, null, 'Friend removed.').then(function () {
+                        menu.closeModal('removed');
+                      });
+                    }
+                  }
+                ]
+              });
+            }
+          },
+          {
+            id: 'account-friend-close',
+            label: 'Close',
+            variant: 'primary',
+            onClick: function () { menu.closeModal('close'); }
+          }
+        ]
+      });
+    }
+
+    function addFriendFromMenu(peerId) {
+      return api.requestFriend(peerId).then(function (res) {
+        if (res && res.ok && res.status === 'queued' && isValidKeyId(res.keyId)) {
+          return accountAction(MSG_ID_ACCOUNT_ACCEPT, { keyId: res.keyId }, null, 'Friend request sent.');
+        }
+        if (res && !res.ok) {
+          accountError = 'Could not send the friend request.';
+          refreshMenu();
+        }
+        return res;
+      });
+    }
+
+    function buildPeopleItems(items) {
+      items.push({ type: 'heading', text: 'People in this room' });
       const list = [];
       peers.forEach(function (rec) {
         if (!isPeerBlocked(rec.id)) list.push(rec);
       });
-
       if (list.length === 0) {
         items.push({ type: 'text', text: 'No one else here' });
-        return items;
+        return;
       }
-
       const displayMap = computePeerDisplayMap();
+      const canAdd = local.active && isExtensionTrusted();
       for (let i = 0; i < list.length; i++) {
         const rec = list[i];
         const friend = computeIsFriend(rec.id);
         const resolvedName = displayMap.get(rec.id) || '';
-        const monogram = rec.profile && rec.profile.name
-          ? '[' + profileMonogram(rec.profile.name, rec.keyId) + '] '
-          : '';
         if (friend) {
           const nick = resolvedName || rec.localNickname || 'Friend ' + (i + 1);
-          items.push({
-            type: 'text',
-            text: 'Friend · ' + monogram + nick + (showDetails ? ' · ' + shortFingerprint(rec.fingerprint) : '')
-          });
+          items.push({ type: 'text', text: 'Friend · ' + nick });
         } else if (rec.verified) {
-          let desc = resolvedName
-            ? monogram + resolvedName + ' · Verified'
-            : 'Visitor ' + (i + 1) + ' · Signed in';
-          if (showDetails) desc += ' · ' + shortFingerprint(rec.fingerprint);
+          let desc = resolvedName ? resolvedName + ' · Verified' : 'Visitor ' + (i + 1) + ' · Signed in';
           if (!resolvedName && rec.unverifiedLabel) desc += ' (' + rec.unverifiedLabel + ')';
           items.push({ type: 'text', text: desc });
-          if (local.active && !rec.localFriend) {
+          if (canAdd && !rec.localFriend) {
             (function (targetId, buttonTarget) {
               items.push({
                 type: 'button',
                 id: 'id-req-' + targetId,
                 label: 'Add ' + buttonTarget + ' as friend',
-                onClick: function () {
-                  api.requestFriend(targetId);
-                }
+                disabled: Boolean(accountBusy),
+                onClick: function () { addFriendFromMenu(targetId); }
               });
             })(rec.id, resolvedName || 'visitor ' + (i + 1));
           }
@@ -1857,6 +2238,184 @@
           items.push({ type: 'text', text: anonDesc });
         }
       }
+    }
+
+    function buildMenuItems(menuArg) {
+      const menu = menuArg || (scene && scene.components && scene.components['aw-menu']) || null;
+      fetchAccount(false);
+      const trusted = isExtensionTrusted();
+      const items = [];
+
+      if (!trusted) {
+        items.push({
+          type: 'banner',
+          id: 'account-extension',
+          tone: 'info',
+          text: 'Install the browser extension to create an account and manage friends.',
+          actionLabel: 'Get extension',
+          onAction: openExtensionInstall
+        });
+        items.push({
+          type: 'profile-card',
+          id: 'account-card-locked',
+          name: 'Not signed in',
+          about: 'Your account, profile and friends stay in the extension on this device.',
+          statusBadge: 'Extension required',
+          statusTone: 'disabled',
+          disabled: true
+        });
+        items.push({
+          type: 'button-row',
+          buttons: [
+            { id: 'account-create-locked', label: 'Create account', disabled: true },
+            { id: 'account-edit-locked', label: 'Edit profile', disabled: true }
+          ]
+        });
+        buildPeopleItems(items);
+        return items;
+      }
+
+      if (accountInfo && accountInfo.status === 'denied') {
+        items.push({
+          type: 'banner',
+          id: 'account-guest',
+          tone: 'warn',
+          text: accountInfo.reason === 'guest' ? 'Guest mode is on.' : 'Account unavailable on this site.',
+          subtitle: accountInfo.reason === 'guest' ? 'Turn it off in the extension to use your account here.' : 'Trust this site in the extension to use your account.'
+        });
+        buildPeopleItems(items);
+        return items;
+      }
+
+      if (!accountInfo) {
+        items.push({ type: 'text', text: 'Loading your account…' });
+        buildPeopleItems(items);
+        return items;
+      }
+
+      if (accountNotice) items.push({ type: 'text', text: accountNotice, tone: 'success' });
+      if (accountError && !(menu && typeof menu.isModalOpen === 'function' && menu.isModalOpen())) {
+        items.push({ type: 'text', text: accountError, tone: 'danger' });
+      }
+
+      if (!accountInfo.hasAccount) {
+        items.push({
+          type: 'profile-card',
+          id: 'account-card-new',
+          name: 'No account yet',
+          about: 'Create an account to add friends and share a public profile. It stays in this browser.'
+        });
+        items.push({
+          type: 'button',
+          id: 'account-create',
+          label: accountBusy === MSG_ID_ACCOUNT_CREATE ? 'Creating…' : 'Create account',
+          primary: true,
+          disabled: Boolean(accountBusy),
+          onClick: function () {
+            accountAction(MSG_ID_ACCOUNT_CREATE, {}, null, 'Account created.').then(function () {
+              refreshExtensionStatus();
+            });
+          }
+        });
+        buildPeopleItems(items);
+        return items;
+      }
+
+      const np = accountInfo.nostrProfile;
+      const view = currentProfileView();
+      let statusBadge = 'Private';
+      let statusTone = 'info';
+      if (np && np.verified) {
+        statusBadge = np.publishedRelays > 0 ? 'Public profile' : 'Saved, not published';
+        statusTone = np.publishedRelays > 0 ? 'success' : 'warn';
+      }
+      items.push({
+        type: 'profile-card',
+        id: 'account-card',
+        name: view && view.name ? view.name : 'Signed in',
+        about: view && view.about ? view.about : (view ? '' : 'Add a name and picture so friends recognise you.'),
+        bannerUrl: view ? view.banner : '',
+        pictureUrl: view ? view.picture : '',
+        links: view ? view.links : [],
+        statusBadge,
+        statusTone
+      });
+      items.push({
+        type: 'button-row',
+        buttons: [
+          {
+            id: 'account-edit-profile',
+            label: 'Edit profile',
+            primary: true,
+            weight: 1.5,
+            disabled: Boolean(accountBusy),
+            onClick: function (m) { openProfileEditor(m || menu); }
+          },
+          {
+            id: 'account-advanced',
+            label: 'Advanced',
+            variant: 'secondary',
+            onClick: function (m) { openAdvancedModal(m || menu); }
+          }
+        ]
+      });
+
+      const incoming = accountInfo.pendingRequests;
+      if (incoming.length > 0) {
+        items.push({ type: 'heading', text: 'Friend requests' });
+        for (let i = 0; i < incoming.length; i++) {
+          const req = incoming[i];
+          const who = req.name || ('Visitor ' + shortFingerprint(req.fingerprint));
+          items.push({
+            type: 'text',
+            text: req.direction === 'outgoing' ? 'Add ' + who + ' as a friend?' : who + ' wants to be friends',
+            tone: 'accent'
+          });
+          items.push({
+            type: 'button-row',
+            buttons: [
+              {
+                id: 'friend-accept-' + req.keyId.slice(0, 12),
+                label: req.direction === 'outgoing' ? 'Confirm' : 'Accept',
+                primary: true,
+                disabled: Boolean(accountBusy),
+                onClick: function () {
+                  accountAction(MSG_ID_ACCOUNT_ACCEPT, { keyId: req.keyId, nickname: req.name || '' }, null, 'Friend added.');
+                }
+              },
+              {
+                id: 'friend-decline-' + req.keyId.slice(0, 12),
+                label: 'Decline',
+                variant: 'secondary',
+                disabled: Boolean(accountBusy),
+                onClick: function () {
+                  accountAction(MSG_ID_ACCOUNT_DECLINE, { keyId: req.keyId }, null, '');
+                }
+              }
+            ]
+          });
+        }
+      }
+
+      const contacts = accountInfo.contacts;
+      items.push({ type: 'heading', text: 'Friends (' + contacts.length + ')' });
+      if (contacts.length === 0) {
+        items.push({ type: 'text', text: 'No friends yet. Add people you meet in a room.' });
+      } else {
+        for (let i = 0; i < contacts.length; i++) {
+          const contact = contacts[i];
+          const here = friendInRoom(contact.keyId);
+          items.push({
+            type: 'button',
+            id: 'friend-' + contact.keyId.slice(0, 12),
+            label: (contact.nickname || 'Friend') + (here ? ' · Here now' : ''),
+            variant: 'ghost',
+            onClick: function (m) { openFriendModal(m || menu, contact); }
+          });
+        }
+      }
+
+      buildPeopleItems(items);
       return items;
     }
 
@@ -1907,7 +2466,7 @@
         if (!reply || (reply.status !== 'queued' && reply.status !== 'already-contact')) {
           return { ok: false, reason: (reply && reply.reason) || 'popup-queue-failed' };
         }
-        return { ok: true, status: reply.status };
+        return { ok: true, status: reply.status, keyId: isValidKeyId(reply.keyId) ? reply.keyId : null };
       });
     }
 
@@ -1927,6 +2486,7 @@
       }
       ensureMenuPanel();
       refreshExtensionStatus();
+      fetchAccount(true);
       if (roomRef() && localPeerId()) {
         onRoomReady();
       }
@@ -1999,6 +2559,13 @@
         localDisplayName = sanitizeLabel(name);
       },
       refreshStatus: refreshExtensionStatus,
+      getAccount: function () {
+        return accountInfo ? JSON.parse(JSON.stringify(accountInfo)) : null;
+      },
+      refreshAccount: function () {
+        return fetchAccount(true);
+      },
+      isExtensionTrusted,
       destroy
     };
 
@@ -2063,6 +2630,12 @@
     },
     refreshStatus: function () {
       return activeInstance ? activeInstance.refreshStatus() : Promise.resolve();
+    },
+    getAccount: function () {
+      return activeInstance ? activeInstance.getAccount() : null;
+    },
+    refreshAccount: function () {
+      return activeInstance ? activeInstance.refreshAccount() : Promise.resolve(null);
     }
   };
 

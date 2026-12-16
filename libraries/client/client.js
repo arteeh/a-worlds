@@ -32,6 +32,7 @@
   const AVATAR_IPC_CHUNK_BYTES = 3 * 1024 * 1024;
   const MAX_AVATAR_LIST = 16;
   const MAX_FINITE_PEER_AVATAR_BYTES = 4 * 1024 * 1024 * 1024;
+  const DEFAULT_MAX_PEER_AVATAR_BYTES = 100 * 1024 * 1024;
   const MAX_CONSECUTIVE_READY = 5;
   const LOCAL_PREFS_KEY = 'aw-client:local-prefs:v1';
   const GLB_MAGIC = 0x46546c67;
@@ -1304,7 +1305,21 @@
     function buildSettingsMenuItems() {
       const speed = currentDisplaySpeed();
       const snapAngle = currentDisplaySnapAngle();
-      const items = [
+      const items = [];
+      if (!isTrusted()) {
+        items.push({
+          type: 'banner',
+          id: 'settings-extension',
+          tone: 'info',
+          text: 'Install the browser extension to sync settings across worlds.',
+          subtitle: 'Changes here stay on this site only.',
+          actionLabel: 'Get extension',
+          onAction: function (menu) {
+            if (menu && typeof menu.openExtensionInstall === 'function') menu.openExtensionInstall();
+          }
+        });
+      }
+      items.push(
         {
           type: 'slider',
           id: 'settings-walk-speed',
@@ -1332,7 +1347,7 @@
             updatePreferences({ snapAngle: angle });
           }
         }
-      ];
+      );
 
       if (hasPortalsOnScene()) {
         items.push({
@@ -1939,9 +1954,6 @@
         }
         if (isTrusted()) {
           const nowStr = new Date().toISOString();
-          const nextList = activeAvatarMetaList.filter(function (m) {
-            return m.sha256 !== input.sha256 && m.url !== urlCheck.url;
-          });
           const entry = {
             sha256: input.sha256,
             bytes: input.bytes,
@@ -1950,7 +1962,20 @@
             updatedAt: nowStr,
             url: urlCheck.url
           };
-          nextList.unshift(entry);
+          const nextList = [];
+          let replaced = false;
+          for (let i = 0; i < activeAvatarMetaList.length; i++) {
+            const m = activeAvatarMetaList[i];
+            if (m.sha256 === input.sha256 || m.url === urlCheck.url) {
+              if (!replaced) {
+                nextList.push(entry);
+                replaced = true;
+              }
+              continue;
+            }
+            nextList.push(m);
+          }
+          if (!replaced) nextList.push(entry);
           activeAvatarMetaList = nextList.slice(0, MAX_AVATAR_LIST);
           avatarBinaryCache.delete(input.sha256);
           pruneAvatarBinaryCache();
@@ -2333,6 +2358,7 @@
     return Object.freeze({
       version: PROTOCOL_VERSION,
       capabilities: SUPPORTED_CAPABILITIES,
+      DEFAULT_MAX_PEER_AVATAR_BYTES,
       request,
       mutate,
       updatePreferences,
@@ -2367,6 +2393,7 @@
     __awClientAdapter: true,
     version: PROTOCOL_VERSION,
     capabilities: SUPPORTED_CAPABILITIES,
+    DEFAULT_MAX_PEER_AVATAR_BYTES,
     request: autoClient.request,
     mutate: autoClient.mutate,
     updatePreferences: autoClient.updatePreferences,

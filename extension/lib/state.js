@@ -43,7 +43,8 @@ import {
 } from './trusted-lists.js';
 
 export const STORAGE_KEY = 'awClientStateV1';
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
+const LEGACY_DEFAULT_MAX_PEER_AVATAR_BYTES = 20 * 1024 * 1024;
 export const EXPORT_FORMAT = 'a-worlds-client-export';
 export const MAX_SAVED_SITES = 128;
 export const MAX_HISTORY_ITEMS = 50;
@@ -227,7 +228,9 @@ export function normalizeState(raw) {
     if (snapAngle !== null) base.preferences.snapAngle = snapAngle;
     if (listenEnabled !== null) base.preferences.listenEnabled = listenEnabled;
     if (portalAudience !== null) base.preferences.portalAudience = portalAudience;
-    if (maxPeerAvatarBytes !== null) base.preferences.maxPeerAvatarBytes = maxPeerAvatarBytes;
+    const keepsLegacyDefaultLimit = maxPeerAvatarBytes === LEGACY_DEFAULT_MAX_PEER_AVATAR_BYTES &&
+      (typeof raw.schemaVersion !== 'number' || raw.schemaVersion < 7);
+    if (maxPeerAvatarBytes !== null && !keepsLegacyDefaultLimit) base.preferences.maxPeerAvatarBytes = maxPeerAvatarBytes;
     if (showPortals !== null) base.preferences.showPortals = showPortals;
     if (personalSpaceEnabled !== null) base.preferences.personalSpaceEnabled = personalSpaceEnabled;
     if (avatarFilter !== null) base.preferences.avatarFilter = avatarFilter;
@@ -484,10 +487,24 @@ export function addAvatarUrlEntry(state, rawMeta, clock) {
     return { ok: false, error: 'Invalid avatar metadata.' };
   }
   const current = Array.isArray(state.avatars) ? state.avatars : [];
-  const filtered = current.filter(
-    (item) => item.sha256 !== avatar.sha256 && item.url !== avatar.url
-  );
-  const next = [avatar, ...filtered].slice(0, MAX_AVATAR_LIST);
+  const next = [];
+  let replaced = false;
+  for (const item of current) {
+    if (item.sha256 === avatar.sha256 || item.url === avatar.url) {
+      if (!replaced) {
+        next.push(avatar);
+        replaced = true;
+      }
+      continue;
+    }
+    next.push(item);
+  }
+  if (!replaced) {
+    if (current.length >= MAX_AVATAR_LIST) {
+      return { ok: false, error: `Avatar list is full (max ${MAX_AVATAR_LIST}). Remove one first.` };
+    }
+    next.push(avatar);
+  }
   return {
     ok: true,
     avatar,
@@ -1081,6 +1098,7 @@ export function importState(currentState, rawPayload) {
     rawPayload.schemaVersion !== 3 &&
     rawPayload.schemaVersion !== 4 &&
     rawPayload.schemaVersion !== 5 &&
+    rawPayload.schemaVersion !== 6 &&
     rawPayload.schemaVersion !== SCHEMA_VERSION
   ) {
     return { ok: false, error: 'Unsupported backup schema version.' };

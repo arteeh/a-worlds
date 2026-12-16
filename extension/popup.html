@@ -47,8 +47,10 @@
     </div>
   </section>
 
-  <section id="pending-requests-card" class="card hidden" aria-label="Pending friend requests">
-    <span class="label">Friend requests</span>
+  <p id="menu-hint" class="hint small muted">Manage your account, profile, avatars, saved sites, and settings in the in-world menu (M or left Y).</p>
+
+  <section id="pending-requests-card" class="card card-alert hidden" aria-label="Pending friend requests">
+    <span class="label">Friend requests (<span id="pending-count">0</span>)</span>
     <ul id="pending-requests-list" class="item-list"></ul>
   </section>
 
@@ -94,145 +96,6 @@
     </div>
   </details>
 
-  <details id="section-account" class="card collapsible">
-    <summary>
-      <span>Account &amp; public profile</span>
-      <span id="identity-badge" class="badge badge-muted">Guest</span>
-    </summary>
-    <div class="collapsible-body">
-      <p id="account-status" class="small"></p>
-      <div class="row-actions">
-        <button id="btn-generate-identity" class="btn btn-primary" type="button">Create account</button>
-        <button id="account-session" class="btn btn-ghost hidden" type="button">Sign out</button>
-      </div>
-
-      <div id="nostr-profile-section" class="subblock hidden">
-        <div class="panel-head">
-          <span class="label">Public profile</span>
-          <span id="nostr-status-badge" class="badge badge-muted">Off</span>
-        </div>
-        <p id="nostr-status-text" class="small muted"></p>
-
-        <div id="nostr-unlinked-panel" class="row-actions">
-          <button id="btn-nostr-start" class="btn btn-primary" type="button">Set up profile</button>
-        </div>
-
-        <div id="nostr-active-card" class="profile-card hidden">
-          <div class="profile-head">
-            <span id="nostr-active-monogram" class="monogram-badge" aria-hidden="true"></span>
-            <div class="profile-meta">
-              <strong id="nostr-active-name" class="item-title"></strong>
-              <span id="nostr-active-about" class="item-sub"></span>
-            </div>
-          </div>
-          <p id="nostr-active-picture" class="small muted mono hidden"></p>
-          <ul id="nostr-active-links" class="profile-links hidden"></ul>
-          <p id="nostr-active-relay-status" class="small muted"></p>
-          <details class="nested-details">
-            <summary>Advanced</summary>
-            <p id="nostr-active-mode" class="small muted"></p>
-            <p id="nostr-active-npub" class="small mono"></p>
-            <p id="nostr-active-relays" class="small muted mono"></p>
-          </details>
-          <div class="row-actions">
-            <button id="btn-nostr-edit" class="btn btn-xs btn-primary" type="button">Edit</button>
-            <button id="btn-nostr-refresh" class="btn btn-xs btn-ghost" type="button">Refresh</button>
-            <button id="btn-nostr-unlink" class="btn btn-xs btn-danger" type="button">Unlink</button>
-          </div>
-        </div>
-
-        <div id="nostr-readonly-card" class="profile-card hidden">
-          <p class="small">Add this <span class="mono">a_worlds</span> section to your external profile metadata, then click Verify:</p>
-          <pre id="nostr-binding-json" class="code-box mono"></pre>
-          <div class="row-actions">
-            <button id="btn-nostr-copy-binding" class="btn btn-xs btn-ghost" type="button">Copy</button>
-            <button id="btn-nostr-verify-readonly" class="btn btn-xs btn-primary" type="button">Verify</button>
-            <button id="btn-nostr-unlink-readonly" class="btn btn-xs btn-danger" type="button">Unlink</button>
-          </div>
-        </div>
-
-        <div id="nostr-form-panel" class="profile-form hidden">
-          <label class="field">
-            <span class="field-label">Display name</span>
-            <input id="nostr-input-name" class="input" type="text" maxlength="64" placeholder="Your name" autocomplete="off">
-          </label>
-          <label class="field">
-            <span class="field-label">Bio (optional)</span>
-            <input id="nostr-input-about" class="input" type="text" maxlength="280" placeholder="Short bio" autocomplete="off">
-          </label>
-          <label class="field">
-            <span class="field-label">Picture URL (optional, https://)</span>
-            <input id="nostr-input-picture" class="input" type="url" maxlength="1024" placeholder="https://example.com/avatar.png" autocomplete="off">
-          </label>
-          <label class="field">
-            <span class="field-label">Links (optional, one https:// per line)</span>
-            <textarea id="nostr-input-links" class="input textarea" rows="2" placeholder="https://example.com"></textarea>
-          </label>
-
-          <details id="nostr-advanced-details" class="nested-details">
-            <summary>Advanced</summary>
-            <label class="field">
-              <span class="field-label">Existing profile key (optional)</span>
-              <input id="nostr-input-existing-key" class="input mono" type="text" autocomplete="off" placeholder="Leave blank to create automatically">
-            </label>
-            <label class="field">
-              <span class="field-label">Hex key mode</span>
-              <select id="nostr-input-key-mode" class="input">
-                <option value="readonly">Read-only public link</option>
-                <option value="imported">Import locally</option>
-              </select>
-            </label>
-            <label class="field">
-              <span class="field-label">Relays (one wss:// URL per line)</span>
-              <textarea id="nostr-input-relays" class="input textarea mono" rows="3"></textarea>
-            </label>
-          </details>
-
-          <div class="row-actions">
-            <button id="btn-nostr-preview" class="btn btn-primary" type="button">Preview</button>
-            <button id="btn-nostr-cancel" class="btn btn-ghost" type="button">Cancel</button>
-          </div>
-        </div>
-
-        <div id="nostr-preview-panel" class="profile-card hidden">
-          <span class="label">Preview</span>
-          <div id="nostr-preview-head" class="profile-head">
-            <span id="nostr-preview-monogram" class="monogram-badge" aria-hidden="true"></span>
-            <div class="profile-meta">
-              <strong id="nostr-preview-name" class="item-title"></strong>
-              <span id="nostr-preview-about" class="item-sub"></span>
-            </div>
-          </div>
-          <p id="nostr-preview-picture" class="small muted mono hidden"></p>
-          <ul id="nostr-preview-links" class="profile-links hidden"></ul>
-          <details class="nested-details">
-            <summary>Advanced</summary>
-            <p id="nostr-preview-key" class="small mono muted"></p>
-            <p id="nostr-preview-relays" class="small mono muted"></p>
-          </details>
-          <div class="banner banner-warn">
-            Public profiles are visible to everyone. Your visits, rooms, friends and voice are never published.
-          </div>
-          <div class="row-actions">
-            <button id="btn-nostr-publish" class="btn btn-primary" type="button">Publish</button>
-            <button id="btn-nostr-back" class="btn btn-ghost" type="button">Back</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="subblock">
-        <span class="label">Friends</span>
-        <ul id="contacts-list" class="item-list"></ul>
-      </div>
-
-      <details id="account-details" class="nested-details hidden">
-        <summary>Advanced</summary>
-        <p class="small muted">Account verification code (compare with friends to confirm it is you).</p>
-        <p id="identity-fingerprint" class="small mono"></p>
-      </details>
-    </div>
-  </details>
-
   <details id="section-backup" class="card collapsible">
     <summary>
       <span>Backup &amp; reset</span>
@@ -246,9 +109,8 @@
 
       <details class="nested-details">
         <summary>Permanent deletion</summary>
-        <p class="small muted">Deleting your account cannot be undone. Friends will need to add you again.</p>
+        <p class="small muted">Removes your account, friends, avatars, saved sites and settings from this browser. It cannot be undone.</p>
         <div class="stack-actions">
-          <button id="btn-delete-identity" class="btn btn-danger hidden" type="button">Delete account</button>
           <button id="btn-delete-all" class="btn btn-danger" type="button">Delete all local data</button>
         </div>
       </details>

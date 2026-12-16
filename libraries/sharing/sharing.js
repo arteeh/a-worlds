@@ -9,7 +9,7 @@
   const WIRE_VERSION = 3;
   const LEGACY_WIRE_VERSION = 2;
   const MAX_AVATAR_LIST = 16;
-  const DEFAULT_MAX_PEER_AVATAR_BYTES = 20 * 1024 * 1024;
+  const DEFAULT_MAX_PEER_AVATAR_BYTES = 100 * 1024 * 1024;
   const MAX_FINITE_PEER_AVATAR_BYTES = 4 * 1024 * 1024 * 1024;
   const PEER_LIMIT_STOPS = Object.freeze([
     0,
@@ -223,7 +223,7 @@
 
   function formatPeerLimitLabel(limitBytes) {
     if (limitBytes === -1 || limitBytes === Infinity) return 'Unlimited';
-    if (limitBytes === 0) return 'Off (guest only)';
+    if (limitBytes === 0) return 'Off (default only)';
     if (limitBytes >= 1024 * 1024) {
       const mib = limitBytes / (1024 * 1024);
       return (Math.abs(mib - Math.round(mib)) < 0.05 ? Math.round(mib) : mib.toFixed(1)) + ' MiB';
@@ -2319,14 +2319,6 @@
       return s;
     }
 
-    function savedOrderSignature(list) {
-      let s = '';
-      for (let i = 0; i < list.length; i++) {
-        s += list[i].sha256 + ':' + (list[i].url || '') + ';';
-      }
-      return s;
-    }
-
     function entryToPublicMeta(a) {
       if (!a) return null;
       const out = {
@@ -2473,9 +2465,8 @@
     }
 
     function setLocalAvatarList(records, source, shouldApplyLocalDom, options) {
-      const keepEphemeral = Boolean(options && options.keepEphemeral);
+      const clearEphemeral = Boolean(options && options.clearEphemeral);
       const prevSig = listSignature(localAvatars);
-      const prevSavedOrder = savedOrderSignature(localAvatars);
       const prevSource = localAvatarSource;
       const hadEphemeral = Boolean(ephemeralAvatar);
       const nextList = [];
@@ -2492,8 +2483,7 @@
       }
 
       const nextSig = listSignature(nextList);
-      const nextSavedOrder = savedOrderSignature(nextList);
-      if (!keepEphemeral || prevSavedOrder !== nextSavedOrder) {
+      if (clearEphemeral) {
         ephemeralAvatar = null;
       }
       localAvatars = nextList;
@@ -2518,7 +2508,25 @@
       notify();
     }
 
-    function clearLocalAvatarState(shouldResetLocalDom) {
+    function clearLocalAvatarState(shouldResetLocalDom, options) {
+      if (options && options.keepEphemeral && ephemeralAvatar) {
+        const hadSaved = localAvatars.length > 0;
+        syncGen++;
+        primaryHydrateGen++;
+        localAvatars = [];
+        outgoingTransfers.forEach(function (tr, peerId) {
+          if (!findLocalAvatarByHash(tr.sha256)) {
+            cancelOutgoing(peerId);
+          }
+        });
+        applyEffectiveLocalDom(shouldResetLocalDom);
+        if (hadSaved) {
+          broadcastLocalState();
+        }
+        emitLocalAvatarChange();
+        notify();
+        return;
+      }
       const hadAny = localAvatars.length > 0 || Boolean(ephemeralAvatar);
       syncGen++;
       primaryHydrateGen++;
@@ -2673,9 +2681,34 @@
       });
     }
 
+    function mergeAppendRecord(record) {
+      const out = [];
+      let replaced = false;
+      for (let i = 0; i < localAvatars.length; i++) {
+        const a = localAvatars[i];
+        if (a.sha256 === record.sha256 || (record.url && a.url === record.url)) {
+          if (!replaced) {
+            out.push(record);
+            replaced = true;
+          }
+          continue;
+        }
+        out.push(entryToRecord(a));
+      }
+      if (!replaced) out.push(record);
+      return out.slice(0, MAX_AVATAR_LIST);
+    }
+
     function saveAvatarFromUrl(rawUrl, urlOptions) {
       if (destroyed) {
         return Promise.resolve({ ok: false, error: 'Destroyed.' });
+      }
+      if (!isClientTrusted()) {
+        return Promise.resolve({
+          ok: false,
+          code: 'EXTENSION_REQUIRED',
+          error: 'Install the browser extension to save avatars across worlds.'
+        });
       }
       const gen = ++localGen;
       isProcessing = true;
@@ -2697,6 +2730,12 @@
         const alreadySaved = localAvatars.some(function (a) {
           return a.url === prep.url || a.sha256 === prep.sha256;
         });
+        if (!alreadySaved && localAvatars.length >= MAX_AVATAR_LIST) {
+          isProcessing = false;
+          lastError = 'Avatar list is full (max ' + MAX_AVATAR_LIST + ' avatars). Remove one first.';
+          notify();
+          return { ok: false, code: 'LIST_FULL', error: lastError };
+        }
         const updatedAt = new Date().toISOString();
         const record = {
           data: prep.rawBytes,
@@ -2708,57 +2747,42 @@
           updatedAt,
           url: prep.url
         };
-        const restRecords = localAvatars.filter(function (a) {
-          return a.sha256 !== prep.sha256 && a.url !== prep.url;
-        }).map(entryToRecord);
-        const nextRecords = [record].concat(restRecords).slice(0, MAX_AVATAR_LIST);
-
-        if (isClientTrusted()) {
-          const client = getClient();
-          if (client && typeof client.addAvatarUrl === 'function') {
-            return client.addAvatarUrl({
-              url: prep.url,
-              sha256: prep.sha256,
-              bytes: prep.bytes,
-              name: prep.name,
-              stats: prep.stats
-            }).then(function (reply) {
-              if (destroyed || gen !== localGen) {
-                isProcessing = false;
-                return { ok: false, error: 'Superseded by newer selection.' };
-              }
-              isProcessing = false;
-              if (!reply || !reply.ok) {
-                lastError = (reply && reply.error) || 'Could not save avatar in browser helper.';
-                notify();
-                return { ok: false, error: lastError };
-              }
-              storageNotice = '';
-              ephemeralAvatar = null;
-              setLocalAvatarList(nextRecords, 'extension', false);
-              return {
-                ok: true,
-                alreadySaved,
-                entry: {
-                  sha256: prep.sha256,
-                  bytes: prep.bytes,
-                  name: prep.name,
-                  stats: prep.stats,
-                  url: prep.url,
-                  updatedAt
-                }
-              };
-            });
-          }
+        const client = getClient();
+        if (!isClientTrusted() || !client || typeof client.addAvatarUrl !== 'function') {
+          isProcessing = false;
+          notify();
+          return { ok: false, code: 'EXTENSION_REQUIRED', error: 'Install the browser extension to save avatars across worlds.' };
         }
-
-        isProcessing = false;
-        ephemeralAvatar = null;
-        setLocalAvatarList(nextRecords, 'local', true);
-        return persistLocalList(localAvatars).then(function () {
+        return client.addAvatarUrl({
+          url: prep.url,
+          sha256: prep.sha256,
+          bytes: prep.bytes,
+          name: prep.name,
+          stats: prep.stats
+        }).then(function (reply) {
+          if (destroyed || gen !== localGen) {
+            isProcessing = false;
+            return { ok: false, error: 'Superseded by newer selection.' };
+          }
+          isProcessing = false;
+          if (!reply || !reply.ok) {
+            lastError = (reply && reply.error) || 'Could not save avatar in browser helper.';
+            notify();
+            return { ok: false, error: lastError };
+          }
+          storageNotice = '';
+          setLocalAvatarList(mergeAppendRecord(record), 'extension', false);
+          let position = -1;
+          for (let i = 0; i < localAvatars.length; i++) {
+            if (localAvatars[i].sha256 === prep.sha256) {
+              position = i;
+              break;
+            }
+          }
           return {
             ok: true,
             alreadySaved,
+            position,
             entry: {
               sha256: prep.sha256,
               bytes: prep.bytes,
@@ -2770,6 +2794,42 @@
           };
         });
       });
+    }
+
+    function setSiteOverrideAvatar(rawUrl, urlOptions) {
+      return wearAvatarFromUrl(rawUrl, urlOptions);
+    }
+
+    function clearSiteOverride() {
+      if (!ephemeralAvatar) {
+        return Promise.resolve({ ok: true, changed: false });
+      }
+      localGen++;
+      isProcessing = false;
+      ephemeralAvatar = null;
+      primaryHydrateGen++;
+      const primary = localAvatars.length > 0 ? localAvatars[0] : null;
+      const primaryLoaded = Boolean(primary && (primary.renderBytes || primary.bytes));
+      const trusted = isClientTrusted();
+      applyEffectiveLocalDom(primaryLoaded || !primary || !trusted);
+      if (primary && !primaryLoaded && !primary.url && trusted) {
+        const client = getClient();
+        if (client && typeof client.sync === 'function') client.sync();
+      }
+      outgoingTransfers.forEach(function (tr, peerId) {
+        if (!findLocalAvatarByHash(tr.sha256)) {
+          cancelOutgoing(peerId);
+        }
+      });
+      broadcastLocalState();
+      emitLocalAvatarChange();
+      lastError = '';
+      notify();
+      return Promise.resolve({ ok: true, changed: true });
+    }
+
+    function getSiteOverride() {
+      return ephemeralAvatar ? entryToPublicMeta(ephemeralAvatar) : null;
     }
 
     function hasSavedAvatarUrl(rawUrl) {
@@ -3062,17 +3122,17 @@
             }
             isProcessing = false;
             if (!reply || !reply.ok) {
-              lastError = (reply && reply.error) || 'Could not reset avatar to guest.';
+              lastError = (reply && reply.error) || 'Could not reset avatar to default.';
               notify();
               return { ok: false, reason: lastError };
             }
             return localStore.clear().then(function () {
-              clearLocalAvatarState(false);
+              clearLocalAvatarState(true);
               return { ok: true };
             });
           }).catch(function (err) {
             isProcessing = false;
-            lastError = (err && err.message) ? err.message : 'Could not reset avatar to guest.';
+            lastError = (err && err.message) ? err.message : 'Could not reset avatar to default.';
             notify();
             return { ok: false, reason: lastError };
           });
@@ -3218,7 +3278,7 @@
 
         if (list.length === 0) {
           storageNotice = '';
-          clearLocalAvatarState(false);
+          clearLocalAvatarState(false, { keepEphemeral: true });
           return;
         }
 
@@ -3304,7 +3364,7 @@
         chain.then(function () {
           if (destroyed || gen !== syncGen || !isClientTrusted()) return;
           storageNotice = '';
-          setLocalAvatarList(processed, 'extension', false, { keepEphemeral: true });
+          setLocalAvatarList(processed, 'extension', false);
         }).catch(function () {});
         return;
       }
@@ -3312,7 +3372,7 @@
       if (state.status === 'revoked' || state.status === 'denied' || state.status === 'incompatible') {
         localRestoreAttempted = true;
         storageNotice = '';
-        clearLocalAvatarState(false);
+        clearLocalAvatarState(false, { keepEphemeral: true });
         return;
       }
 
@@ -3937,19 +3997,90 @@
       return parts.join(' · ');
     }
 
+    function openExtensionInstallFrom(menu) {
+      if (menu && typeof menu.openExtensionInstall === 'function') {
+        menu.openExtensionInstall();
+      }
+    }
+
+    function confirmUseDefault(menu) {
+      if (localAvatars.length === 0 || !menu || typeof menu.openModal !== 'function') {
+        useGuest();
+        return;
+      }
+      menu.openModal({
+        id: 'avatar-use-default',
+        title: 'Use the default avatar?',
+        subtitle: 'This clears your saved avatar list.',
+        width: 640,
+        items: [{
+          type: 'text',
+          text: localAvatars.length === 1
+            ? '1 saved avatar will be removed.'
+            : localAvatars.length + ' saved avatars will be removed.'
+        }],
+        actions: [
+          {
+            id: 'avatar-use-default-cancel',
+            label: 'Cancel',
+            variant: 'secondary',
+            onClick: function () { menu.closeModal('cancel'); }
+          },
+          {
+            id: 'avatar-use-default-confirm',
+            label: 'Clear list',
+            variant: 'danger',
+            onClick: function () {
+              menu.closeModal('confirm');
+              useGuest();
+            }
+          }
+        ]
+      });
+    }
+
     function getMenuItems() {
-      const active = activeWornAvatar();
+      const trusted = isClientTrusted();
+      const primary = localAvatars.length > 0 ? localAvatars[0] : null;
       const fallbackCount = Math.max(0, localAvatars.length - 1);
-      const wearingText = active
-        ? ('Wearing: ' + active.name + ' (' + formatBytes(active.size) + ')' +
-          (!ephemeralAvatar && fallbackCount > 0 ? (' · ' + fallbackCount + (fallbackCount === 1 ? ' fallback' : ' fallbacks')) : ''))
-        : 'Wearing: Guest robot';
+      let wearingText;
+      if (ephemeralAvatar) {
+        wearingText = 'Wearing: ' + ephemeralAvatar.name + ' (world avatar)';
+      } else if (primary) {
+        wearingText = 'Wearing: ' + primary.name + ' (' + formatBytes(primary.size) + ')' +
+          (fallbackCount > 0 ? (' · ' + fallbackCount + (fallbackCount === 1 ? ' fallback' : ' fallbacks')) : '');
+      } else {
+        wearingText = 'Wearing: Default';
+      }
       const hasAnyAvatar = localAvatars.length > 0 || Boolean(ephemeralAvatar);
 
-      const items = [
-        { type: 'heading', text: 'Your avatars' },
-        { type: 'text', text: wearingText }
-      ];
+      const items = [];
+
+      if (!trusted) {
+        items.push({
+          type: 'banner',
+          id: 'avatar-extension-banner',
+          tone: 'info',
+          text: 'Install the browser extension to save your avatars across worlds.',
+          actionLabel: 'Get extension',
+          onAction: openExtensionInstallFrom
+        });
+      }
+
+      if (ephemeralAvatar) {
+        items.push({
+          type: 'banner',
+          id: 'avatar-world-override',
+          tone: 'accent',
+          text: 'World avatar: ' + ephemeralAvatar.name,
+          subtitle: 'Only here, for now. Your saved list is unchanged.',
+          actionLabel: 'Return to my avatar',
+          onAction: function () { clearSiteOverride(); }
+        });
+      }
+
+      items.push({ type: 'heading', text: 'Your avatars' });
+      items.push({ type: 'text', text: wearingText });
 
       if (storageNotice) {
         items.push({ type: 'text', text: storageNotice, tone: 'warn' });
@@ -3965,21 +4096,25 @@
           {
             id: 'avatar-add-file',
             label: isProcessing ? 'Processing...' : '+ Add avatar (GLB/VRM)',
-            primary: true,
+            primary: trusted,
             weight: 1.65,
-            disabled: isProcessing || localAvatars.length >= MAX_AVATAR_LIST,
+            disabled: !trusted || isProcessing || localAvatars.length >= MAX_AVATAR_LIST,
             onClick: function () { openFileChooserImpl(); }
           },
           {
-            id: 'avatar-use-guest',
-            label: hasAnyAvatar ? 'Use guest' : 'Using guest',
+            id: 'avatar-use-default',
+            label: hasAnyAvatar ? 'Use default' : 'Using default',
             variant: 'secondary',
             weight: 1,
             disabled: isProcessing || !hasAnyAvatar,
-            onClick: function () { useGuest(); }
+            onClick: function (menu) { confirmUseDefault(menu); }
           }
         ]
       });
+
+      if (!trusted && localAvatars.length === 0) {
+        items.push({ type: 'text', text: 'Extension required to keep a saved avatar list.', tone: 'disabled' });
+      }
 
       for (let i = 0; i < localAvatars.length; i++) {
         const entry = localAvatars[i];
@@ -3994,7 +4129,7 @@
           subtitle: formatAvatarSubtitle(entry),
           actionLabel: 'Remove',
           actionVariant: 'danger',
-          disabled: isProcessing,
+          disabled: isProcessing || !trusted,
           onAction: function () { removeLocalAvatar(entry.sha256); },
           onReorder: function (fromIdx, toIdx) { reorderLocalAvatars(fromIdx, toIdx); }
         });
@@ -4066,6 +4201,8 @@
           if (a.url) out.url = a.url;
           return out;
         }),
+        siteOverride: getSiteOverride(),
+        canSave: isClientTrusted(),
         maxPeerAvatarBytes,
         skippedByLimit: Array.from(peerSkippedByLimit),
         loaded,
@@ -4119,6 +4256,9 @@
       selectLocalAvatarFile,
       selectLocalAvatarBytes,
       wearAvatarFromUrl,
+      setSiteOverrideAvatar,
+      clearSiteOverride,
+      getSiteOverride,
       saveAvatarFromUrl,
       hasSavedAvatarUrl,
       isWearingUrl,
@@ -4350,6 +4490,15 @@
       },
       saveAvatarFromUrl: function (url, options) {
         return this._controller.saveAvatarFromUrl(url, options);
+      },
+      setSiteOverrideAvatar: function (url, options) {
+        return this._controller.setSiteOverrideAvatar(url, options);
+      },
+      clearSiteOverride: function () {
+        return this._controller.clearSiteOverride();
+      },
+      getSiteOverride: function () {
+        return this._controller.getSiteOverride();
       },
       hasSavedAvatarUrl: function (url) {
         return this._controller.hasSavedAvatarUrl(url);

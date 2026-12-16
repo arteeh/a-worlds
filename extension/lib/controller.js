@@ -763,6 +763,175 @@ export function createController(env) {
     return origins;
   }
 
+  const ACCOUNT_MESSAGE_TYPES = new Set([
+    'aw-ext:account-get',
+    'aw-ext:account-create',
+    'aw-ext:account-publish-profile',
+    'aw-ext:account-refresh-profile',
+    'aw-ext:account-unlink-profile',
+    'aw-ext:account-accept-friend',
+    'aw-ext:account-decline-friend',
+    'aw-ext:account-remove-friend',
+    'aw-ext:account-delete'
+  ]);
+
+  function publicNostrSummary(summary) {
+    if (!summary) return null;
+    return {
+      linked: Boolean(summary.linked),
+      verified: Boolean(summary.verified),
+      mode: summary.mode,
+      pubkey: summary.pubkey,
+      npub: summary.npub,
+      relays: Array.isArray(summary.relays) ? summary.relays.slice() : [],
+      publishedRelays: Array.isArray(summary.publishedRelays) ? summary.publishedRelays.slice() : [],
+      linkedAt: summary.linkedAt || null,
+      publishedAt: summary.publishedAt || null,
+      profile: summary.profile || null,
+      draft: summary.draft || null
+    };
+  }
+
+  async function buildAccountSummary(state, exactOrigin) {
+    const keyRecord = await loadKeyRecord();
+    const nostrRecord = keyRecord ? await loadNostrRecord(keyRecord) : null;
+    const nostrProfile = keyRecord ? publicNostrSummary(await nostrProfileSummary(nostrRecord, keyRecord)) : null;
+    const contacts = Object.values(state.contacts || {}).map((contact) => ({
+      keyId: contact.keyId,
+      nickname: contact.nickname || null,
+      addedAt: contact.addedAt || null
+    }));
+    const pending = listPendingRequests()
+      .filter((req) => req.origin === exactOrigin)
+      .map((req) => ({
+        keyId: req.keyId,
+        fingerprint: req.fingerprint,
+        direction: req.direction,
+        name: req.verifiedProfileName || req.unverifiedLabel || null,
+        verified: Boolean(req.verifiedProfileName),
+        peerId: req.peerId,
+        requestedAt: req.requestedAt
+      }));
+    return {
+      status: 'ok',
+      active: Boolean(keyRecord),
+      hasAccount: Boolean(keyRecord),
+      keyId: keyRecord ? keyRecord.keyId : null,
+      fingerprint: keyRecord ? keyRecord.fingerprint : null,
+      nostrProfile,
+      contacts,
+      pendingRequests: pending
+    };
+  }
+
+  function findPendingRequestForOrigin(exactOrigin, keyId) {
+    if (!isValidKeyId(keyId)) return null;
+    for (const req of pendingRequests.values()) {
+      if (req.origin === exactOrigin && req.keyId === keyId) return req;
+    }
+    return null;
+  }
+
+  async function runAccountCommand(msg, exactOrigin, state) {
+    switch (msg.type) {
+      case 'aw-ext:account-create':
+        return runPopupCommand({ type: 'aw-ext:generate-identity' });
+      case 'aw-ext:account-publish-profile': {
+        const keyRecord = await loadKeyRecord();
+        if (!keyRecord) return { ok: false, error: 'Create an account first.' };
+        const stored = await loadNostrRecord(keyRecord);
+        const relays = Array.isArray(msg.relays) || typeof msg.relays === 'string'
+          ? msg.relays
+          : stored && Array.isArray(stored.relays) ? stored.relays : [];
+        return runPopupCommand({
+          type: 'aw-ext:nostr-publish',
+          profile: msg.profile,
+          relays,
+          existingKey: typeof msg.existingKey === 'string' ? msg.existingKey : '',
+          existingKeyMode: msg.existingKeyMode === 'imported' ? 'imported' : 'readonly'
+        });
+      }
+      case 'aw-ext:account-refresh-profile':
+        return runPopupCommand({ type: 'aw-ext:nostr-refresh' });
+      case 'aw-ext:account-unlink-profile':
+        return runPopupCommand({ type: 'aw-ext:nostr-unlink' });
+      case 'aw-ext:account-accept-friend': {
+        const req = findPendingRequestForOrigin(exactOrigin, msg.keyId);
+        if (!req) return { ok: false, error: 'No pending friend request from this person here.' };
+        return runPopupCommand({
+          type: 'aw-ext:accept-contact',
+          requestId: req.id,
+          nickname: typeof msg.nickname === 'string' && msg.nickname
+            ? msg.nickname
+            : req.verifiedProfileName || req.unverifiedLabel || ''
+        });
+      }
+      case 'aw-ext:account-decline-friend': {
+        const req = findPendingRequestForOrigin(exactOrigin, msg.keyId);
+        if (!req) return { ok: false, error: 'No pending friend request from this person here.' };
+        return runPopupCommand({ type: 'aw-ext:dismiss-request', requestId: req.id });
+      }
+      case 'aw-ext:account-remove-friend': {
+        if (!isValidKeyId(msg.keyId) || !getContact(state, msg.keyId)) {
+          return { ok: false, error: 'Friend not found.' };
+        }
+        return runPopupCommand({ type: 'aw-ext:remove-contact', keyId: msg.keyId });
+      }
+      case 'aw-ext:account-delete': {
+        if (msg.confirm !== 'delete-account') return { ok: false, error: 'Deletion was not confirmed.' };
+        return runPopupCommand({ type: 'aw-ext:delete-identity' });
+      }
+      default:
+        return { ok: false, error: 'Unknown account command.' };
+    }
+  }
+
+  async function handleAccountMessage(msg, exactOrigin) {
+    if (!isValidNonce(msg.requestId)) return { ignore: true };
+    const state = await loadState();
+    const isApproved = await isOriginEffectivelyActive(state, exactOrigin);
+    if (!isApproved) return { ignore: true };
+    const respond = (body) => ({ reply: { requestId: msg.requestId, ...body } });
+    if (state.guestMode) {
+      return respond({ status: 'denied', reason: 'guest' });
+    }
+    if (msg.type === 'aw-ext:account-get') {
+      if (!checkSignRateLimit(exactOrigin)) {
+        return respond({ status: 'rate-limited', reason: 'rate-limited' });
+      }
+      return respond(await buildAccountSummary(state, exactOrigin));
+    }
+    if (!checkMutateRateLimit(exactOrigin)) {
+      return respond({ status: 'rate-limited', reason: 'rate-limited' });
+    }
+    let result;
+    try {
+      result = await runAccountCommand(msg, exactOrigin, state);
+    } catch (err) {
+      result = { ok: false, error: err && err.message ? err.message : 'Account action failed.' };
+    }
+    const fresh = await loadState();
+    const summary = await buildAccountSummary(fresh, exactOrigin);
+    const extra = {};
+    if (result && result.publishResult) {
+      extra.published = Array.isArray(result.publishResult.publishedRelays)
+        ? result.publishResult.publishedRelays.length
+        : 0;
+    }
+    if (result && result.fetchResult) {
+      extra.fetched = Boolean(result.fetchResult.ok);
+    }
+    if (result && typeof result.updated === 'boolean') {
+      extra.updated = result.updated;
+    }
+    return respond({
+      ...summary,
+      ...extra,
+      status: result && result.ok ? 'ok' : 'error',
+      reason: result && !result.ok ? result.error || 'Account action failed.' : null
+    });
+  }
+
   async function handleContentMessage(msg, sender) {
     if (!msg || typeof msg !== 'object') return { ignore: true };
 
@@ -772,6 +941,10 @@ export function createController(env) {
     }
 
     const { origin: exactOrigin, tabId } = verified;
+
+    if (typeof msg.type === 'string' && ACCOUNT_MESSAGE_TYPES.has(msg.type)) {
+      return handleAccountMessage(msg, exactOrigin);
+    }
 
     return withStateLock(async () => {
       const state = await loadStateUnlocked();
@@ -1527,6 +1700,10 @@ export function createController(env) {
     if (!isTrustedPopupSender(sender)) {
       return { ok: false, error: 'Unauthorized sender.' };
     }
+    return runPopupCommand(msg);
+  }
+
+  async function runPopupCommand(msg) {
     if (!msg || typeof msg !== 'object') {
       return { ok: false, error: 'Malformed message.' };
     }
@@ -2122,6 +2299,7 @@ export function createController(env) {
                   name: fetched.profile.name,
                   about: fetched.profile.about,
                   picture: fetched.profile.picture,
+                  banner: fetched.profile.banner,
                   links: fetched.profile.links
                 }
               : null,
@@ -2248,6 +2426,7 @@ export function createController(env) {
               name: fetched.profile.name,
               about: fetched.profile.about,
               picture: fetched.profile.picture,
+              banner: fetched.profile.banner,
               links: fetched.profile.links
             };
             nextRecord.publishedRelays = fetched.relay ? [fetched.relay] : nextRecord.publishedRelays;

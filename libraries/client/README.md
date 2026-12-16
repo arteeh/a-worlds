@@ -4,7 +4,7 @@ Standalone permissioned site-to-client protocol adapter (`window.AWorldsClient`)
 
 - **Classic browser script:** `libraries/client/client.js` (no bundler, no external dependencies, works with or without A-Frame).
 - **Auto-adapter:** on load in a top-level `http(s):` window, requests already-approved selections for the current origin and adapts them to `aw-avatar`, `aw-controls`, `aw-voice`, and `aw-menu` as components become ready.
-- **Local binary avatar delivery:** receives the user's single validated+stripped GLB/VRM binary from A-Worlds Helper, converts it to a memory-only `blob:` URL (revoking stale `blob:` URLs cleanly), applies it to local `[aw-avatar]`, and notifies `aw-sharing`. On revoke or Guest mode, immediately revokes the `blob:` URL and resets `[aw-avatar]` to `src=""` (floating guest robot head).
+- **Local binary avatar delivery:** receives the user's single validated+stripped GLB/VRM binary from A-Worlds Helper, converts it to a memory-only `blob:` URL (revoking stale `blob:` URLs cleanly), applies it to local `[aw-avatar]`, and notifies `aw-sharing`. On revoke or Guest mode, immediately revokes the `blob:` URL and resets `[aw-avatar]` to `src=""` (built-in default avatar).
 - **No webpage-triggered permission prompts:** sites can only read what the user explicitly granted in trusted client UI (or manually imported via `window.AWorldsClient.apply(selection)`).
 - **No automatic portal placement:** an approved `destination` only adds that single entry to `aw-menu` saved sites; it never emits `aw-portal-place`.
 - **Zero secrets:** never requests, stores, logs, or forwards private keys, full browsing history, contact lists, local filesystem paths, or URL credentials.
@@ -133,13 +133,13 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 - **`aw-controls`**: updates `speed` and/or `snapAngle` on `[aw-controls]` without touching site bounds or other properties. Original values are snapshotted per field right before the client first overrides that field; untouched fields and subsequent site-driven changes are never overwritten when no client preference is active.
 - **`aw-voice`**: applies `listenEnabled`, `personalSpaceEnabled`, and `avatarFilter` preferences via `applyClientPreferences`.
 - **`aw-portals` / `aw-shared-portals`**: applies `showPortals` preference via `setShowPortals` / `setHideRemotePortals` / `setRemotePortalsHidden`.
-- **`aw-menu`**: syncs saved sites on trusted sites, registers the `Settings` tab, and adds an approved `destination` via `menu.addSite(url, name)` (idempotent by normalized URL). Never emits `aw-portal-place`.
+- **`aw-menu`**: syncs saved sites on trusted sites, registers the `Settings` tab (with an **Install the browser extension to sync settings across worlds.** banner and **Get extension** button when the site is not trusted; walk speed, snap turn and portal visibility stay adjustable for this site), and adds an approved `destination` via `menu.addSite(url, name)` (idempotent by normalized URL). Never emits `aw-portal-place`.
 - **Late scenes & non-A-Frame pages**: watches `DOMContentLoaded`, `MutationObserver`, `loaded`, and `componentinitialized`, waiting until each component is initialized before applying queued selections. Pages without A-Frame or `<a-scene>` run cleanly with zero errors.
 
 ### Fallback, revocation, and saved site persistence
 
 - **Missing, denied, revoked, or incompatible client (and `reset()`):**
-  - Immediately revokes any active extension avatar `blob:` URL and restores local `[aw-avatar]` to guest mode (`src: ''`, built-in floating robot head).
+  - Immediately revokes any active extension avatar `blob:` URL and restores local `[aw-avatar]` to guest mode (`src: ''`, built-in default avatar).
   - Restores any `aw-controls` `speed` / `snapAngle` fields previously overridden by the client back to the site's original values, then stops managing those fields so future site updates are preserved.
   - Drops any not-yet-applied `pendingDestination` (so a destination revoked before a late `<a-scene>` mounts is never added).
   - **Saved sites persist:** once an approved `destination` has been added to `aw-menu`, it lives in that origin's per-site saved-sites list (`localStorage`) and is **not** deleted when client access is revoked, denied, or reset. Visitors can forget it at any time in the in-scene menu.
@@ -153,7 +153,8 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 | `request(options?)` | Sends a new `aw-client:request` with a fresh nonce. Optional `{ capabilities, timeoutMs }`. Returns `{ sent, nonce, capabilities, reason? }`. |
 | `mutate(action, payload)` | Sends a gesture-guarded `aw-client:mutate` request on trusted origins. |
 | `addAvatar({ data, sha256, name, stats })` | Uploads a validated local GLB/VRM binary in chunks to A-Worlds Helper IndexedDB, appends it to the ordered fallback list, and syncs across trusted tabs. |
-| `addAvatarUrl({ url, sha256, bytes, name, stats })` | Saves metadata for a public `https://` hosted GLB/VRM avatar at index 0 of the ordered list without writing binary bytes to IndexedDB, and syncs across trusted tabs. |
+| `DEFAULT_MAX_PEER_AVATAR_BYTES` | Default viewer limit for other people's avatars: `100 MiB` (`104857600`). |
+| `addAvatarUrl({ url, sha256, bytes, name, stats })` | Appends metadata for a public `https://` hosted GLB/VRM avatar to the end of the ordered list (or updates an existing entry with the same URL or checksum in place) without writing binary bytes to IndexedDB, and syncs across trusted tabs. It never moves an avatar into `#1 Primary`. |
 | `removeAvatar(sha256)` | Removes an avatar from the fallback list and deletes its binary from IndexedDB. |
 | `reorderAvatars(orderHashes)` | Updates the fallback priority order across trusted tabs. |
 | `clearAvatars()` / `clearAvatar()` | Clears all stored avatars, resets to guest, and notifies all trusted tabs. |

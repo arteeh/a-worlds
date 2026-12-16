@@ -1,5 +1,6 @@
 import {
   DEFAULT_AVATAR_FILTER,
+  DEFAULT_GRAPHICS_QUALITY,
   DEFAULT_LISTEN_ENABLED,
   DEFAULT_MAX_PEER_AVATAR_BYTES,
   DEFAULT_PERSONAL_SPACE_ENABLED,
@@ -14,6 +15,7 @@ import {
   parseExactOrigin,
   sanitizeAvatarFilter,
   sanitizeAvatarName,
+  sanitizeGraphicsQuality,
   sanitizeAvatarStats,
   sanitizeListenEnabled,
   sanitizeMaxPeerAvatarBytes,
@@ -43,7 +45,7 @@ import {
 } from './trusted-lists.js';
 
 export const STORAGE_KEY = 'awClientStateV1';
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 const LEGACY_DEFAULT_MAX_PEER_AVATAR_BYTES = 20 * 1024 * 1024;
 export const EXPORT_FORMAT = 'a-worlds-client-export';
 export const MAX_SAVED_SITES = 128;
@@ -164,7 +166,8 @@ export function createDefaultState() {
       maxPeerAvatarBytes: DEFAULT_MAX_PEER_AVATAR_BYTES,
       showPortals: DEFAULT_SHOW_PORTALS,
       personalSpaceEnabled: DEFAULT_PERSONAL_SPACE_ENABLED,
-      avatarFilter: DEFAULT_AVATAR_FILTER
+      avatarFilter: DEFAULT_AVATAR_FILTER,
+      graphicsQuality: DEFAULT_GRAPHICS_QUALITY
     },
     savedSites: [],
     grants: {},
@@ -224,6 +227,7 @@ export function normalizeState(raw) {
     const showPortals = sanitizeShowPortals(raw.preferences.showPortals);
     const personalSpaceEnabled = sanitizePersonalSpaceEnabled(raw.preferences.personalSpaceEnabled);
     const avatarFilter = sanitizeAvatarFilter(raw.preferences.avatarFilter);
+    const graphicsQuality = sanitizeGraphicsQuality(raw.preferences.graphicsQuality);
     if (speed !== null) base.preferences.speed = speed;
     if (snapAngle !== null) base.preferences.snapAngle = snapAngle;
     if (listenEnabled !== null) base.preferences.listenEnabled = listenEnabled;
@@ -234,6 +238,7 @@ export function normalizeState(raw) {
     if (showPortals !== null) base.preferences.showPortals = showPortals;
     if (personalSpaceEnabled !== null) base.preferences.personalSpaceEnabled = personalSpaceEnabled;
     if (avatarFilter !== null) base.preferences.avatarFilter = avatarFilter;
+    if (graphicsQuality !== null) base.preferences.graphicsQuality = graphicsQuality;
   }
 
   const seenSiteIds = new Set();
@@ -616,6 +621,7 @@ export function updatePreferences(state, patch) {
   let showPortals = state.preferences.showPortals;
   let personalSpaceEnabled = state.preferences.personalSpaceEnabled;
   let avatarFilter = state.preferences.avatarFilter;
+  let graphicsQuality = state.preferences.graphicsQuality ?? DEFAULT_GRAPHICS_QUALITY;
   let changed = false;
 
   if (patch.speed !== undefined) {
@@ -666,6 +672,17 @@ export function updatePreferences(state, patch) {
     if (parsed !== avatarFilter) changed = true;
     avatarFilter = parsed;
   }
+  if (patch.graphicsQuality !== undefined) {
+    if (patch.graphicsQuality === null) {
+      if (graphicsQuality !== null) changed = true;
+      graphicsQuality = null;
+    } else {
+      const parsed = sanitizeGraphicsQuality(patch.graphicsQuality);
+      if (parsed === null) return { ok: false, error: 'Graphics quality must be low, medium, high, or ultra.' };
+      if (parsed !== graphicsQuality) changed = true;
+      graphicsQuality = parsed;
+    }
+  }
 
   return {
     ok: true,
@@ -681,7 +698,8 @@ export function updatePreferences(state, patch) {
         maxPeerAvatarBytes,
         showPortals,
         personalSpaceEnabled,
-        avatarFilter
+        avatarFilter,
+        graphicsQuality
       }
     }
   };
@@ -990,6 +1008,9 @@ export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilitie
       personalSpaceEnabled: state.preferences.personalSpaceEnabled,
       avatarFilter: state.preferences.avatarFilter
     };
+    if (state.preferences.graphicsQuality !== null && state.preferences.graphicsQuality !== undefined) {
+      rawSelection.preferences.graphicsQuality = state.preferences.graphicsQuality;
+    }
   }
 
   if (req.includes('savedSites')) {
@@ -1070,7 +1091,8 @@ export function exportState(state, clock) {
       maxPeerAvatarBytes: state.preferences.maxPeerAvatarBytes,
       showPortals: state.preferences.showPortals,
       personalSpaceEnabled: state.preferences.personalSpaceEnabled,
-      avatarFilter: state.preferences.avatarFilter
+      avatarFilter: state.preferences.avatarFilter,
+      graphicsQuality: state.preferences.graphicsQuality ?? DEFAULT_GRAPHICS_QUALITY
     },
     savedSites: state.savedSites.map(({ id, name, url, addedAt }) => ({ id, name, url, addedAt })),
     contacts: Object.fromEntries(
@@ -1099,6 +1121,7 @@ export function importState(currentState, rawPayload) {
     rawPayload.schemaVersion !== 4 &&
     rawPayload.schemaVersion !== 5 &&
     rawPayload.schemaVersion !== 6 &&
+    rawPayload.schemaVersion !== 7 &&
     rawPayload.schemaVersion !== SCHEMA_VERSION
   ) {
     return { ok: false, error: 'Unsupported backup schema version.' };

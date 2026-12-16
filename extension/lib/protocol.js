@@ -62,6 +62,8 @@ export const DEFAULT_SHOW_PORTALS = true;
 export const DEFAULT_PERSONAL_SPACE_ENABLED = true;
 export const ALLOWED_AVATAR_FILTERS = Object.freeze(['all', 'fallback', 'hidden']);
 export const DEFAULT_AVATAR_FILTER = 'all';
+export const ALLOWED_GRAPHICS_QUALITIES = Object.freeze(['low', 'medium', 'high', 'ultra']);
+export const DEFAULT_GRAPHICS_QUALITY = null;
 
 export const MAX_URL_LENGTH = 2048;
 export const MIN_NAME_LENGTH = 1;
@@ -284,6 +286,13 @@ export function sanitizeAvatarFilter(value) {
   return value;
 }
 
+export function sanitizeGraphicsQuality(value) {
+  if (typeof value !== 'string') return null;
+  const clean = value.trim().toLowerCase();
+  if (!ALLOWED_GRAPHICS_QUALITIES.includes(clean)) return null;
+  return clean;
+}
+
 export function sanitizeRevision(value) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return 0;
   return value;
@@ -455,6 +464,8 @@ export function sanitizeSelection(raw) {
     if (personalSpaceEnabled !== null) prefs.personalSpaceEnabled = personalSpaceEnabled;
     const avatarFilter = sanitizeAvatarFilter(raw.preferences.avatarFilter);
     if (avatarFilter !== null) prefs.avatarFilter = avatarFilter;
+    const graphicsQuality = sanitizeGraphicsQuality(raw.preferences.graphicsQuality);
+    if (graphicsQuality !== null) prefs.graphicsQuality = graphicsQuality;
     if (Object.keys(prefs).length > 0) {
       out.preferences = prefs;
     }

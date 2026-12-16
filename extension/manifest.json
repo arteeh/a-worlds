@@ -3,7 +3,7 @@
   "name": "A-Worlds Helper",
   "short_name": "A-Worlds",
   "description": "Keeps your trusted sites, account, avatars and settings in this browser and shares them with sites you trust.",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "homepage_url": "https://github.com/arteeh/a-worlds",
   "permissions": [
     "storage",

@@ -101,33 +101,139 @@
     }
   };
 
+  let cachedDetectedTier = null;
+
   function normalizeTier(value, fallback) {
     const clean = typeof value === 'string' ? value.trim().toLowerCase() : '';
     if (TIERS.includes(clean)) return clean;
-    return TIERS.includes(fallback) ? fallback : 'ultra';
+    return TIERS.includes(fallback) ? fallback : 'high';
   }
 
-  function resolveInitialQuality(defaultTier) {
-    const fallback = normalizeTier(defaultTier, 'ultra');
+  function readQueryQuality() {
     try {
       if (typeof window !== 'undefined' && window.location && window.location.search) {
         const params = new URLSearchParams(window.location.search);
         const query = params.get('graphics') || params.get('quality');
-        if (query && TIERS.includes(query.trim().toLowerCase())) {
-          return query.trim().toLowerCase();
+        if (query) {
+          const clean = query.trim().toLowerCase();
+          if (TIERS.includes(clean)) return clean;
         }
       }
     } catch (_err) {}
+    return null;
+  }
+
+  function classifyHardwareTier(userAgent, rendererString) {
+    const ua = typeof userAgent === 'string' ? userAgent.toLowerCase() : '';
+    const r = typeof rendererString === 'string' ? rendererString.toLowerCase() : '';
+
+    if (/quest\s*3|quest\s*pro|steam\s*frame|steamframe|visionos|apple\s*vision/.test(ua)) {
+      return 'medium';
+    }
+    if (/quest\s*[12]\b|\bquest\b|pacific|pico\s*4|pico\s*neo|\bpico\b|vive\s*focus|magic\s*leap/.test(ua)) {
+      return 'low';
+    }
+    if (/oculusbrowser|mobile\s*vr|vrbrowser/.test(ua)) {
+      return 'medium';
+    }
+    if (/iphone|ipod/.test(ua) || (/android/.test(ua) && /mobile/.test(ua))) {
+      return 'low';
+    }
+    if (/ipad|android/.test(ua)) {
+      return 'medium';
+    }
+
+    if (r) {
+      if (/swiftshader|llvmpipe|softpipe|microsoft\s*basic\s*render|\bwarp\b|mesa\s*offscreen/.test(r)) {
+        return 'low';
+      }
+      const isLaptop = /laptop|max-q|\bmobile\b/.test(r);
+      const isUltraFlagship = /rtx\s*(30[89]0|40[89]0|50[89]0|a[456]\d{3}|pro\s*[456]\d{3}|[456]000\s*ada)|titan\s*rtx|rx\s*(69\d0|79\d0|90[789]0)|apple\s*m[2-9]\s*(max|ultra)/.test(r);
+      const isUltraDesktop = !isLaptop && /rtx\s*(30[67]0|40[67]0|50[67]0)|rx\s*(6[78]\d0|7[78]\d0|9060)|arc\s*b[57]\d{2}|apple\s*m[2-9]\s*pro/.test(r);
+      if (isUltraFlagship || isUltraDesktop) {
+        return 'ultra';
+      }
+      if (/\brtx\b|\bgtx\b|quadro|radeon\s*rx|radeon\s*pro|radeon\s*[678]80m|radeon\s*890m|arc\s*a\d|iris\s*xe|\bxe\s+graphics\b|apple\s*m[1-9]\b|geforce|nvidia|amd\s*radeon/.test(r)) {
+        return 'high';
+      }
+      if (/intel.*uhd|iris\s*plus|vega|adreno\s*[67]\d\d|apple\s*gpu/.test(r)) {
+        return 'medium';
+      }
+      if (/intel.*hd\s*graphics|adreno\s*[1-5]\d\d|mali-|powervr/.test(r)) {
+        return 'low';
+      }
+    }
+
+    return 'high';
+  }
+
+  function detectRecommendedQuality(sceneEl) {
+    try {
+      if (typeof window !== 'undefined' && window.AWorldsClient && typeof window.AWorldsClient.getRecommendedGraphicsQuality === 'function') {
+        const fromClient = window.AWorldsClient.getRecommendedGraphicsQuality();
+        if (TIERS.includes(fromClient)) return fromClient;
+      }
+    } catch (_err) {}
+    if (cachedDetectedTier !== null) return cachedDetectedTier;
+    const ua = typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string'
+      ? navigator.userAgent
+      : '';
+    let rendererStr = '';
+    try {
+      const sc = sceneEl || (typeof document !== 'undefined' ? document.querySelector('a-scene') : null);
+      const gl = sc && sc.renderer && typeof sc.renderer.getContext === 'function' ? sc.renderer.getContext() : null;
+      if (gl) {
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        const str = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+        if (typeof str === 'string') rendererStr = str;
+      }
+    } catch (_err2) {}
+    if (!rendererStr) {
+      try {
+        if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          const canvas = document.createElement('canvas');
+          canvas.width = 1;
+          canvas.height = 1;
+          const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+          if (gl) {
+            const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+            const str = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+            const lose = gl.getExtension('WEBGL_lose_context');
+            if (lose && typeof lose.loseContext === 'function') lose.loseContext();
+            if (typeof str === 'string') rendererStr = str;
+          }
+        }
+      } catch (_err3) {}
+    }
+    cachedDetectedTier = classifyHardwareTier(ua, rendererStr);
+    return cachedDetectedTier;
+  }
+
+  function readClientExplicitPreference() {
     try {
       if (typeof window !== 'undefined' && window.AWorldsClient && typeof window.AWorldsClient.getState === 'function') {
         const st = window.AWorldsClient.getState();
-        const pref = st && st.preferences && st.preferences.graphicsQuality;
-        if (pref && TIERS.includes(String(pref).toLowerCase())) {
-          return String(pref).toLowerCase();
+        const selPref = st && st.selection && st.selection.preferences && st.selection.preferences.graphicsQuality;
+        if (selPref && TIERS.includes(String(selPref).trim().toLowerCase())) {
+          return String(selPref).trim().toLowerCase();
+        }
+        const directPref = st && st.preferences && st.preferences.graphicsQuality;
+        if (directPref && TIERS.includes(String(directPref).trim().toLowerCase())) {
+          return String(directPref).trim().toLowerCase();
         }
       }
     } catch (_err) {}
-    return fallback;
+    return null;
+  }
+
+  function resolveInitialQuality(defaultTier, sceneEl) {
+    const query = readQueryQuality();
+    if (query) return query;
+    const clientPref = readClientExplicitPreference();
+    if (clientPref) return clientPref;
+    const cleanDefault = typeof defaultTier === 'string' ? defaultTier.trim().toLowerCase() : '';
+    if (TIERS.includes(cleanDefault)) return cleanDefault;
+    return detectRecommendedQuality(sceneEl);
   }
 
   function resolveToneMapping(name) {
@@ -897,15 +1003,17 @@
 
   function createController(sceneEl, options) {
     const cfg = Object.assign({
-      quality: 'ultra',
+      quality: 'auto',
       toneMapping: 'agx',
       exposure: 1.0,
       preserveUnlit: false,
       envIntensity: 1.0
     }, options || {});
 
-    let currentQuality = resolveInitialQuality(cfg.quality);
+    let queryOverrideActive = readQueryQuality() !== null;
+    let currentQuality = resolveInitialQuality(cfg.quality, sceneEl);
     let currentPreset = PRESETS[currentQuality];
+    let lastShadowMapEnabled = null;
     let envSpec = null;
     let envTexSpec = null;
     let envRT = null;
@@ -987,10 +1095,24 @@
         renderer.setPixelRatio(Math.min(dpr, currentPreset.maxPixelRatio));
       }
       const anyShadows = !cfg.preserveUnlit && currentPreset.shadows && shadowRigs.length > 0;
+      const shadowModeChanged = lastShadowMapEnabled !== null && lastShadowMapEnabled !== anyShadows;
+      lastShadowMapEnabled = anyShadows;
       renderer.shadowMap.enabled = anyShadows;
       if (anyShadows) {
         renderer.shadowMap.type = resolveShadowType(currentPreset.shadowType);
         renderer.shadowMap.needsUpdate = true;
+      }
+      if (shadowModeChanged && sceneEl && sceneEl.object3D) {
+        sceneEl.object3D.traverse(function (obj) {
+          if (!obj || !obj.material) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (let i = 0; i < mats.length; i += 1) {
+            const m = mats[i];
+            if (m && (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial)) {
+              m.needsUpdate = true;
+            }
+          }
+        });
       }
     }
 
@@ -1006,6 +1128,10 @@
 
       if (!currentPreset.pmrem) {
         sceneObj.environment = null;
+        if (envRT) {
+          envRT.dispose();
+          envRT = null;
+        }
         return;
       }
 
@@ -1019,22 +1145,28 @@
         envRT = null;
       }
 
-      if (envTexSpec) {
-        const built = buildTextureEnvScene(envTexSpec.texture, envTexSpec.groundColor, envTexSpec.boost);
-        envRT = pmremGen.fromScene(built.scene, 0.04);
-        built.dispose();
-        sceneObj.environment = envRT.texture;
-        if ('environmentIntensity' in sceneObj) {
-          sceneObj.environmentIntensity = Number.isFinite(envTexSpec.intensity) ? envTexSpec.intensity : cfg.envIntensity;
+      const prevXrEnabled = renderer.xr ? renderer.xr.enabled : false;
+      if (renderer.xr) renderer.xr.enabled = false;
+      try {
+        if (envTexSpec) {
+          const built = buildTextureEnvScene(envTexSpec.texture, envTexSpec.groundColor, envTexSpec.boost);
+          envRT = pmremGen.fromScene(built.scene, 0.04);
+          built.dispose();
+          sceneObj.environment = envRT.texture;
+          if ('environmentIntensity' in sceneObj) {
+            sceneObj.environmentIntensity = Number.isFinite(envTexSpec.intensity) ? envTexSpec.intensity : cfg.envIntensity;
+          }
+        } else if (envSpec) {
+          const built = buildProceduralEnvScene(envSpec);
+          envRT = pmremGen.fromScene(built.scene, 0.035);
+          built.dispose();
+          sceneObj.environment = envRT.texture;
+          if ('environmentIntensity' in sceneObj) {
+            sceneObj.environmentIntensity = Number.isFinite(envSpec.intensity) ? envSpec.intensity : cfg.envIntensity;
+          }
         }
-      } else if (envSpec) {
-        const built = buildProceduralEnvScene(envSpec);
-        envRT = pmremGen.fromScene(built.scene, 0.035);
-        built.dispose();
-        sceneObj.environment = envRT.texture;
-        if ('environmentIntensity' in sceneObj) {
-          sceneObj.environmentIntensity = Number.isFinite(envSpec.intensity) ? envSpec.intensity : cfg.envIntensity;
-        }
+      } finally {
+        if (renderer.xr) renderer.xr.enabled = prevXrEnabled;
       }
     }
 
@@ -1052,6 +1184,9 @@
         }
         rig.light.shadow.radius = currentPreset.tier === 'ultra' ? rig.radius : Math.max(1.5, rig.radius * 0.75);
         rig.light.shadow.needsUpdate = true;
+      } else if (rig.light.shadow && rig.light.shadow.map) {
+        rig.light.shadow.map.dispose();
+        rig.light.shadow.map = null;
       }
     }
 
@@ -1136,8 +1271,18 @@
       refreshMirrors();
     }
 
-    function setQuality(tier) {
+    function setQuality(tier, opts) {
+      const o = opts || {};
+      if (o.clearQueryOverride) {
+        queryOverrideActive = false;
+      }
+      if (o.fromClient && queryOverrideActive) {
+        return currentPreset;
+      }
       const next = normalizeTier(tier, currentQuality);
+      if (next === currentQuality && !o.force) {
+        return currentPreset;
+      }
       currentQuality = next;
       currentPreset = PRESETS[next];
       applyAll();
@@ -1360,8 +1505,26 @@
       }
     }
 
+    function onClientChange(e) {
+      if (disposed || !e || !e.detail) return;
+      const selPref = e.detail.selection && e.detail.selection.preferences && e.detail.selection.preferences.graphicsQuality;
+      const legacyPref = e.detail.preferences && e.detail.preferences.graphicsQuality;
+      const explicit = selPref || legacyPref;
+      if (explicit && TIERS.includes(String(explicit).trim().toLowerCase())) {
+        setQuality(String(explicit).trim().toLowerCase(), { fromClient: true });
+        return;
+      }
+      const cleanCfg = typeof cfg.quality === 'string' ? cfg.quality.trim().toLowerCase() : 'auto';
+      if (!TIERS.includes(cleanCfg) && e.detail.graphicsQuality && TIERS.includes(String(e.detail.graphicsQuality).trim().toLowerCase())) {
+        setQuality(String(e.detail.graphicsQuality).trim().toLowerCase(), { fromClient: true });
+      }
+    }
+
     function dispose() {
       disposed = true;
+      if (sceneEl && typeof sceneEl.removeEventListener === 'function') {
+        sceneEl.removeEventListener('aw-client-change', onClientChange);
+      }
       if (envRT) {
         envRT.dispose();
         envRT = null;
@@ -1392,6 +1555,12 @@
       },
       getPreset() {
         return currentPreset;
+      },
+      hasQueryOverride() {
+        return queryOverrideActive;
+      },
+      clearQueryOverride() {
+        queryOverrideActive = false;
       },
       setQuality,
       onChange(fn) {
@@ -1431,13 +1600,8 @@
       }
     };
 
-    if (sceneEl) {
-      sceneEl.addEventListener('aw-client-change', function (e) {
-        const pref = e && e.detail && e.detail.preferences && e.detail.preferences.graphicsQuality;
-        if (pref && TIERS.includes(String(pref).toLowerCase())) {
-          setQuality(String(pref).toLowerCase());
-        }
-      });
+    if (sceneEl && typeof sceneEl.addEventListener === 'function') {
+      sceneEl.addEventListener('aw-client-change', onClientChange);
     }
 
     return api;
@@ -1469,7 +1633,7 @@
   if (AFRAME && !AFRAME.components['aw-graphics']) {
     AFRAME.registerComponent('aw-graphics', {
       schema: {
-        quality: { type: 'string', default: 'ultra' },
+        quality: { type: 'string', default: 'auto' },
         toneMapping: { type: 'string', default: 'agx' },
         exposure: { type: 'number', default: 1.0 },
         preserveUnlit: { type: 'boolean', default: false },
@@ -1494,8 +1658,13 @@
       },
       update(oldData) {
         if (!this.controller) return;
-        if (oldData && oldData.quality && oldData.quality !== this.data.quality) {
-          this.controller.setQuality(this.data.quality);
+        if (oldData && oldData.quality !== undefined && oldData.quality !== this.data.quality) {
+          const clean = typeof this.data.quality === 'string' ? this.data.quality.trim().toLowerCase() : 'auto';
+          if (TIERS.includes(clean)) {
+            this.controller.setQuality(clean);
+          } else {
+            this.controller.setQuality(resolveInitialQuality('auto', this.el));
+          }
         }
       },
       tick(time) {
@@ -1508,13 +1677,13 @@
         }
       },
       getQuality() {
-        return this.controller ? this.controller.getQuality() : 'ultra';
+        return this.controller ? this.controller.getQuality() : resolveInitialQuality('auto', this.el);
       },
       getPreset() {
-        return this.controller ? this.controller.getPreset() : PRESETS.ultra;
+        return this.controller ? this.controller.getPreset() : PRESETS[resolveInitialQuality('auto', this.el)];
       },
-      setQuality(tier) {
-        return this.controller ? this.controller.setQuality(tier) : PRESETS.ultra;
+      setQuality(tier, opts) {
+        return this.controller ? this.controller.setQuality(tier, opts) : PRESETS[normalizeTier(tier, 'high')];
       }
     });
   }
@@ -1523,16 +1692,18 @@
     TIERS,
     PRESETS,
     normalizeTier,
+    classifyHardwareTier,
+    detectRecommendedQuality,
     resolveInitialQuality,
     attach,
     getController,
     getQuality(sceneEl) {
       const c = getController(sceneEl);
-      return c ? c.getQuality() : resolveInitialQuality('ultra');
+      return c ? c.getQuality() : resolveInitialQuality('auto', sceneEl);
     },
-    setQuality(sceneEl, tier) {
+    setQuality(sceneEl, tier, opts) {
       const c = getController(sceneEl);
-      return c ? c.setQuality(tier) : PRESETS[normalizeTier(tier, 'ultra')];
+      return c ? c.setQuality(tier, opts) : PRESETS[normalizeTier(tier, 'high')];
     },
     createNormalMapFromCanvas,
     createContactShadowTexture,

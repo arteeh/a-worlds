@@ -21,6 +21,13 @@
   const DEFAULT_SNAP_ANGLE = 30;
   const VALID_PORTAL_AUDIENCES = Object.freeze(['only-me', 'friends', 'anyone-here']);
   const VALID_AVATAR_FILTERS = Object.freeze(['all', 'fallback', 'hidden']);
+  const VALID_GRAPHICS_QUALITIES = Object.freeze(['low', 'medium', 'high', 'ultra']);
+  const GRAPHICS_QUALITY_META = Object.freeze({
+    low: Object.freeze({ label: 'Low', hint: 'Quest 2, PICO 4 & mobile · fastest' }),
+    medium: Object.freeze({ label: 'Medium', hint: 'Quest 3, Vision Pro & Steam Frame · balanced' }),
+    high: Object.freeze({ label: 'High', hint: 'Laptops & older PCVR · sharp shadows & PBR' }),
+    ultra: Object.freeze({ label: 'Ultra', hint: 'Modern GPUs · max shadows, POM & detail' })
+  });
   const MIN_NAME_LENGTH = 1;
   const MAX_NAME_LENGTH = 48;
   const MAX_URL_LENGTH = 2048;
@@ -451,6 +458,112 @@
     return { ok: true, value: raw };
   }
 
+  function validateGraphicsQuality(raw) {
+    if (typeof raw !== 'string') {
+      return { ok: false, reason: 'graphicsQuality-type' };
+    }
+    const clean = raw.trim().toLowerCase();
+    if (VALID_GRAPHICS_QUALITIES.indexOf(clean) === -1) {
+      return { ok: false, reason: 'graphicsQuality-value' };
+    }
+    return { ok: true, value: clean };
+  }
+
+  function readQueryGraphicsQuality(win) {
+    try {
+      const search = win && win.location && typeof win.location.search === 'string'
+        ? win.location.search
+        : '';
+      if (!search) return null;
+      const params = new URLSearchParams(search);
+      const raw = params.get('graphics') || params.get('quality');
+      const checked = validateGraphicsQuality(raw);
+      return checked.ok ? checked.value : null;
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function classifyGraphicsQuality(userAgent, rendererString) {
+    const ua = typeof userAgent === 'string' ? userAgent.toLowerCase() : '';
+    const r = typeof rendererString === 'string' ? rendererString.toLowerCase() : '';
+
+    if (/quest\s*3|quest\s*pro|steam\s*frame|steamframe|visionos|apple\s*vision/.test(ua)) {
+      return 'medium';
+    }
+    if (/quest\s*[12]\b|\bquest\b|pacific|pico\s*4|pico\s*neo|\bpico\b|vive\s*focus|magic\s*leap/.test(ua)) {
+      return 'low';
+    }
+    if (/oculusbrowser|mobile\s*vr|vrbrowser/.test(ua)) {
+      return 'medium';
+    }
+    if (/iphone|ipod/.test(ua) || (/android/.test(ua) && /mobile/.test(ua))) {
+      return 'low';
+    }
+    if (/ipad|android/.test(ua)) {
+      return 'medium';
+    }
+
+    if (r) {
+      if (/swiftshader|llvmpipe|softpipe|microsoft\s*basic\s*render|\bwarp\b|mesa\s*offscreen/.test(r)) {
+        return 'low';
+      }
+      const isLaptop = /laptop|max-q|\bmobile\b/.test(r);
+      const isUltraFlagship = /rtx\s*(30[89]0|40[89]0|50[89]0|a[456]\d{3}|pro\s*[456]\d{3}|[456]000\s*ada)|titan\s*rtx|rx\s*(69\d0|79\d0|90[789]0)|apple\s*m[2-9]\s*(max|ultra)/.test(r);
+      const isUltraDesktop = !isLaptop && /rtx\s*(30[67]0|40[67]0|50[67]0)|rx\s*(6[78]\d0|7[78]\d0|9060)|arc\s*b[57]\d{2}|apple\s*m[2-9]\s*pro/.test(r);
+      if (isUltraFlagship || isUltraDesktop) {
+        return 'ultra';
+      }
+      if (/\brtx\b|\bgtx\b|quadro|radeon\s*rx|radeon\s*pro|radeon\s*[678]80m|radeon\s*890m|arc\s*a\d|iris\s*xe|\bxe\s+graphics\b|apple\s*m[1-9]\b|geforce|nvidia|amd\s*radeon/.test(r)) {
+        return 'high';
+      }
+      if (/intel.*uhd|iris\s*plus|vega|adreno\s*[67]\d\d|apple\s*gpu/.test(r)) {
+        return 'medium';
+      }
+      if (/intel.*hd\s*graphics|adreno\s*[1-5]\d\d|mali-|powervr/.test(r)) {
+        return 'low';
+      }
+    }
+
+    return 'high';
+  }
+
+  function probeWebGLRenderer(doc) {
+    try {
+      if (doc && typeof doc.querySelector === 'function') {
+        const scene = doc.querySelector('a-scene');
+        const gl = scene && scene.renderer && typeof scene.renderer.getContext === 'function'
+          ? scene.renderer.getContext()
+          : null;
+        if (gl) {
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+          const str = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          if (typeof str === 'string' && str) return str;
+        }
+      }
+    } catch (_err) {
+
+    }
+    try {
+      if (doc && typeof doc.createElement === 'function') {
+        const canvas = doc.createElement('canvas');
+        canvas.width = 1;
+        canvas.height = 1;
+        const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+        if (gl) {
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+          const str = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          const lose = gl.getExtension('WEBGL_lose_context');
+          if (lose && typeof lose.loseContext === 'function') lose.loseContext();
+          if (typeof str === 'string' && str) return str;
+        }
+      }
+    } catch (_err2) {
+
+    }
+    return '';
+  }
+
   function validateSavedSites(raw) {
     if (!Array.isArray(raw)) return { ok: false, sites: [] };
     const sites = [];
@@ -537,7 +650,7 @@
         const pKeys = Object.keys(input.preferences);
         for (let p = 0; p < pKeys.length; p++) {
           const pk = pKeys[p];
-          if (pk !== 'speed' && pk !== 'snapAngle' && pk !== 'listenEnabled' && pk !== 'portalAudience' && pk !== 'maxPeerAvatarBytes' && pk !== 'showPortals' && pk !== 'personalSpaceEnabled' && pk !== 'avatarFilter') {
+          if (pk !== 'speed' && pk !== 'snapAngle' && pk !== 'listenEnabled' && pk !== 'portalAudience' && pk !== 'maxPeerAvatarBytes' && pk !== 'showPortals' && pk !== 'personalSpaceEnabled' && pk !== 'avatarFilter' && pk !== 'graphicsQuality') {
             rejected.push('preferences.' + pk);
           }
         }
@@ -580,6 +693,11 @@
           const af = validateAvatarFilter(input.preferences.avatarFilter);
           if (af.ok) prefs.avatarFilter = af.value;
           else rejected.push('preferences.avatarFilter');
+        }
+        if (hasOwn(input.preferences, 'graphicsQuality') && input.preferences.graphicsQuality !== undefined && input.preferences.graphicsQuality !== null) {
+          const gq = validateGraphicsQuality(input.preferences.graphicsQuality);
+          if (gq.ok) prefs.graphicsQuality = gq.value;
+          else rejected.push('preferences.graphicsQuality');
         }
         if (Object.keys(prefs).length > 0) {
           selection.preferences = prefs;
@@ -716,6 +834,8 @@
       if (ps.ok) out.personalSpaceEnabled = ps.value;
       const af = validateAvatarFilter(parsed.avatarFilter);
       if (af.ok) out.avatarFilter = af.value;
+      const gq = validateGraphicsQuality(parsed.graphicsQuality);
+      if (gq.ok) out.graphicsQuality = gq.value;
     } catch (_err) {
 
     }
@@ -733,6 +853,7 @@
       if (prefs.showPortals !== undefined) toSave.showPortals = prefs.showPortals;
       if (prefs.personalSpaceEnabled !== undefined) toSave.personalSpaceEnabled = prefs.personalSpaceEnabled;
       if (prefs.avatarFilter !== undefined) toSave.avatarFilter = prefs.avatarFilter;
+      if (prefs.graphicsQuality !== undefined) toSave.graphicsQuality = prefs.graphicsQuality;
       storage.setItem(LOCAL_PREFS_KEY, JSON.stringify(toSave));
     } catch (_err) {
 
@@ -774,7 +895,11 @@
     let lastSettingsError = '';
 
     const controlsState = new WeakMap();
+    const graphicsState = new WeakMap();
     const boundElements = new WeakSet();
+    let cachedRecommendedGraphics = null;
+    let queryGraphicsOverride = readQueryGraphicsQuality(win);
+    let lastEmittedGraphicsQuality = null;
     const registeredMenus = new WeakSet();
     const pendingMutations = new Map();
     let mutationObserver = null;
@@ -974,7 +1099,44 @@
       if (prefs.showPortals !== undefined) out.showPortals = prefs.showPortals;
       if (prefs.personalSpaceEnabled !== undefined) out.personalSpaceEnabled = prefs.personalSpaceEnabled;
       if (prefs.avatarFilter !== undefined) out.avatarFilter = prefs.avatarFilter;
+      if (prefs.graphicsQuality !== undefined) out.graphicsQuality = prefs.graphicsQuality;
       return out;
+    }
+
+    function getRecommendedGraphicsQuality() {
+      if (cachedRecommendedGraphics !== null) return cachedRecommendedGraphics;
+      if (typeof opts.detectGraphicsQuality === 'function') {
+        const custom = validateGraphicsQuality(opts.detectGraphicsQuality());
+        if (custom.ok) {
+          cachedRecommendedGraphics = custom.value;
+          return cachedRecommendedGraphics;
+        }
+      }
+      const ua = win && win.navigator && typeof win.navigator.userAgent === 'string'
+        ? win.navigator.userAgent
+        : '';
+      const renderer = probeWebGLRenderer(doc);
+      cachedRecommendedGraphics = classifyGraphicsQuality(ua, renderer);
+      return cachedRecommendedGraphics;
+    }
+
+    function resolveEffectiveGraphicsQuality() {
+      const recommended = getRecommendedGraphicsQuality();
+      if (queryGraphicsOverride) {
+        return { quality: queryGraphicsOverride, source: 'query', recommended };
+      }
+      if (activePreferences.graphicsQuality !== undefined) {
+        return {
+          quality: activePreferences.graphicsQuality,
+          source: isTrusted() ? 'extension' : 'local',
+          recommended
+        };
+      }
+      return { quality: recommended, source: 'auto', recommended };
+    }
+
+    function getGraphicsQuality() {
+      return resolveEffectiveGraphicsQuality().quality;
     }
 
     function cloneSavedSites(list) {
@@ -989,6 +1151,7 @@
     }
 
     function getState() {
+      const gfx = resolveEffectiveGraphicsQuality();
       return {
         version: PROTOCOL_VERSION,
         status,
@@ -996,6 +1159,9 @@
         trusted: isTrusted(),
         revision: currentRevision,
         capabilities: requestedCapabilities.slice(),
+        graphicsQuality: gfx.quality,
+        graphicsQualitySource: gfx.source,
+        recommendedGraphicsQuality: gfx.recommended,
         selection: {
           avatar: (activeAvatar && activeAvatarBlobUrl)
             ? {
@@ -1049,15 +1215,39 @@
 
         }
       }
-      if (doc && typeof doc.querySelector === 'function') {
-        const scene = doc.querySelector('a-scene');
-        if (scene && typeof scene.dispatchEvent === 'function' && CustomEventCtor) {
+      const scene = (doc && typeof doc.querySelector === 'function') ? doc.querySelector('a-scene') : null;
+      if (scene && typeof scene.dispatchEvent === 'function' && CustomEventCtor) {
+        try {
+          scene.dispatchEvent(new CustomEventCtor('aw-client-change', { detail, bubbles: true }));
+        } catch (_err2) {
+
+        }
+      }
+      const prevGfx = lastEmittedGraphicsQuality;
+      if (prevGfx !== null && detail.graphicsQuality !== prevGfx) {
+        lastEmittedGraphicsQuality = detail.graphicsQuality;
+        const gfxDetail = {
+          quality: detail.graphicsQuality,
+          previousQuality: prevGfx,
+          source: detail.graphicsQualitySource,
+          recommended: detail.recommendedGraphicsQuality
+        };
+        if (typeof win.dispatchEvent === 'function' && CustomEventCtor) {
           try {
-            scene.dispatchEvent(new CustomEventCtor('aw-client-change', { detail, bubbles: true }));
-          } catch (_err2) {
+            win.dispatchEvent(new CustomEventCtor('aw-graphics-quality-change', { detail: gfxDetail }));
+          } catch (_err3) {
 
           }
         }
+        if (scene && typeof scene.dispatchEvent === 'function' && CustomEventCtor) {
+          try {
+            scene.dispatchEvent(new CustomEventCtor('aw-graphics-quality-change', { detail: gfxDetail, bubbles: false }));
+          } catch (_err4) {
+
+          }
+        }
+      } else if (prevGfx === null) {
+        lastEmittedGraphicsQuality = detail.graphicsQuality;
       }
       refreshSettingsPanels();
     }
@@ -1240,6 +1430,48 @@
       return true;
     }
 
+    function applyGraphicsToElement(el, forceOverride) {
+      if (!el || !el.components || !el.components['aw-graphics']) return false;
+      const comp = el.components['aw-graphics'];
+      const ctrl = comp && comp.controller ? comp.controller : null;
+      if (!ctrl || typeof ctrl.setQuality !== 'function') return false;
+
+      if (!forceOverride && queryGraphicsOverride) {
+        return false;
+      }
+
+      const explicitPref = activePreferences.graphicsQuality;
+      if (explicitPref !== undefined) {
+        if (!graphicsState.has(el)) {
+          const origRaw = comp.data && typeof comp.data.quality === 'string' ? comp.data.quality.trim().toLowerCase() : 'auto';
+          graphicsState.set(el, { origQuality: origRaw || 'auto' });
+        }
+        if (forceOverride) {
+          ctrl.setQuality(explicitPref, { clearQueryOverride: true });
+        } else {
+          ctrl.setQuality(explicitPref, { fromClient: true });
+        }
+        return true;
+      }
+
+      if (graphicsState.has(el) || forceOverride) {
+        const rec = graphicsState.get(el);
+        graphicsState.delete(el);
+        const orig = rec ? rec.origQuality : (comp.data && typeof comp.data.quality === 'string' ? comp.data.quality.trim().toLowerCase() : 'auto');
+        const restoreTier = VALID_GRAPHICS_QUALITIES.indexOf(orig) !== -1
+          ? orig
+          : getRecommendedGraphicsQuality();
+        if (forceOverride) {
+          ctrl.setQuality(restoreTier, { clearQueryOverride: true });
+        } else {
+          ctrl.setQuality(restoreTier, { fromClient: true });
+        }
+        return true;
+      }
+
+      return false;
+    }
+
     function applyMenuSync(el) {
       if (!el || !el.components || !el.components['aw-menu']) return false;
       const menu = el.components['aw-menu'];
@@ -1319,6 +1551,14 @@
           }
         });
       }
+      const gfx = resolveEffectiveGraphicsQuality();
+      const gfxMeta = GRAPHICS_QUALITY_META[gfx.quality] || GRAPHICS_QUALITY_META.high;
+      let gfxSubtitle = gfxMeta.hint;
+      if (gfx.source === 'query') {
+        gfxSubtitle = 'URL override (?graphics=' + gfx.quality + ') · tap any tier to change';
+      } else if (gfx.source === 'auto') {
+        gfxSubtitle = 'Auto · ' + gfxMeta.hint;
+      }
       items.push(
         {
           type: 'slider',
@@ -1345,6 +1585,20 @@
           }),
           onChange: function (angle) {
             updatePreferences({ snapAngle: angle });
+          }
+        },
+        {
+          type: 'segmented',
+          id: 'settings-graphics-quality',
+          label: 'Graphics quality',
+          subtitle: gfxSubtitle,
+          stacked: true,
+          value: gfx.quality,
+          options: VALID_GRAPHICS_QUALITIES.map(function (tier) {
+            return { value: tier, label: GRAPHICS_QUALITY_META[tier].label };
+          }),
+          onChange: function (tier) {
+            updatePreferences({ graphicsQuality: tier });
           }
         }
       );
@@ -1403,7 +1657,7 @@
       el.addEventListener('componentinitialized', onElementReady);
     }
 
-    function sync() {
+    function sync(forceGraphicsOverride) {
       if (destroyed || !doc) return;
 
       const scenes = queryAll('a-scene');
@@ -1449,6 +1703,12 @@
         if (sharingComp && typeof sharingComp.applyClientPreferences === 'function' && activePreferences.maxPeerAvatarBytes !== undefined) {
           sharingComp.applyClientPreferences({ maxPeerAvatarBytes: activePreferences.maxPeerAvatarBytes });
         }
+      }
+
+      const graphicsEls = queryAll('[aw-graphics]');
+      for (let g = 0; g < graphicsEls.length; g++) {
+        bindElementListeners(graphicsEls[g]);
+        applyGraphicsToElement(graphicsEls[g], Boolean(forceGraphicsOverride));
       }
 
       const menuEls = queryAll('[aw-menu]');
@@ -1584,6 +1844,9 @@
           }
           if (validated.preferences.avatarFilter !== undefined) {
             activePreferences.avatarFilter = validated.preferences.avatarFilter;
+          }
+          if (validated.preferences.graphicsQuality !== undefined) {
+            activePreferences.graphicsQuality = validated.preferences.graphicsQuality;
           }
         }
         if (hasOwn(validated, 'savedSites') && Array.isArray(validated.savedSites)) {
@@ -1740,21 +2003,40 @@
         if (!af.ok) return Promise.resolve({ ok: false, error: 'Invalid avatar filter.' });
         clean.avatarFilter = af.value;
       }
+      let touchesGraphics = false;
+      if (patch.graphicsQuality !== undefined) {
+        if (patch.graphicsQuality === null) {
+          clean.graphicsQuality = null;
+          touchesGraphics = true;
+        } else {
+          const gq = validateGraphicsQuality(patch.graphicsQuality);
+          if (!gq.ok) return Promise.resolve({ ok: false, error: 'Graphics quality must be low, medium, high, or ultra.' });
+          clean.graphicsQuality = gq.value;
+          touchesGraphics = true;
+        }
+      }
       if (Object.keys(clean).length === 0) {
         return Promise.resolve({ ok: false, error: 'No valid preference fields provided.' });
+      }
+
+      if (touchesGraphics) {
+        queryGraphicsOverride = null;
       }
 
       if (isTrusted()) {
         const prev = clonePreferences(activePreferences);
         Object.assign(activePreferences, clean);
+        if (clean.graphicsQuality === null) {
+          delete activePreferences.graphicsQuality;
+        }
         lastSettingsError = '';
-        sync();
+        sync(touchesGraphics);
         emitChange();
         return mutate('update-preferences', clean).then(function (reply) {
           if (!reply || !reply.ok) {
             activePreferences = prev;
             lastSettingsError = (reply && reply.error) || 'Could not save setting.';
-            sync();
+            sync(touchesGraphics);
             emitChange();
           }
           return reply || { ok: false, error: 'Could not save setting.' };
@@ -1762,11 +2044,18 @@
       }
 
       Object.assign(activePreferences, clean);
+      if (clean.graphicsQuality === null) {
+        delete activePreferences.graphicsQuality;
+      }
       writeLocalPrefs(win, activePreferences);
       lastSettingsError = '';
-      sync();
+      sync(touchesGraphics);
       emitChange();
       return Promise.resolve({ ok: true, local: true });
+    }
+
+    function setGraphicsQuality(tier) {
+      return updatePreferences({ graphicsQuality: tier });
     }
 
     function saveSite(url, name) {
@@ -2306,7 +2595,7 @@
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['aw-avatar', 'aw-controls', 'aw-menu', 'aw-voice', 'aw-portals', 'aw-shared-portals']
+            attributeFilter: ['aw-avatar', 'aw-controls', 'aw-graphics', 'aw-menu', 'aw-voice', 'aw-portals', 'aw-shared-portals']
           });
         } catch (_err) {
           mutationObserver = null;
@@ -2350,6 +2639,8 @@
       }
     }
 
+    lastEmittedGraphicsQuality = resolveEffectiveGraphicsQuality().quality;
+
     if (win && typeof win.addEventListener === 'function') {
       win.addEventListener('message', onMessage);
     }
@@ -2359,9 +2650,13 @@
       version: PROTOCOL_VERSION,
       capabilities: SUPPORTED_CAPABILITIES,
       DEFAULT_MAX_PEER_AVATAR_BYTES,
+      VALID_GRAPHICS_QUALITIES,
       request,
       mutate,
       updatePreferences,
+      getGraphicsQuality,
+      getRecommendedGraphicsQuality,
+      setGraphicsQuality,
       saveSite,
       removeSite,
       addAvatar,
@@ -2394,9 +2689,14 @@
     version: PROTOCOL_VERSION,
     capabilities: SUPPORTED_CAPABILITIES,
     DEFAULT_MAX_PEER_AVATAR_BYTES,
+    VALID_GRAPHICS_QUALITIES,
     request: autoClient.request,
     mutate: autoClient.mutate,
     updatePreferences: autoClient.updatePreferences,
+    getGraphicsQuality: autoClient.getGraphicsQuality,
+    getRecommendedGraphicsQuality: autoClient.getRecommendedGraphicsQuality,
+    setGraphicsQuality: autoClient.setGraphicsQuality,
+    classifyGraphicsQuality,
     saveSite: autoClient.saveSite,
     removeSite: autoClient.removeSite,
     addAvatar: autoClient.addAvatar,

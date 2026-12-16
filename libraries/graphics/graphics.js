@@ -61,7 +61,7 @@
       pmremSize: 256,
       shadows: true,
       shadowMapSize: 2048,
-      shadowType: 'pcfsoft',
+      shadowType: 'pcf',
       physical: true,
       transmission: false,
       parallax: true,
@@ -83,7 +83,7 @@
       pmremSize: 256,
       shadows: true,
       shadowMapSize: 4096,
-      shadowType: 'pcfsoft',
+      shadowType: 'pcf',
       physical: true,
       transmission: true,
       parallax: true,
@@ -142,7 +142,7 @@
   function resolveShadowType(name) {
     if (!THREE) return 1;
     if (name === 'vsm' && THREE.VSMShadowMap !== undefined) return THREE.VSMShadowMap;
-    if (name === 'pcfsoft' && THREE.PCFSoftShadowMap !== undefined) return THREE.PCFSoftShadowMap;
+    if (name === 'pcfsoft') return THREE.PCFShadowMap;
     if (name === 'basic' && THREE.BasicShadowMap !== undefined) return THREE.BasicShadowMap;
     return THREE.PCFShadowMap;
   }
@@ -1261,7 +1261,12 @@
     }
 
     function createMaterial(spec) {
-      const s = Object.assign({}, spec || {});
+      const s = {};
+      if (spec) {
+        for (const key of Object.keys(spec)) {
+          if (spec[key] !== undefined) s[key] = spec[key];
+        }
+      }
       const parallax = s.parallax || null;
       delete s.parallax;
 

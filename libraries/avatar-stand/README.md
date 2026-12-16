@@ -4,7 +4,7 @@ Reusable fake-mirror gallery stand (`aw-avatar-stand`) for previewing, trying on
 
 - **Classic browser script:** `libraries/avatar-stand/avatar-stand.js` (vanilla JavaScript UMD/IIFE exposing `window.AWorldsAvatarStand`, zero build step, zero bundler).
 - **Standalone or integrated:** works with just A-Frame 1.8.0 + `libraries/avatar/avatar.js`, and integrates automatically with `aw-sharing` (`wearAvatarFromUrl` / `saveAvatarFromUrl` + `aw-avatar-local-change`) when present.
-- **True fake-mirror optics:** uses an oblique-plane reflection `WebGLRenderTarget` with color-managed tone mapping (`#include <tonemapping_fragment>` and `#include <colorspace_fragment>`). During each stand's reflection pass, the visitor's real avatar is temporarily hidden via `aw-avatar.setMirrorHidden(true)` and this stand's private preview proxy is temporarily revealed, so visitors see themselves wearing the displayed avatar inside the real room without any duplicate mesh standing loose in the scene.
+- **True fake-mirror optics:** uses an oblique-plane reflection `WebGLRenderTarget` with color-managed tone mapping (`#include <tonemapping_fragment>` and `#include <colorspace_fragment>`). During each stand's reflection pass, the visitor's real avatar is temporarily hidden by hiding its avatar wrapper and this stand's private preview proxy is temporarily revealed, so visitors see themselves wearing the displayed avatar inside the real room without any duplicate mesh standing loose in the scene.
 
 ## Minimal example
 
@@ -56,10 +56,11 @@ See [examples/avatar-stand/index.html](../../examples/avatar-stand/index.html) f
 | `frameWidth` | `number` | `0.06` | Frame border thickness in meters. |
 | `accentColor` | `color` | `#5eead4` | Highlight accent for trim, active button state, and loading badge. |
 | `tint` | `color` | `#f0f6fc` | Subtle reflection tint. |
-| `resolution` | `int` | `512` | Horizontal reflection render-target resolution (`128`–`2048`). |
-| `renderDistance` | `number` | `14` | Maximum camera distance (meters) at which reflections re-render. |
+| `resolution` | `int` | `1024` | Long edge of the screen-aligned live target in pixels (`256`–`2048`). |
+| `renderDistance` | `number` | `10` | Maximum camera distance (meters) at which reflections re-render. |
+| `preload` | `boolean` | `false` | Queue at startup regardless of distance and count in scene progress. |
 | `loadDistance` | `number` | `18` | Maximum camera distance (meters) before lazy-loading the avatar asset. |
-| `activeDistance` | `number` | `5.5` | Distance threshold for live visitor pose mirroring. |
+| `activeDistance` | `number` | `7.5` | Forward distance threshold for live visitor pose mirroring. |
 | `rigSelector` | `string` | `#rig` | Selector for the local visitor's avatar rig. |
 | `cameraSelector` | `string` | `#camera` | Selector for the visitor's active camera. |
 | `leftHandSelector` | `string` | `#left` | Selector for the visitor's left WebXR hand/controller. |
@@ -72,7 +73,8 @@ See [examples/avatar-stand/index.html](../../examples/avatar-stand/index.html) f
 ### Methods (`standEl.components['aw-avatar-stand']`)
 
 - `wear()` — equips this stand's avatar. Calls `scene.components['aw-sharing'].wearAvatarFromUrl(src, { name })` when available, otherwise updates `rig.setAttribute('aw-avatar', 'src', src)` directly. Returns a Promise resolving to `{ src, name, author, license, ok }`.
-- `save()` — saves this stand's avatar via `scene.components['aw-sharing'].saveAvatarFromUrl(src, { name })` when available, or equips it via `wear()` in standalone mode. Returns a Promise resolving to `{ src, name, author, license, ok }`.
+- `save()` — saves this stand's avatar via `scene.components['aw-sharing'].saveAvatarFromUrl(src, { name })` only when saving is allowed. Without a trusted connection, Save is dimmed, flashes “Install extension to save” on the plaque, and resolves with `ok: false`. Wear remains available. Returns a Promise resolving to `{ src, name, author, license, ok }`.
+- `recaptureBackdrop()` — schedules a fresh blurred room capture after scenery or stand placement changes.
 - `getState()` — returns `{ src, name, author, license, loadState, wearing, saved, active, format, boneCount }`.
 
 ### Events (DOM bubbling from the stand entity)
@@ -80,9 +82,16 @@ See [examples/avatar-stand/index.html](../../examples/avatar-stand/index.html) f
 - `aw-avatar-stand-wear` — `{ src, name, author, license, ok }`
 - `aw-avatar-stand-save` — `{ src, name, author, license, ok }`
 
+### Gallery loading
+
+Set `preload: true` on each participating stand. Read `window.AWorldsAvatarStand.getPreloadStatus(sceneEl)` to initialize a progress indicator, and subscribe to these events on the scene:
+
+- `aw-avatar-stands-progress`: the same `{ loaded, failed, total, done, ready }` as the status call. Each completed load or failure increments `done`.
+- `aw-avatar-stands-ready`: `{ loaded, failed, total }` once every participating stand has settled. `ready` means a nonempty set has finished, not that every file succeeded.
+
 ## Architecture & multi-stand performance
 
-- **Scene coordinator:** manages all stands in an `<a-scene>` through a shared load queue (at most 3 concurrent GLB/VRM fetches, prioritized nearest-first within `loadDistance`), shared desktop canvas pointer hover/click raycasting (paired with `.aw-hit` entities for WebXR `laser-controls`), and reflection render budgeting.
-- **Reflection scheduling:** the stand directly in front of the visitor (within `activeDistance` or immediately after loading) renders every frame; farther visible stands stagger updates (at most 2 distant stands per frame), and stands behind the camera plane or beyond `renderDistance` skip rendering completely.
-- **Re-entrancy safety:** shares `AWorldsAvatar.isMirrorRendering()` / `setMirrorRendering()` with `aw-mirror` so facing mirrors never recursively render inside each other.
+- **Scene coordinator:** manages all stands in an `<a-scene>` through a shared load queue (up to six concurrent loads for preload stands, otherwise three nearest-first within `loadDistance`), shared desktop canvas pointer hover/click raycasting (paired with `.aw-hit` entities for WebXR `laser-controls`), and reflection render budgeting.
+- **Reflection scheduling:** up to two visible stands per scene reflect the visitor at the real rig position, including head, hands, jump and gait. The camera and rig must be in front of the glass, within range, and the line from reflected eye to rig must cross the mirror width plus a 0.55 m shoulder margin. Stepping aside stops pose and live render work; no idle model replaces the visitor.
+- **Other mirrors:** the shared [mirror pipeline](../avatar/README.md#aw-mirror-attach-to-any-positioned-a-entity) fades inactive glass to a blurred, avatar-free room capture. Other mirrors only show this backdrop inside a reflection.
 - **Clean removal:** `el.removeAttribute('aw-avatar-stand')` unregisters from the scene coordinator, removes the internal proxy rig and UI entities, removes listeners, and disposes render targets, canvas textures, geometries, and materials.

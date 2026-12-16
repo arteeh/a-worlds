@@ -15,30 +15,26 @@
   'use strict';
 
   const MAX_CONCURRENT_LOADS = 3;
-  const MAX_DISTANT_RENDERS_PER_FRAME = 2;
+  const MAX_PRELOAD_LOADS = 6;
   const DEFAULT_PROXY_Z = 1.55;
   const PLINTH_HEIGHT = 0.14;
-  const THIRD_PERSON_LAYER = 10;
-  const FIRST_PERSON_ONLY_LAYER = 11;
-
-  let localMirrorGuard = false;
   const sceneCoordinators = new WeakMap();
 
-  function isMirrorRendering() {
-    const avatarApi = globalRoot && globalRoot.AWorldsAvatar;
-    if (avatarApi && typeof avatarApi.isMirrorRendering === 'function') {
-      return avatarApi.isMirrorRendering();
+  function getPreloadStatus(sceneEl) {
+    const coordinator = sceneCoordinators.get(sceneEl);
+    let loaded = 0;
+    let failed = 0;
+    let total = 0;
+    if (coordinator) {
+      for (const stand of coordinator.stands) {
+        if (!stand.data.preload) continue;
+        total++;
+        if (stand._loadState === 'ready') loaded++;
+        if (stand._loadState === 'error') failed++;
+      }
     }
-    return localMirrorGuard;
-  }
-
-  function setMirrorRendering(active) {
-    const avatarApi = globalRoot && globalRoot.AWorldsAvatar;
-    if (avatarApi && typeof avatarApi.setMirrorRendering === 'function') {
-      avatarApi.setMirrorRendering(active);
-      return;
-    }
-    localMirrorGuard = !!active;
+    const done = loaded + failed;
+    return { loaded, failed, total, done, ready: total > 0 && done === total };
   }
 
   function clamp(val, min, max) {
@@ -152,7 +148,11 @@
     let statusText = '';
     let statusBg = '';
     let statusFg = '';
-    if (opts.loadState === 'loading') {
+    if (opts.locked) {
+      statusText = 'Install extension to save';
+      statusBg = 'rgba(94, 234, 212, 0.16)';
+      statusFg = accent;
+    } else if (opts.loadState === 'loading') {
       statusText = 'Loading...';
       statusBg = 'rgba(94, 234, 212, 0.16)';
       statusFg = accent;
@@ -211,6 +211,7 @@
     const active = !!opts.active;
     const hovered = !!opts.hovered;
     const busy = !!opts.busy;
+    ctx.globalAlpha = opts.disabled ? 0.48 : 1;
     const primary = opts.kind === 'wear';
 
     ctx.clearRect(0, 0, w, h);
@@ -264,10 +265,7 @@
     let downEntry = null;
     let downX = 0;
     let downY = 0;
-    let lastFrameNum = -1;
-    let distantRenderedThisFrame = 0;
-    let rrCursor = 0;
-    let lastQueueCheck = 0;
+    let lastQueueCheck = -Infinity;
 
     function getActiveCamera() {
       return sceneEl && sceneEl.camera ? sceneEl.camera : null;
@@ -290,16 +288,17 @@
         stand.el.object3D.updateMatrixWorld(false);
         tmpStandPos.setFromMatrixPosition(stand.el.object3D.matrixWorld);
         const dist = hasCam ? tmpCamPos.distanceTo(tmpStandPos) : 0;
-        if (dist <= stand.data.loadDistance) {
+        if (stand.data.preload || dist <= stand.data.loadDistance) {
           pending.push({ stand, dist });
         }
       });
 
       if (pending.length === 0) return;
-      pending.sort(function (a, b) { return a.dist - b.dist; });
+      pending.sort((a, b) => Number(b.stand.data.preload) - Number(a.stand.data.preload) || a.dist - b.dist);
 
-      for (let i = 0; i < pending.length && activeLoads.size < MAX_CONCURRENT_LOADS; i++) {
+      for (let i = 0; i < pending.length; i++) {
         const st = pending[i].stand;
+        if (activeLoads.size >= (st.data.preload ? MAX_PRELOAD_LOADS : MAX_CONCURRENT_LOADS)) break;
         activeLoads.add(st);
         st._beginAvatarLoad();
       }
@@ -307,35 +306,18 @@
 
     function finishLoad(stand) {
       if (activeLoads.delete(stand)) {
-        lastQueueCheck = 0;
+        lastQueueCheck = -Infinity;
         updateQueue(performance.now());
       }
     }
 
-    function allowReflectionRender(stand, renderer, isHero) {
-      const frameNum = renderer && renderer.info && renderer.info.render
-        ? renderer.info.render.frame
-        : -1;
-      if (frameNum !== lastFrameNum) {
-        lastFrameNum = frameNum;
-        distantRenderedThisFrame = 0;
-        rrCursor = (rrCursor + 1) % Math.max(1, stands.size);
+    function reportProgress() {
+      const status = getPreloadStatus(sceneEl);
+      sceneEl.emit('aw-avatar-stands-progress', status, false);
+      if (status.ready) {
+        const { loaded, failed, total } = status;
+        sceneEl.emit('aw-avatar-stands-ready', { loaded, failed, total }, false);
       }
-      if (stand._needsImmediateRender || isHero) {
-        return true;
-      }
-      if (distantRenderedThisFrame >= MAX_DISTANT_RENDERS_PER_FRAME) {
-        return false;
-      }
-      const list = Array.from(stands);
-      const idx = list.indexOf(stand);
-      if (idx === -1) return false;
-      const offset = (idx - rrCursor + list.length) % list.length;
-      if (offset < MAX_DISTANT_RENDERS_PER_FRAME) {
-        distantRenderedThisFrame++;
-        return true;
-      }
-      return false;
     }
 
     function pickButton(clientX, clientY) {
@@ -453,7 +435,7 @@
     function registerStand(stand) {
       stands.add(stand);
       attachCanvasListeners();
-      lastQueueCheck = 0;
+      lastQueueCheck = -Infinity;
     }
 
     function unregisterStand(stand) {
@@ -494,7 +476,8 @@
       unregisterButtonsForStand,
       updateQueue,
       finishLoad,
-      allowReflectionRender,
+      stands,
+      reportProgress,
       syncAllStandsWearing
     };
   }
@@ -527,10 +510,11 @@
         frameWidth: { type: 'number', default: 0.06 },
         accentColor: { type: 'color', default: '#5eead4' },
         tint: { type: 'color', default: '#f0f6fc' },
-        resolution: { type: 'int', default: 512 },
-        renderDistance: { type: 'number', default: 14 },
+        resolution: { type: 'int', default: 1024 },
+        renderDistance: { type: 'number', default: 10 },
+        preload: { type: 'boolean', default: false },
         loadDistance: { type: 'number', default: 18 },
-        activeDistance: { type: 'number', default: 5.5 },
+        activeDistance: { type: 'number', default: 7.5 },
         rigSelector: { type: 'string', default: '#rig' },
         cameraSelector: { type: 'string', default: '#camera' },
         leftHandSelector: { type: 'string', default: '#left' },
@@ -560,11 +544,6 @@
         this._proxyLeftEl = null;
         this._proxyRightEl = null;
         this._proxyPos = new THREE.Vector3(0, 0, DEFAULT_PROXY_Z);
-        this._proxyQuat = new THREE.Quaternion();
-        this._proxyEyeY = 1.6;
-        this._proxyTrackHands = false;
-        this._hasProxyPose = false;
-
         this._loadState = 'idle';
         this._avatarFormat = 'none';
         this._avatarBoneCount = 0;
@@ -573,39 +552,16 @@
         this._busyWear = false;
         this._busySave = false;
         this._isActiveVisitor = false;
-        this._needsImmediateRender = true;
         this._lastActionAt = 0;
 
-        this._virtualCamera = new THREE.PerspectiveCamera();
-        this._reflectorPlane = new THREE.Plane();
-        this._normal = new THREE.Vector3();
-        this._mirrorRight = new THREE.Vector3();
-        this._mirrorUp = new THREE.Vector3();
-        this._reflectorWorldPos = new THREE.Vector3();
-        this._cameraWorldPos = new THREE.Vector3();
-        this._rotationMatrix = new THREE.Matrix4();
-        this._lookAtPos = new THREE.Vector3(0, 0, -1);
-        this._clipPlane = new THREE.Vector4();
-        this._view = new THREE.Vector3();
-        this._target = new THREE.Vector3();
-        this._q = new THREE.Vector4();
-        this._textureMatrix = new THREE.Matrix4();
-        this._savedViewport = new THREE.Vector4();
-        this._savedScissor = new THREE.Vector4();
+        this._mirrors = globalRoot.AWorldsAvatar.mirrors;
+        this._mirrors.initMirror.call(this);
 
         this._invStandMat = new THREE.Matrix4();
         this._tmpMat = new THREE.Matrix4();
         this._tmpPos = new THREE.Vector3();
         this._tmpQuat = new THREE.Quaternion();
         this._tmpScale = new THREE.Vector3();
-        this._tmpTargetPos = new THREE.Vector3();
-        this._tmpTargetQuat = new THREE.Quaternion();
-        this._tmpCamWorldPos = new THREE.Vector3();
-        this._tmpRigWorldPos = new THREE.Vector3();
-        this._tmpHandPos = new THREE.Vector3();
-        this._tmpHandQuat = new THREE.Quaternion();
-        this._identQuat = new THREE.Quaternion();
-
         this._coordinator = getCoordinator(this.el.sceneEl, THREE);
         if (this._coordinator) {
           this._coordinator.registerStand(this);
@@ -613,12 +569,14 @@
 
         this._onProxyLoaded = this._onProxyLoaded.bind(this);
         this._onProxyFallback = this._onProxyFallback.bind(this);
+        this._onClientChange = this._redrawButton.bind(this, 'save');
         this._onSceneLocalChange = this._onSceneLocalChange.bind(this);
         this._onSceneAvatarLoaded = this._onSceneAvatarLoaded.bind(this);
         this._onSceneStandWear = this._onSceneStandWear.bind(this);
 
         const sceneEl = this.el.sceneEl;
         if (sceneEl) {
+          sceneEl.addEventListener('aw-client-change', this._onClientChange);
           sceneEl.addEventListener('aw-avatar-local-change', this._onSceneLocalChange);
           sceneEl.addEventListener('aw-avatar-loaded', this._onSceneAvatarLoaded);
           sceneEl.addEventListener('aw-avatar-stand-wear', this._onSceneStandWear);
@@ -648,7 +606,7 @@
           this._redrawPlaque();
         }
 
-        const srcChanged = !oldData || oldData.src !== d.src;
+        const srcChanged = !oldData || oldData.src !== d.src || (!d.src.trim() && oldData.preload !== d.preload);
         const scaleChanged = !oldData || oldData.autoScale !== d.autoScale || oldData.heightTarget !== d.heightTarget;
 
         if (srcChanged) {
@@ -657,16 +615,16 @@
           this._applyProxyAvatarAttributes(d.src);
         }
 
-        this._proxyPos.y = d.floorOffset;
-        if (this._proxyEl && this._proxyEl.object3D) {
-          this._proxyEl.object3D.position.y = d.floorOffset;
+        if (d.preload && this._shouldQueueLoad()) {
+          queueMicrotask(() => {
+            if (this._coordinator) this._coordinator.updateQueue(performance.now());
+          });
         }
-
         this._syncStateFromRigAndSharing();
-        this._needsImmediateRender = true;
       },
 
       remove: function () {
+        clearTimeout(this._lockedTimer);
         if (this._coordinator) {
           this._coordinator.finishLoad(this);
           this._coordinator.unregisterStand(this);
@@ -675,6 +633,7 @@
 
         const sceneEl = this.el.sceneEl;
         if (sceneEl) {
+          sceneEl.removeEventListener('aw-client-change', this._onClientChange);
           sceneEl.removeEventListener('aw-avatar-local-change', this._onSceneLocalChange);
           sceneEl.removeEventListener('aw-avatar-loaded', this._onSceneAvatarLoaded);
           sceneEl.removeEventListener('aw-avatar-stand-wear', this._onSceneStandWear);
@@ -724,9 +683,6 @@
         this._proxyLeftEl = leftEl;
         this._proxyRightEl = rightEl;
         this._proxyPos.set(0, this.data.floorOffset, DEFAULT_PROXY_Z);
-        this._proxyQuat.identity();
-        this._proxyEyeY = this._getDefaultEyeHeight();
-        this._hasProxyPose = false;
       },
 
       _destroyProxyRig: function () {
@@ -750,7 +706,12 @@
         if (this._coordinator) {
           this._coordinator.finishLoad(this);
         }
-        this._loadState = 'idle';
+        this._loadState = this.data.preload && !this.data.src.trim() ? 'error' : 'idle';
+        if (this._loadState === 'error') {
+          queueMicrotask(() => {
+            if (this._coordinator && this._loadState === 'error') this._coordinator.reportProgress();
+          });
+        }
         this._avatarFormat = 'none';
         this._avatarBoneCount = 0;
         if (this._proxyEl && this._proxyEl.hasAttribute('aw-avatar')) {
@@ -773,7 +734,7 @@
           camera: '.aw-stand-cam',
           leftHand: '.aw-stand-left',
           rightHand: '.aw-stand-right',
-          trackHands: this._proxyTrackHands ? 'always' : 'never',
+          trackHands: 'auto',
           idleAnimation: true,
           walkCycle: true
         });
@@ -793,17 +754,21 @@
       _onProxyFallback: function (evt) {
         if (evt && evt.target !== this._proxyEl) return;
         if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+        if (this._loadState !== 'loading') return;
         this._loadState = 'error';
         this._avatarFormat = 'robot';
         this._avatarBoneCount = 0;
-        if (this._coordinator) this._coordinator.finishLoad(this);
         this._redrawPlaque();
-        this._needsImmediateRender = true;
+        if (this._coordinator) {
+          this._coordinator.finishLoad(this);
+          if (this.data.preload) this._coordinator.reportProgress();
+        }
       },
 
       _onProxyLoaded: function (evt) {
         if (evt && evt.target !== this._proxyEl) return;
         if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+        if (this._loadState !== 'loading') return;
         const detail = (evt && evt.detail) || {};
         if (detail.isFallback || (this.data.src && detail.format === 'robot')) {
           this._loadState = 'error';
@@ -812,19 +777,18 @@
         }
         this._avatarFormat = detail.format || 'none';
         this._avatarBoneCount = detail.boneCount || 0;
-        if (this._coordinator) this._coordinator.finishLoad(this);
         this._redrawPlaque();
-        this._needsImmediateRender = true;
+        if (this._coordinator) {
+          this._coordinator.finishLoad(this);
+          if (this.data.preload) this._coordinator.reportProgress();
+        }
       },
 
       _disposeVisuals: function () {
         if (this._coordinator) {
           this._coordinator.unregisterButtonsForStand(this);
         }
-        if (this._renderTarget) {
-          this._renderTarget.dispose();
-          this._renderTarget = null;
-        }
+        this._mirrors.disposeMirror(this);
         if (this._mirrorMesh) {
           if (this._mirrorMesh.parent) this._mirrorMesh.parent.remove(this._mirrorMesh);
           disposeObject3D(this._mirrorMesh);
@@ -865,50 +829,11 @@
         const h = Math.max(0.6, d.height);
         const fw = Math.max(0.015, d.frameWidth);
         const mirrorCenterY = d.floorOffset + PLINTH_HEIGHT + h / 2;
-        const resW = clamp(Math.round(d.resolution || 512), 128, 2048);
-        const resH = clamp(Math.round(resW * (h / w)), 128, 2048);
-
-        const rtOpts = {
-          minFilter: THREE.LinearFilter,
-          magFilter: THREE.LinearFilter,
-          format: THREE.RGBAFormat,
-          type: typeof THREE.HalfFloatType !== 'undefined' ? THREE.HalfFloatType : THREE.UnsignedByteType
-        };
-        this._renderTarget = new THREE.WebGLRenderTarget(resW, resH, rtOpts);
-
-        const tintColor = new THREE.Color(d.tint);
-        const shaderMat = new THREE.ShaderMaterial({
-          name: 'AWAvatarStandMirrorMaterial',
-          uniforms: {
-            tDiffuse: { value: this._renderTarget.texture },
-            uTint: { value: tintColor },
-            uTextureMatrix: { value: this._textureMatrix }
-          },
-          vertexShader: [
-            'uniform mat4 uTextureMatrix;',
-            'varying vec4 vUv;',
-            'void main() {',
-            '  vUv = uTextureMatrix * vec4(position, 1.0);',
-            '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
-            '}'
-          ].join('\n'),
-          fragmentShader: [
-            'uniform sampler2D tDiffuse;',
-            'uniform vec3 uTint;',
-            'varying vec4 vUv;',
-            'void main() {',
-            '  vec4 base = texture2DProj(tDiffuse, vUv);',
-            '  gl_FragColor = vec4(base.rgb * uTint, 1.0);',
-            '  #include <tonemapping_fragment>',
-            '  #include <colorspace_fragment>',
-            '}'
-          ].join('\n')
-        });
-
+        const shaderMat = this._mirrors.createMirrorMaterial(this);
         const mirrorMesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), shaderMat);
         mirrorMesh.name = 'aw-stand-mirror-surface';
         mirrorMesh.position.set(0, mirrorCenterY, 0);
-        mirrorMesh.onBeforeRender = this._renderReflection.bind(this);
+        mirrorMesh.onBeforeRender = this._mirrors.renderReflection.bind(this);
         this._mirrorMesh = mirrorMesh;
         this._group.add(mirrorMesh);
 
@@ -981,8 +906,6 @@
         if (d.showPlaque || d.showButtons) {
           this._buildConsoleUi(w, fw, frameMat, accentMat);
         }
-
-        this._needsImmediateRender = true;
       },
 
       _buildConsoleUi: function (w, fw, frameMat, accentMat) {
@@ -1120,9 +1043,18 @@
           author: this.data.author,
           license: this.data.license,
           accentColor: this.data.accentColor,
+          locked: Boolean(this._lockedTimer),
           loadState: this._loadState
         });
         this._plaqueTex.needsUpdate = true;
+      },
+
+      _canSave: function () {
+        const sharing = this.el.sceneEl.components['aw-sharing'];
+        const state = sharing && typeof sharing.getState === 'function' && sharing.getState();
+        if (state && typeof state.canSave === 'boolean') return state.canSave;
+        const client = globalRoot.AWorldsClient;
+        return Boolean(client && typeof client.getState === 'function' && client.getState().trusted);
       },
 
       _redrawButton: function (action) {
@@ -1130,6 +1062,7 @@
         if (!btn) return;
         paintButtonCanvas(btn.canvas, {
           kind: action,
+          disabled: action === 'save' && !this._canSave(),
           accentColor: this.data.accentColor,
           active: action === 'wear' ? this._wearing : this._saved,
           hovered: btn.hovered,
@@ -1408,6 +1341,16 @@
           return detail;
         };
 
+        if (!this._canSave()) {
+          clearTimeout(this._lockedTimer);
+          this._lockedTimer = setTimeout(() => {
+            this._lockedTimer = null;
+            this._redrawPlaque();
+          }, 2500);
+          this._redrawPlaque();
+          return Promise.resolve(finish(false));
+        }
+
         if (sharing && typeof sharing.saveAvatarFromUrl === 'function') {
           this._busySave = true;
           this._redrawButton('save');
@@ -1424,9 +1367,7 @@
             });
         }
 
-        return this.wear().then(function (wearRes) {
-          return finish(wearRes && wearRes.ok);
-        });
+        return Promise.resolve(finish(false));
       },
 
       getState: function () {
@@ -1445,281 +1386,55 @@
       },
 
       tick: function (time, timeDelta) {
-        if (this._coordinator) {
-          this._coordinator.updateQueue(time || performance.now());
-        }
-        if (!this._proxyEl || !this._proxyCamEl) return;
-
-        const dt = clamp((timeDelta || 16.6) / 1000, 0.001, 0.1);
-        const d = this.data;
-        const camEl = this._getVisitorCameraEl();
-        const rigEl = this._getLocalRig();
-        const defaultEyeY = this._getDefaultEyeHeight();
-
-        let active = false;
-        let trackHandsNow = false;
-        let hasLocalCam = false;
-        let localX = 0;
-        let localZ = DEFAULT_PROXY_Z;
-
-        if (camEl && camEl.object3D) {
-          const standObj = this.el.object3D;
-          const camObj = camEl.object3D;
-          standObj.updateMatrixWorld(false);
-          camObj.updateMatrixWorld(false);
-
-          this._invStandMat.copy(standObj.matrixWorld).invert();
-          this._tmpMat.multiplyMatrices(this._invStandMat, camObj.matrixWorld);
-          this._tmpMat.decompose(this._tmpPos, this._tmpQuat, this._tmpScale);
-
-          localX = this._tmpPos.x;
-          localZ = this._tmpPos.z;
-          hasLocalCam = true;
-          const horizDist = Math.hypot(localX, localZ);
-          const activeHalfW = Math.max(0.85, d.width * 0.72);
-
-          if (localZ > 0.25 && horizDist < d.activeDistance && Math.abs(localX) < activeHalfW) {
-            active = true;
-            this._tmpTargetPos.set(
-              clamp(localX, -0.42, 0.42),
-              d.floorOffset,
-              clamp(localZ, 1.15, 2.25)
-            );
-            this._tmpTargetQuat.copy(this._tmpQuat);
-
-            this._tmpCamWorldPos.setFromMatrixPosition(camObj.matrixWorld);
-            let rigWorldY = d.floorOffset;
-            if (rigEl && rigEl.object3D) {
-              rigEl.object3D.updateMatrixWorld(false);
-              this._tmpRigWorldPos.setFromMatrixPosition(rigEl.object3D.matrixWorld);
-              rigWorldY = this._tmpRigWorldPos.y;
-            }
-            const desiredEyeY = clamp(this._tmpCamWorldPos.y - rigWorldY, 0.65, 2.2);
-            const posAlpha = this._hasProxyPose ? (1 - Math.exp(-10 * dt)) : 1;
-            const rotAlpha = this._hasProxyPose ? (1 - Math.exp(-18 * dt)) : 1;
-            this._proxyPos.lerp(this._tmpTargetPos, posAlpha);
-            this._proxyQuat.slerp(this._tmpTargetQuat, rotAlpha);
-            this._proxyEyeY += (desiredEyeY - this._proxyEyeY) * posAlpha;
-
-            const leftEl = this._getVisitorHandEl(d.leftHandSelector);
-            const rightEl = this._getVisitorHandEl(d.rightHandSelector);
-            const leftTracked = this._isHandTracked(leftEl, 'left');
-            const rightTracked = this._isHandTracked(rightEl, 'right');
-            trackHandsNow = leftTracked || rightTracked;
-
-            if (leftTracked && leftEl && this._proxyLeftEl) {
-              leftEl.object3D.updateMatrixWorld(false);
-              this._tmpMat.multiplyMatrices(this._invStandMat, leftEl.object3D.matrixWorld);
-              this._tmpMat.decompose(this._tmpHandPos, this._tmpHandQuat, this._tmpScale);
-              this._proxyLeftEl.object3D.position.set(
-                this._tmpHandPos.x - this._tmpPos.x,
-                this._proxyEyeY + (this._tmpHandPos.y - this._tmpPos.y),
-                this._tmpHandPos.z - this._tmpPos.z
-              );
-              this._proxyLeftEl.object3D.quaternion.copy(this._tmpHandQuat);
-            }
-            if (rightTracked && rightEl && this._proxyRightEl) {
-              rightEl.object3D.updateMatrixWorld(false);
-              this._tmpMat.multiplyMatrices(this._invStandMat, rightEl.object3D.matrixWorld);
-              this._tmpMat.decompose(this._tmpHandPos, this._tmpHandQuat, this._tmpScale);
-              this._proxyRightEl.object3D.position.set(
-                this._tmpHandPos.x - this._tmpPos.x,
-                this._proxyEyeY + (this._tmpHandPos.y - this._tmpPos.y),
-                this._tmpHandPos.z - this._tmpPos.z
-              );
-              this._proxyRightEl.object3D.quaternion.copy(this._tmpHandQuat);
-            }
-          }
-        }
-
-        if (!active) {
-          const idleZ = 1.25;
-          let idleX = 0;
-          if (hasLocalCam && localZ > 0.6) {
-            idleX = clamp(-localX * (idleZ / Math.max(1.6, localZ)) * 0.62, -0.38, 0.38);
-          }
-          this._tmpTargetPos.set(idleX, d.floorOffset, idleZ);
-          const idleAlpha = this._hasProxyPose ? (1 - Math.exp(-6 * dt)) : 1;
-          this._proxyPos.lerp(this._tmpTargetPos, idleAlpha);
-          this._proxyQuat.slerp(this._identQuat, idleAlpha);
-          this._proxyEyeY += (defaultEyeY - this._proxyEyeY) * idleAlpha;
-        }
-
-        this._isActiveVisitor = active;
-        this._hasProxyPose = true;
-
-        this._proxyEl.object3D.position.copy(this._proxyPos);
-        this._proxyCamEl.object3D.position.set(0, this._proxyEyeY, 0);
-        this._proxyCamEl.object3D.quaternion.copy(this._proxyQuat);
-
-        if (trackHandsNow !== this._proxyTrackHands) {
-          this._proxyTrackHands = trackHandsNow;
-          if (this._proxyEl.hasAttribute('aw-avatar')) {
-            this._proxyEl.setAttribute('aw-avatar', 'trackHands', trackHandsNow ? 'always' : 'never');
-          }
-        }
+        if (this._coordinator) this._coordinator.updateQueue(performance.now());
+        this._mirrors.tickMirrors.call(this, time, timeDelta);
       },
 
-      _renderReflection: function (renderer, scene, camera) {
-        if (isMirrorRendering() || !this._mirrorMesh || !this._renderTarget) {
-          return;
-        }
+      recaptureBackdrop: function () {
+        this._mirrors.recaptureBackdrop.call(this);
+      },
 
-        const scope = this._mirrorMesh;
-        this._reflectorWorldPos.setFromMatrixPosition(scope.matrixWorld);
-        this._cameraWorldPos.setFromMatrixPosition(camera.matrixWorld);
+      _visitorInGlass: function (dist) {
+        if (dist > this.data.renderDistance || this._loadState !== 'ready') return false;
+        const camera = this._getVisitorCameraEl();
+        const rig = this._getLocalRig();
+        if (!camera || !rig || !rig.object3D) return false;
+        this._invStandMat.copy(this.el.object3D.matrixWorld).invert();
+        rig.object3D.updateWorldMatrix(true, false);
+        camera.object3D.updateWorldMatrix(true, false);
+        const pos = this._proxyPos.setFromMatrixPosition(rig.object3D.matrixWorld).applyMatrix4(this._invStandMat);
+        this._tmpMat.multiplyMatrices(this._invStandMat, camera.object3D.matrixWorld);
+        this._tmpMat.decompose(this._tmpPos, this._tmpQuat, this._tmpScale);
+        const eye = this._tmpPos;
+        if (eye.z <= 0.04 || pos.z <= 0.04 || pos.z > this.data.activeDistance) return false;
+        const hit = (eye.x * pos.z + pos.x * eye.z) / (eye.z + pos.z);
+        return Math.abs(hit) <= this._mirrorMesh.geometry.parameters.width / 2 + 0.55;
+      },
 
-        const dist = this._reflectorWorldPos.distanceTo(this._cameraWorldPos);
-        if (dist > this.data.renderDistance) {
-          return;
-        }
+      _syncProxyHand: function (hand, selector, side) {
+        const source = this._getVisitorHandEl(selector);
+        const obj = hand.object3D;
+        obj.visible = this._isHandTracked(source, side);
+        if (!obj.visible) return;
+        source.object3D.updateWorldMatrix(true, false);
+        this._tmpMat.multiplyMatrices(this._invStandMat, source.object3D.matrixWorld);
+        this._tmpMat.decompose(obj.position, obj.quaternion, this._tmpScale);
+        obj.position.sub(this._proxyPos);
+      },
 
-        this._rotationMatrix.extractRotation(scope.matrixWorld);
-        this._normal.set(0, 0, 1).applyMatrix4(this._rotationMatrix).normalize();
-
-        this._view.subVectors(this._reflectorWorldPos, this._cameraWorldPos);
-        if (this._view.dot(this._normal) >= -1e-4) {
-          return;
-        }
-
-        const isHero = this._isActiveVisitor || dist <= this.data.activeDistance;
-        if (this._coordinator && !this._coordinator.allowReflectionRender(this, renderer, isHero)) {
-          return;
-        }
-        this._needsImmediateRender = false;
-
-        this._view.reflect(this._normal).negate();
-        this._view.add(this._reflectorWorldPos);
-
-        this._mirrorRight.set(1, 0, 0).applyMatrix4(this._rotationMatrix).normalize();
-        this._mirrorUp.set(0, 1, 0).applyMatrix4(this._rotationMatrix).normalize();
-
-        this._target.subVectors(this._reflectorWorldPos, this._view);
-        const planeDist = this._target.dot(this._normal);
-        if (planeDist <= 1e-4) {
-          return;
-        }
-
-        const vCam = this._virtualCamera;
-        vCam.position.copy(this._view);
-        vCam.up.copy(this._mirrorUp);
-        this._lookAtPos.copy(this._view).add(this._normal);
-        vCam.lookAt(this._lookAtPos);
-        vCam.updateMatrixWorld();
-
-        scope.getWorldScale(this._tmpScale);
-        const halfW = Math.max(0.4, this.data.width) * 0.5 * Math.abs(this._tmpScale.x) * 1.01;
-        const halfH = Math.max(0.6, this.data.height) * 0.5 * Math.abs(this._tmpScale.y) * 1.01;
-        const cx = -this._target.dot(this._mirrorRight);
-        const cy = this._target.dot(this._mirrorUp);
-        const near = Math.max(0.05, planeDist);
-        const nearScale = near / planeDist;
-        const far = Math.max(near + 2, camera.far || 1000);
-        vCam.near = near;
-        vCam.far = far;
-        vCam.projectionMatrix.makePerspective(
-          (cx - halfW) * nearScale,
-          (cx + halfW) * nearScale,
-          (cy + halfH) * nearScale,
-          (cy - halfH) * nearScale,
-          near,
-          far
-        );
-        if (vCam.projectionMatrixInverse && typeof vCam.projectionMatrixInverse.copy === 'function') {
-          vCam.projectionMatrixInverse.copy(vCam.projectionMatrix).invert();
-        }
-
-        vCam.layers.mask = camera.layers.mask;
-        vCam.layers.enable(0);
-        vCam.layers.enable(THIRD_PERSON_LAYER);
-        vCam.layers.disable(FIRST_PERSON_ONLY_LAYER);
-
-        this._textureMatrix.set(
-          0.5, 0.0, 0.0, 0.5,
-          0.0, 0.5, 0.0, 0.5,
-          0.0, 0.0, 0.5, 0.5,
-          0.0, 0.0, 0.0, 1.0
-        );
-        this._textureMatrix.multiply(vCam.projectionMatrix);
-        this._textureMatrix.multiply(vCam.matrixWorldInverse);
-        this._textureMatrix.multiply(scope.matrixWorld);
-
-        const rigEl = this._getLocalRig();
-        const rigAvatar = rigEl && rigEl.components && rigEl.components['aw-avatar'];
-        const hasMirrorHideHelper = !!(rigAvatar && typeof rigAvatar.setMirrorHidden === 'function');
-        const rigRoot = (!hasMirrorHideHelper && rigAvatar && typeof rigAvatar.getAvatarRoot === 'function')
-          ? rigAvatar.getAvatarRoot()
-          : null;
-        const prevRigRootVisible = rigRoot ? rigRoot.visible : true;
-
-        const prevXrEnabled = renderer.xr.enabled;
-        const prevShadowAutoUpdate = renderer.shadowMap.autoUpdate;
-        const prevRenderTarget = renderer.getRenderTarget();
-        const prevFrameVisible = this._frameGroup ? this._frameGroup.visible : true;
-        const prevUiVisible = this._uiEl && this._uiEl.object3D ? this._uiEl.object3D.visible : true;
-        const hasViewportApi = typeof renderer.getCurrentViewport === 'function' &&
-          renderer.state && typeof renderer.state.viewport === 'function';
-        const hasScissorApi = typeof renderer.getScissor === 'function' &&
-          typeof renderer.getScissorTest === 'function' &&
-          renderer.state && typeof renderer.state.scissor === 'function';
-        let prevScissorTest = false;
-
-        if (hasViewportApi) {
-          renderer.getCurrentViewport(this._savedViewport);
-        }
-        if (hasScissorApi) {
-          prevScissorTest = renderer.getScissorTest();
-          if (prevScissorTest) renderer.getScissor(this._savedScissor);
-        }
-
-        setMirrorRendering(true);
-        scope.visible = false;
-        if (this._frameGroup) this._frameGroup.visible = false;
-        if (this._uiEl && this._uiEl.object3D) this._uiEl.object3D.visible = false;
-
-        if (hasMirrorHideHelper) {
-          rigAvatar.setMirrorHidden(true);
-        } else if (rigRoot) {
-          rigRoot.visible = false;
-        }
-
-        const showProxy = !!(this._proxyEl && this._proxyEl.object3D && this._loadState === 'ready');
-        if (showProxy) {
-          this._proxyEl.object3D.visible = true;
-          this._proxyEl.object3D.updateMatrixWorld(true);
-        }
-
-        renderer.xr.enabled = false;
-        renderer.shadowMap.autoUpdate = false;
-
-        try {
-          renderer.setRenderTarget(this._renderTarget);
-          renderer.state.buffers.depth.setMask(true);
-          if (renderer.autoClear === false) renderer.clear();
-          renderer.render(scene, vCam);
-        } finally {
-          if (this._proxyEl && this._proxyEl.object3D) {
-            this._proxyEl.object3D.visible = false;
-          }
-          if (hasMirrorHideHelper) {
-            rigAvatar.setMirrorHidden(false);
-          } else if (rigRoot) {
-            rigRoot.visible = prevRigRootVisible;
-          }
-          scope.visible = true;
-          if (this._frameGroup) this._frameGroup.visible = prevFrameVisible;
-          if (this._uiEl && this._uiEl.object3D) this._uiEl.object3D.visible = prevUiVisible;
-          renderer.xr.enabled = prevXrEnabled;
-          renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
-          renderer.setRenderTarget(prevRenderTarget);
-          if (hasViewportApi) {
-            renderer.state.viewport(this._savedViewport);
-          }
-          if (hasScissorApi && prevScissorTest) {
-            renderer.state.scissor(this._savedScissor);
-          }
-          setMirrorRendering(false);
-        }
+      _syncProxyPose: function (time, delta) {
+        const proxy = this._proxyEl.object3D;
+        proxy.position.copy(this._proxyPos);
+        this._proxyCamEl.object3D.position.subVectors(this._tmpPos, this._proxyPos);
+        this._proxyCamEl.object3D.quaternion.copy(this._tmpQuat);
+        this._syncProxyHand(this._proxyLeftEl, this.data.leftHandSelector, 'left');
+        this._syncProxyHand(this._proxyRightEl, this.data.rightHandSelector, 'right');
+        proxy.updateMatrixWorld(true);
+        const avatar = this._proxyEl.components['aw-avatar'];
+        if (!avatar) return;
+        if (!this._lastPoseTime || time - this._lastPoseTime > delta + 1) avatar._hasPrevRigPos = false;
+        this._lastPoseTime = time;
+        avatar._updatePose(delta);
       }
     });
   }
@@ -1729,8 +1444,9 @@
   }
 
   return {
+    getPreloadStatus,
     MAX_CONCURRENT_LOADS,
-    MAX_DISTANT_RENDERS_PER_FRAME,
+    MAX_PRELOAD_LOADS,
     DEFAULT_PROXY_Z,
     PLINTH_HEIGHT,
     normalizeUrl,

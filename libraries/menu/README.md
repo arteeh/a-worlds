@@ -88,6 +88,8 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 | `showButton` | `boolean` | `true` | Show a compact on-screen toggle button on desktop/touch (hidden in VR). |
 | `hitClass` | `string` | `'aw-hit'` | Shared clickable class added to menu planes only while open. |
 | `openOnStart` | `boolean` | `false` | Open the menu automatically after initialization. |
+| `extensionUrl` | `string` | `'https://github.com/arteeh/a-worlds/releases'` | Where **Get extension** buttons point (`https://` only). |
+| `requireExtension` | `boolean` | `true` | Darken and disable **Saved sites** until the A-Worlds Helper extension trusts the site, because sites saved without it would not follow the visitor to other worlds. Set to `false` for standalone use. |
 
 ## Scene DOM events (bubbling)
 
@@ -115,6 +117,14 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 - `getSites(): Site[]` — Returns shallow copies of saved sites.
 - `addCurrentPage(): Site | null` — Saves `window.location.href` using the linked same-origin manifest name, document title or hostname when served over `https://`.
 - `placePortal(idOrUrlOrObj): boolean` — With shared portals, asks who can see it. Otherwise closes the menu first and emits `aw-portal-place` with `{ url, title }`.
+
+When `requireExtension` is on and the extension does not trust the site, the Saved sites tab shows an **Install the browser extension to save sites across worlds.** banner with **Get extension**, darkened **+ Save this site** / **+ Add site** buttons and an **Extension required** placeholder. Link cards in custom panels disable **Save** the same way.
+
+### Extension helpers
+
+- `isExtensionTrusted(): boolean` — Whether `window.AWorldsClient` reports a trusted extension connection.
+- `getExtensionUrl(): string` — The validated `extensionUrl`.
+- `openExtensionInstall(): boolean` — Opens `extensionUrl` in a new tab (`noopener,noreferrer`) on desktop and mobile. In VR it shows a small modal with the address instead. Emits `aw-menu-extension-install` `{ url, inXr }`.
 
 ### Theming
 
@@ -146,7 +156,9 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 Supported reusable `Widget` types (available in both panels and modals):
 
 - `heading` — Section header (`{ text }`).
-- `text` — Wrapped body/status card (`{ text, tone?: 'muted' | 'info' | 'warn' | 'danger' | 'success' }`).
+- `text` — Wrapped body/status card (`{ text, tone?: 'muted' | 'info' | 'warn' | 'danger' | 'success' | 'accent' | 'disabled' }`).
+- `banner` — Rounded notice card with an accent bar, bold text, optional subtitle and an optional action button on the right (`{ id?, text, subtitle?, tone?: 'info' | 'warn' | 'danger' | 'accent' | 'success' | 'disabled', actionLabel?, actionVariant?, disabled?, onAction?: (menu) => void }`).
+- `profile-card` — Profile header drawn on the canvas: 128 px cover-cropped banner image, 80 px round profile picture with a dark ring overlapping the banner, bold name, optional status pill, wrapped bio and up to three link lines (`{ id?, name, about?, bannerUrl?, pictureUrl?, statusBadge?, statusTone?, links?, disabled? }`). Images load with `crossOrigin = 'anonymous'` into a bounded per-menu cache (24 entries) and redraw when ready. Missing, failing or non-CORS images fall back to a gradient banner and a neutral silhouette.
 - `button` — Action button (`{ id?, label, variant?: 'primary' | 'secondary' | 'danger' | 'ghost', disabled?, onClick }`).
 - `button-row` — Weighted multi-button row (`{ buttons: [{ id?, label, variant?, weight?, disabled?, onClick }] }`).
 - `toggle` — Sliding pill switch (`{ id?, label, description?, variant?, value, disabled?, onChange }`).

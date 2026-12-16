@@ -27,6 +27,17 @@
   const MSG_ID_REPLY = 'aw-identity:reply';
   const MSG_ID_STATUS = 'aw-identity:status';
   const MSG_ID_PEER_CONTACT_UPDATE = 'aw-identity:peer-contact-update';
+  const MSG_ID_ACCOUNT_GET = 'aw-identity:account-get';
+  const ACCOUNT_MUTATIONS = {
+    'aw-identity:account-create': 'aw-ext:account-create',
+    'aw-identity:account-publish-profile': 'aw-ext:account-publish-profile',
+    'aw-identity:account-refresh-profile': 'aw-ext:account-refresh-profile',
+    'aw-identity:account-unlink-profile': 'aw-ext:account-unlink-profile',
+    'aw-identity:account-accept-friend': 'aw-ext:account-accept-friend',
+    'aw-identity:account-decline-friend': 'aw-ext:account-decline-friend',
+    'aw-identity:account-remove-friend': 'aw-ext:account-remove-friend',
+    'aw-identity:account-delete': 'aw-ext:account-delete'
+  };
 
   const KNOWN_CAPABILITIES = ['avatar', 'preferences', 'savedSites', 'destination'];
   const NONCE_RE = /^[0-9a-f]{32}$/;
@@ -235,6 +246,34 @@
         peerId: data.peerId,
         direction: data.direction,
         label: data.label
+      });
+      return;
+    }
+    if (data.type === MSG_ID_ACCOUNT_GET) {
+      forwardIdentityRequest(data, 'aw-ext:account-get', {});
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(ACCOUNT_MUTATIONS, data.type)) {
+      if (data.version !== PROTOCOL_VERSION) return;
+      if (typeof data.requestId !== 'string' || !NONCE_RE.test(data.requestId)) return;
+      if (!hasUserGesture()) {
+        postToPage({
+          type: MSG_ID_REPLY,
+          version: PROTOCOL_VERSION,
+          requestId: data.requestId,
+          status: 'gesture-required',
+          reason: 'User interaction required.'
+        });
+        return;
+      }
+      forwardIdentityRequest(data, ACCOUNT_MUTATIONS[data.type], {
+        profile: data.profile && typeof data.profile === 'object' ? data.profile : null,
+        relays: Array.isArray(data.relays) || typeof data.relays === 'string' ? data.relays : undefined,
+        existingKey: typeof data.existingKey === 'string' ? data.existingKey : '',
+        existingKeyMode: data.existingKeyMode === 'imported' ? 'imported' : 'readonly',
+        keyId: typeof data.keyId === 'string' ? data.keyId : null,
+        nickname: typeof data.nickname === 'string' ? data.nickname : '',
+        confirm: data.confirm === 'delete-account' ? 'delete-account' : null
       });
       return;
     }

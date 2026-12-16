@@ -8,7 +8,7 @@ Standalone spatial voice and local safety controls for [A-Frame 1.8.0](https://a
 - **Audio-only per-peer WebRTC:** creates independent audio-only `RTCPeerConnection` instances signaled over `AWorldsRoom` (`kind: 'voice'`) with strict validation (`<= 12 KiB` audio-only SDP, trickled ICE, bounded backpressure retry).
 - **Relay-only fail-closed:** reads local `iceServers` and `iceTransportPolicy` from `easyrtc.getPeerConnectionByUserId(id).getConfiguration()` without transmitting server config. When `iceTransportPolicy: 'relay'` (or `relayOnly`) is active, voice inherits `'relay'`, filters ICE candidates to `typ relay`, and **fails closed** (refusing to open a voice connection) if TURN servers or EasyRTC config are unavailable.
 - **Spatial audio:** HRTF `PannerNode` + `GainNode` distance attenuation driven by `#camera` and remote peer rigs.
-- **Local safety & `aw-menu` "People" panel:** inline **Hear others** and **Personal space** toggles, inline segmented **Microphone** (`Off | Push-to-talk | On`) and **Avatars** (`All | Robots | Hidden`) controls (synced with `AWorldsClient` when available), and positive per-person controls (**Hear voice**, **Show avatar**, **Block person**). Coordinates rig hiding via the `aw-safety-hidden` attribute without revealing unposed legacy rigs.
+- **Local safety & `aw-menu` "People" panel:** inline **Hear others** and **Personal space** toggles, inline segmented **Microphone** (`Off | Push-to-talk | On`) and **Avatars** (`All | Default | Hidden`) controls (synced with `AWorldsClient` when available), and positive per-person controls (**Hear voice**, **Show avatar**, **Block person**). Coordinates rig hiding via the `aw-safety-hidden` attribute without revealing unposed legacy rigs.
 
 ## Minimal example
 
@@ -36,7 +36,7 @@ Load `libraries/voice/voice.js` after A-Frame (and alongside `presence.js` and `
 | `pttXrButton` | `string` | `'xbutton'` | XR button event prefix (`<btn>down` / `<btn>up`). |
 | `personalSpace` | `boolean` | `true` | Hide remote rigs that come closer than `personalSpaceRadius`. |
 | `personalSpaceRadius` | `number` | `0.85` | Personal space radius in meters (with 0.12 m exit hysteresis). |
-| `avatarFilter` | `string` | `'all'` | Remote avatar mode: `'all'`, `'fallback'` (built-in robot), or `'hidden'`. |
+| `avatarFilter` | `string` | `'all'` | Remote avatar mode: `'all'`, `'fallback'` (built-in default avatar, labelled **Default** in the People tab), or `'hidden'`. |
 | `relayOnly` | `boolean` | `false` | Require `iceTransportPolicy: 'relay'` + TURN servers (fail closed if unavailable). |
 | `refDistance` | `number` | `1.0` | Spatial audio reference distance in meters. |
 | `maxDistance` | `number` | `20.0` | Distance beyond which remote audio attenuates to silence. |

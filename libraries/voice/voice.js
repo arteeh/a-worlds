@@ -2023,14 +2023,10 @@
         ? identity.getPeerDisplayName(pid)
         : (info && info.displayName) || null;
       const profile = info && info.profile && info.profile.verified ? info.profile : null;
-      const monogramFn = root.AWorldsIdentity && root.AWorldsIdentity.protocol && root.AWorldsIdentity.protocol.profileMonogram;
-      const monogram = profile && profile.name
-        ? '[' + (typeof monogramFn === 'function' ? monogramFn(profile.name, info.keyId) : profile.name.slice(0, 2).toUpperCase()) + '] '
-        : '';
 
       if (resolvedName) {
         return {
-          label: monogram + resolvedName,
+          label: resolvedName,
           info,
           profile
         };
@@ -2187,7 +2183,7 @@
           value: this._avatarFilter,
           options: [
             { value: 'all', label: 'All' },
-            { value: 'fallback', label: 'Robots' },
+            { value: 'fallback', label: 'Default' },
             { value: 'hidden', label: 'Hidden' }
           ],
           onChange: function (mode) { self.setAvatarFilter(mode); }

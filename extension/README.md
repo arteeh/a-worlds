@@ -16,10 +16,10 @@ Opt-in Chrome Manifest V3 extension that keeps your local GLB/VRM avatar, moveme
 | `manifest.json` | MV3 manifest (`optional_host_permissions: ["https://*/*"]`, no global content scripts). |
 | `worker.js` | MV3 module service worker; sets `chrome.storage.local` to `TRUSTED_CONTEXTS`, wires `keystore.js` and `avatar-store.js`, and reconciles scripts on startup and permission removal. |
 | `content.js` | Self-contained `ISOLATED`-world bridge for `window.postMessage` (`aw-client:*` and `aw-identity:*`), top window only, idempotent, with trusted user-gesture guard for mutations. |
-| `popup.html`, `popup.css`, `popup.js` | Minimal background-helper popup UI for current-site trust, guest mode, pending friend requests, and collapsed sections for trusted sites & lists, account & public profile, and backup & reset. |
+| `popup.html`, `popup.css`, `popup.js` | Minimal storage and trust helper: current-site trust, guest mode, a hint that account, profile, avatars, saved sites and settings live in the in-world menu, a friend-request alert (only when requests are pending), and collapsed **Trusted sites & lists** and **Backup & reset** sections. The popup body is the scroll container (max 500 px tall, `overflow-y: scroll`, `scrollbar-gutter: stable`) and always reserves its scrollbar, so opening a section never changes the popup width or shifts the layout. |
 | `lib/avatar-store.js` | IndexedDB (`aw-avatar-store`) and in-memory store keyed by `sha256` for ordered local GLB/VRM avatar binaries with no central size cap. |
 | `lib/protocol.js` | Protocol constants, HTTPS/no-credentials URL validation, binary avatar selection sanitizer, exact-origin & sender checks, mutation parsing. |
-| `lib/state.js` | Pure local state model (schema v6: lightweight avatar metadata with optional public `https://` `url` for hosted avatars, full in-game preferences including `showPortals`, `personalSpaceEnabled`, and `avatarFilter`, saved sites, per-origin grants, guest mode, contacts, export/import/delete, and backward-compatible migration from schemas 1–5). |
+| `lib/state.js` | Pure local state model (schema v7: lightweight avatar metadata with optional public `https://` `url` for hosted avatars, full in-game preferences including `showPortals`, `personalSpaceEnabled`, and `avatarFilter`, saved sites, per-origin grants, guest mode, contacts, export/import/delete, and backward-compatible migration from schemas 1–6; hosted avatars saved by sites are appended, never promoted to `#1`; profiles still on the old 20 MiB peer-avatar default move to the new 100 MiB default). |
 | `lib/controller.js` | Serialized worker orchestration for page requests, gesture-guarded mutations (`update-preferences`, `add-saved-site`, `remove-saved-site`, `upload-avatar-chunk`, `add-avatar`, `add-avatar-url`, `remove-avatar`, `reorder-avatars`, `clear-avatars`, `set-avatar`, `clear-avatar`), and cross-tab broadcasts. |
 
 ## Install unpacked in Chrome
@@ -28,7 +28,7 @@ Opt-in Chrome Manifest V3 extension that keeps your local GLB/VRM avatar, moveme
 2. Click **Load unpacked** and select the `extension/` folder.
 3. Pin **A-Worlds Helper** in the toolbar.
 4. Open an `https://` A-Worlds site (e.g. `https://arteeh.com/`), click the toolbar icon, and click **Trust this site**.
-5. Open the in-game menu (**M**) → **Avatars** → **Choose GLB/VRM file** to select a local `.glb` or `.vrm` file (or **Use guest** to revert to the floating robot head).
+5. Open the in-game menu (**M**) → **Avatars** → **+ Add avatar (GLB/VRM)** to select a local `.glb` or `.vrm` file (or **Use default** to clear the list and wear the built-in default avatar).
 
 ## Site-to-client protocol (`version: 1`)
 
@@ -80,24 +80,24 @@ All messages use `window.postMessage(payload, window.location.origin)` on the **
 
 - Webpages cannot trigger `chrome.permissions.request` or modify grants.
 - Exact origin **including port** is enforced in both the worker (`sender.frameId === 0`, `sender.url`, `sender.origin`) and `content.js` (`window.location.origin`), even when Chrome's host match pattern spans ports on the same hostname.
-- **Revoke** or external removal in `chrome://extensions` pushes `status: 'revoked'` to live tabs (immediately revoking avatar `blob:` URLs and triggering guest robot fallback) and removes unused scripts and host permissions.
+- **Revoke** or external removal in `chrome://extensions` pushes `status: 'revoked'` to live tabs (immediately revoking avatar `blob:` URLs and falling back to the built-in default avatar) and removes unused scripts and host permissions.
 - **Guest mode** pauses sharing across all origins, pushes `status: 'revoked'` to connected tabs, and replies `'denied'` to new requests.
 - **Export / Import / Delete:** JSON backups exclude your account key and binary avatar file, and importing a backup never grants browser host permissions or imports legacy HTTPS avatar URLs. **Delete all local data** revokes connected tabs, unregisters all scripts, removes optional host permissions, and clears `chrome.storage.local`, the identity keystore, and the avatar IndexedDB store.
 
 ## Account and friends (opt-in)
 
-Choose **Account → Create account** in the toolbar popup. This account lives only in this browser profile. Uninstalling or clearing the extension can lose it permanently. Update an unpacked installation in its original folder and use **Reload** in Chrome; do not uninstall it. A JSON export is not an account backup.
+Open the in-world menu (**M** or left **Y**) → **Account** → **Create account** on a trusted site. This account lives only in this browser profile. Uninstalling or clearing the extension can lose it permanently. Update an unpacked installation in its original folder and use **Reload** in Chrome; do not uninstall it. A JSON export is not an account backup.
 
 **Sign out** switches all tabs to Guest without deleting your friends or settings. **Sign in** resumes access only for approved sites. Revoke a single site on its own. **Privacy → Permanent deletion** is separate and requires confirmation.
 
-- **Non-extractable ECDSA P-256 key:** Generated on demand from the popup **Account** tab and persisted in extension `IndexedDB` (`aw-identity-keys`). Private keys are created with `extractable: false` and never exported.
+- **Non-extractable ECDSA P-256 key:** Generated on demand from the in-world **Account** tab and persisted in extension `IndexedDB` (`aw-identity-keys`). Private keys are created with `extractable: false` and never exported.
 - **Typed signing only (no arbitrary signing):** The worker constructs a domain-separated, newline-delimited payload binding the **verified Chrome sender origin**, both peer IDs (`signerPeerId`, `challengerPeerId`), a 32-hex random `nonce`, `issuedAt`, `expiresAt` (max 120 s), and `keyId`. Signer-side replay protection and rate limiting are enforced.
-- **Trusted popup contact approval & zero contacts enumeration:** Accepted friend public keys stay inside extension storage and are never sent as a list to webpages. The worker only checks contact membership after independently verifying a peer's fresh, origin-bound ECDSA proof, and only pushes contact add/remove updates to tabs that already verified that peer.
+- **Gesture-gated contact approval, no contact keys for pages:** Accepted friend public keys stay inside extension storage. Only a site the user explicitly trusted receives friend summaries (`keyId`, nickname, date added) for the in-world Account tab; contact changes there need a trusted user gesture. The worker only checks contact membership after independently verifying a peer's fresh, origin-bound ECDSA proof, and only pushes contact add/remove updates to tabs that already verified that peer.
 - **Immediate teardown:** Enabling **Guest**, revoking a site, deleting the local key, or clicking **Delete all local data** immediately disables signing and pushes `active: false` to connected tabs.
 
 ## Two-site check
 
-1. Load the unpacked extension in a clean Chrome profile. Open Hub and Greenhouse and verify guest robots and unchanged controls.
-2. Trust Hub in the toolbar popup. Open **M → Avatars → Choose GLB/VRM file** and pick a local `.glb` or `.vrm`. Check the model in the mirror. Greenhouse should still use the guest robot until trusted.
+1. Load the unpacked extension in a clean Chrome profile. Open Hub and Greenhouse and verify the built-in default avatars and unchanged controls.
+2. Trust Hub in the toolbar popup. Open **M → Avatars → Choose GLB/VRM file** and pick a local `.glb` or `.vrm`. Check the model in the mirror. Greenhouse should still use the built-in default avatar until trusted.
 3. Save Hub from **M → Saved sites**. Trust Greenhouse once in the toolbar popup. Verify the selected local avatar and **M → Saved sites** sync across both trusted sites automatically.
-4. Toggle **Guest** and verify both sites revert to the floating robot head. Turn it off, revoke Greenhouse only, and reload Hub. Hub should retain the selected local avatar. Click **Use guest** in Hub and verify it reverts everywhere.
+4. Toggle **Guest** and verify both sites revert to the built-in default avatar. Turn it off, revoke Greenhouse only, and reload Hub. Hub should retain the selected local avatar. Click **Use default** in Hub and verify it reverts everywhere.

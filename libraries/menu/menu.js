@@ -21,6 +21,10 @@
   const SCROLL_WHEEL_LINE_PX = 32;
   const CLICK_DEDUPE_MS = 45;
   const KB_GAP_M = 0.035;
+  const DEFAULT_EXTENSION_URL = 'https://github.com/arteeh/a-worlds/releases';
+  const MAX_CACHED_IMAGES = 24;
+  const PROFILE_BANNER_H = 128;
+  const PROFILE_AVATAR_D = 80;
 
   const FONT_SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
   const FONT_MONO = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
@@ -832,7 +836,38 @@
     if (tone === 'info') {
       return { bg: c.infoSoft, border: c.infoBorder, text: c.infoText };
     }
+    if (tone === 'accent') {
+      return { bg: c.accentSoft, border: c.accentBorder, text: c.accentText };
+    }
+    if (tone === 'disabled') {
+      return { bg: c.disabledBg, border: c.disabledBorder, text: c.disabledText };
+    }
     return { bg: c.surface, border: c.surfaceBorder, text: c.muted };
+  }
+
+  function drawCoverImage(ctx, img, x, y, w, h) {
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (!iw || !ih || w <= 0 || h <= 0) {
+      return false;
+    }
+    const scale = Math.max(w / iw, h / ih);
+    const sw = w / scale;
+    const sh = h / scale;
+    const sx = (iw - sw) / 2;
+    const sy = (ih - sh) / 2;
+    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+    return true;
+  }
+
+  function formatLinkLabel(url) {
+    try {
+      const parsed = new URL(url);
+      const path = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : '';
+      return parsed.host + path;
+    } catch (_err) {
+      return String(url || '');
+    }
   }
 
   if (typeof AFRAME === 'undefined' || !AFRAME || typeof AFRAME.registerComponent !== 'function') {
@@ -848,7 +883,9 @@
       toggleKey: { type: 'string', default: 'm' },
       showButton: { type: 'boolean', default: true },
       hitClass: { type: 'string', default: 'aw-hit' },
-      openOnStart: { type: 'boolean', default: false }
+      openOnStart: { type: 'boolean', default: false },
+      extensionUrl: { type: 'string', default: DEFAULT_EXTENSION_URL },
+      requireExtension: { type: 'boolean', default: true }
     },
 
     init: function () {
@@ -899,6 +936,7 @@
       this._suspendedLookControls = [];
       this._suspendedWasdControls = [];
       this._savedTouchAction = null;
+      this._imageCache = new Map();
 
       this._storage = createSafeStorage(global, this.data.storageKey);
       this.storageAvailable = this._storage.isAvailable();
@@ -1026,6 +1064,339 @@
       this._detachCanvasListeners();
       this._removeHudButton();
       this._destroyEntities();
+      this._clearImageCache();
+    },
+
+    isExtensionTrusted: function () {
+      const client = global.AWorldsClient;
+      if (client && typeof client.getState === 'function') {
+        try {
+          const st = client.getState();
+          if (st && st.trusted) {
+            return true;
+          }
+        } catch (_err) {
+          return this._syncedWithClient;
+        }
+      }
+      return this._syncedWithClient;
+    },
+
+    getExtensionUrl: function () {
+      const check = normalizeHttpsUrl(this.data.extensionUrl || DEFAULT_EXTENSION_URL, false);
+      return check.ok ? check.url : DEFAULT_EXTENSION_URL;
+    },
+
+    openExtensionInstall: function () {
+      const url = this.getExtensionUrl();
+      this._emitSceneEvent('aw-menu-extension-install', { url, inXr: this._isInXr() });
+      if (!this._isInXr() && typeof global.open === 'function') {
+        try {
+          global.open(url, '_blank', 'noopener,noreferrer');
+          return true;
+        } catch (_err) {
+          this._setStatus('Could not open ' + url, 'warn');
+        }
+      }
+      const self = this;
+      this.openModal({
+        id: 'extension-install',
+        title: 'Get the browser extension',
+        subtitle: 'Open this address in your browser:',
+        width: 720,
+        items: [
+          { type: 'text', text: url, tone: 'info' },
+          { type: 'text', text: 'It keeps your avatars, saved sites, settings and account across worlds.' }
+        ],
+        actions: [{
+          id: 'extension-install-close',
+          label: 'Close',
+          variant: 'primary',
+          onClick: function () {
+            self.closeModal('close');
+          }
+        }]
+      });
+      return false;
+    },
+
+    _clearImageCache: function () {
+      if (!this._imageCache) {
+        return;
+      }
+      this._imageCache.forEach(function (entry) {
+        if (entry && entry.img) {
+          entry.img.onload = null;
+          entry.img.onerror = null;
+        }
+      });
+      this._imageCache.clear();
+    },
+
+    _getCachedImage: function (url) {
+      if (typeof url !== 'string' || !/^https:\/\//i.test(url) || url.length > MAX_URL_LENGTH) {
+        return null;
+      }
+      if (!this._imageCache) {
+        this._imageCache = new Map();
+      }
+      const existing = this._imageCache.get(url);
+      if (existing) {
+        return existing.status === 'loaded' ? existing.img : null;
+      }
+      if (typeof global.Image !== 'function') {
+        return null;
+      }
+      if (this._imageCache.size >= MAX_CACHED_IMAGES) {
+        const oldestKey = this._imageCache.keys().next().value;
+        const oldest = this._imageCache.get(oldestKey);
+        if (oldest && oldest.img) {
+          oldest.img.onload = null;
+          oldest.img.onerror = null;
+        }
+        this._imageCache.delete(oldestKey);
+      }
+      const img = new global.Image();
+      const entry = { img, status: 'loading' };
+      this._imageCache.set(url, entry);
+      const self = this;
+      img.crossOrigin = 'anonymous';
+      img.decoding = 'async';
+      img.onload = function () {
+        entry.status = 'loaded';
+        self._markDirty(true, false);
+      };
+      img.onerror = function () {
+        entry.status = 'error';
+        self._markDirty(true, false);
+      };
+      img.src = url;
+      return null;
+    },
+
+    _layoutBanner: function (ctx, item, w) {
+      const hasAction = Boolean(item.actionLabel);
+      let btnW = 0;
+      if (hasAction) {
+        ctx.font = '600 19px ' + this._theme.fonts.sans;
+        btnW = Math.max(150, Math.min(Math.round(w * 0.42), Math.ceil(measureTextWidth(ctx, String(item.actionLabel))) + 44));
+      }
+      const textX = 30;
+      const textW = Math.max(120, w - textX - 18 - (hasAction ? btnW + 18 : 0));
+      ctx.font = '700 20px ' + this._theme.fonts.sans;
+      const titleLines = wrapTextLines(ctx, item.text || item.label || '', textW, 2);
+      let subLines = [];
+      const sub = item.subtitle || item.description || '';
+      if (sub) {
+        ctx.font = '500 17px ' + this._theme.fonts.sans;
+        subLines = wrapTextLines(ctx, sub, textW, 2);
+      }
+      const contentH = titleLines.length * 26 + (subLines.length > 0 ? 6 + subLines.length * 22 : 0);
+      const h = Math.max(hasAction ? 76 : 60, contentH + 36);
+      return { h, btnW, textX, textW, titleLines, subLines };
+    },
+
+    _drawBannerCard: function (ctx, item, x, y, w, layout, regionId) {
+      const r = this._theme.radii;
+      const b = this._theme.borders;
+      const tone = item.tone || 'info';
+      const tc = resolveToneColors(this._theme, tone);
+      const lay = layout || this._layoutBanner(ctx, item, w);
+      const h = lay.h;
+      fillRoundRect(ctx, x, y, w, h, r.card, tc.bg, tc.border, b.normal);
+      fillRoundRect(ctx, x + 10, y + 14, 5, h - 28, 3, tc.text);
+
+      const contentH = lay.titleLines.length * 26 + (lay.subLines.length > 0 ? 6 + lay.subLines.length * 22 : 0);
+      let ty = y + (h - contentH) / 2 + 13;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = tone === 'disabled' ? tc.text : this._theme.colors.text;
+      ctx.font = '700 20px ' + this._theme.fonts.sans;
+      for (let i = 0; i < lay.titleLines.length; i++) {
+        ctx.fillText(lay.titleLines[i], x + lay.textX, ty);
+        ty += 26;
+      }
+      if (lay.subLines.length > 0) {
+        ty += 4;
+        ctx.fillStyle = tc.text;
+        ctx.font = '500 17px ' + this._theme.fonts.sans;
+        for (let i = 0; i < lay.subLines.length; i++) {
+          ctx.fillText(lay.subLines[i], x + lay.textX, ty);
+          ty += 22;
+        }
+      }
+
+      if (item.actionLabel) {
+        const btnH = 48;
+        this._drawButton(ctx, 'main', {
+          id: regionId,
+          x: x + w - 16 - lay.btnW,
+          y: y + Math.round((h - btnH) / 2),
+          w: lay.btnW,
+          h: btnH,
+          label: String(item.actionLabel),
+          fontSize: 19,
+          variant: item.actionVariant || (tone === 'danger' ? 'danger' : 'primary'),
+          disabled: Boolean(item.disabled),
+          action: 'custom-banner-action',
+          payload: item
+        });
+      }
+      return h;
+    },
+
+    _layoutProfileCard: function (ctx, item, w) {
+      const pad = 24;
+      const aboutW = w - pad * 2;
+      let aboutLines = [];
+      if (item.about) {
+        ctx.font = '400 19px ' + this._theme.fonts.sans;
+        aboutLines = wrapTextLines(ctx, item.about, aboutW, 3);
+      }
+      const links = Array.isArray(item.links) ? item.links.filter(function (l) { return typeof l === 'string' && l; }).slice(0, 3) : [];
+      const infoTop = PROFILE_BANNER_H + PROFILE_AVATAR_D / 2 + 20;
+      let h = infoTop;
+      if (aboutLines.length > 0) {
+        h += aboutLines.length * 26;
+      }
+      if (links.length > 0) {
+        h += 6 + links.length * 24;
+      }
+      h += 18;
+      return { h: Math.max(h, PROFILE_BANNER_H + PROFILE_AVATAR_D / 2 + 26), pad, aboutLines, links, infoTop };
+    },
+
+    _drawProfileCard: function (ctx, item, x, y, w, layout) {
+      const c = this._theme.colors;
+      const r = this._theme.radii;
+      const b = this._theme.borders;
+      const lay = layout || this._layoutProfileCard(ctx, item, w);
+      const h = lay.h;
+      const disabled = Boolean(item.disabled);
+
+      ctx.save();
+      if (disabled) {
+        ctx.globalAlpha = 0.45;
+      }
+      fillRoundRect(ctx, x, y, w, h, r.card, c.surface, null);
+
+      ctx.save();
+      roundRectPath(ctx, x, y, w, h, r.card);
+      ctx.clip();
+      const bannerImg = this._getCachedImage(item.bannerUrl);
+      let bannerDrawn = false;
+      if (bannerImg) {
+        try {
+          bannerDrawn = drawCoverImage(ctx, bannerImg, x, y, w, PROFILE_BANNER_H);
+        } catch (_err) {
+          bannerDrawn = false;
+        }
+      }
+      if (!bannerDrawn) {
+        const grad = ctx.createLinearGradient(x, y, x + w, y + PROFILE_BANNER_H);
+        grad.addColorStop(0, c.accent);
+        grad.addColorStop(0.55, c.surfaceElevated);
+        grad.addColorStop(1, c.backPlane);
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, w, PROFILE_BANNER_H);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+        for (let i = 0; i < 6; i++) {
+          ctx.beginPath();
+          ctx.arc(x + w * (0.15 + i * 0.16), y + PROFILE_BANNER_H * (i % 2 === 0 ? 0.3 : 0.75), 34 + (i % 3) * 14, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      const shade = ctx.createLinearGradient(0, y + PROFILE_BANNER_H - 40, 0, y + PROFILE_BANNER_H);
+      shade.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      shade.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(x, y + PROFILE_BANNER_H - 40, w, 40);
+      ctx.restore();
+
+      roundRectPath(ctx, x, y, w, h, r.card);
+      ctx.strokeStyle = c.surfaceBorder;
+      ctx.lineWidth = b.normal;
+      ctx.stroke();
+
+      const radius = PROFILE_AVATAR_D / 2;
+      const cx = x + lay.pad + radius;
+      const cy = y + PROFILE_BANNER_H;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 5, 0, Math.PI * 2);
+      ctx.fillStyle = c.backPlane;
+      ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.clip();
+      const picImg = this._getCachedImage(item.pictureUrl);
+      let picDrawn = false;
+      if (picImg) {
+        try {
+          picDrawn = drawCoverImage(ctx, picImg, cx - radius, cy - radius, PROFILE_AVATAR_D, PROFILE_AVATAR_D);
+        } catch (_err) {
+          picDrawn = false;
+        }
+      }
+      if (!picDrawn) {
+        ctx.fillStyle = c.surfaceElevated;
+        ctx.fillRect(cx - radius, cy - radius, PROFILE_AVATAR_D, PROFILE_AVATAR_D);
+        ctx.fillStyle = c.dim;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 10, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, cy + 34, 28, Math.PI, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 1, 0, Math.PI * 2);
+      ctx.strokeStyle = c.surfaceBorder;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      const nameX = x + lay.pad + PROFILE_AVATAR_D + 18;
+      const rowY = y + PROFILE_BANNER_H + 28;
+      let pillW = 0;
+      if (item.statusBadge) {
+        const tc = resolveToneColors(this._theme, item.statusTone || 'success');
+        ctx.font = '600 15px ' + this._theme.fonts.sans;
+        pillW = Math.ceil(measureTextWidth(ctx, String(item.statusBadge))) + 26;
+        const pillX = x + w - lay.pad - pillW;
+        fillRoundRect(ctx, pillX, rowY - 15, pillW, 30, r.pill, tc.bg, tc.border, 1);
+        ctx.fillStyle = tc.text;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(item.statusBadge), pillX + pillW / 2, rowY + 1);
+      }
+      ctx.fillStyle = c.text;
+      ctx.font = '700 26px ' + this._theme.fonts.sans;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const nameMaxW = x + w - lay.pad - (pillW ? pillW + 14 : 0) - nameX;
+      ctx.fillText(truncateText(ctx, item.name || '', Math.max(60, nameMaxW)), nameX, rowY);
+
+      let ty = y + lay.infoTop + 13;
+      if (lay.aboutLines.length > 0) {
+        ctx.fillStyle = c.muted;
+        ctx.font = '400 19px ' + this._theme.fonts.sans;
+        for (let i = 0; i < lay.aboutLines.length; i++) {
+          ctx.fillText(lay.aboutLines[i], x + lay.pad, ty);
+          ty += 26;
+        }
+      }
+      if (lay.links.length > 0) {
+        ty += 6;
+        ctx.fillStyle = c.accentText;
+        ctx.font = '500 16px ' + this._theme.fonts.mono;
+        for (let i = 0; i < lay.links.length; i++) {
+          ctx.fillText(truncateText(ctx, formatLinkLabel(lay.links[i]), w - lay.pad * 2), x + lay.pad, ty - 1);
+          ty += 24;
+        }
+      }
+      ctx.restore();
+      return h;
     },
 
     getTheme: function () {
@@ -3851,6 +4222,16 @@
         }
         return;
       }
+      if (action === 'custom-banner-action') {
+        if (payload && !payload.disabled && typeof payload.onAction === 'function') {
+          payload.onAction(this);
+        }
+        this._markDirty(true, false);
+        if (this.isOpen) {
+          this._renderMain();
+        }
+        return;
+      }
       if (action === 'custom-button') {
         if (payload && typeof payload.onClick === 'function') {
           payload.onClick(this);
@@ -4309,7 +4690,7 @@
       ctx.stroke();
 
       if (this._activePanelId === 'saved-sites') {
-        if (this._mode === 'list') {
+        if (this._mode === 'list' || (this.data.requireExtension && !this.isExtensionTrusted())) {
           this._renderSavedSitesList(ctx);
         } else {
           this._renderSiteForm(ctx);
@@ -4405,7 +4786,75 @@
       });
     },
 
+    _renderSavedSitesLocked: function (ctx) {
+      const c = this._theme.colors;
+      const r = this._theme.radii;
+      const sp = this._theme.spacing;
+      this._scrollY = 0;
+      this._maxScrollY = 0;
+      const contentW = MAIN_CANVAS_W - sp.padX * 2;
+      this._beginContentClip(ctx);
+      const self = this;
+      const bannerItem = {
+        id: 'saved-sites-extension',
+        tone: 'info',
+        text: 'Install the browser extension to save sites across worlds.',
+        actionLabel: 'Get extension',
+        onAction: function () {
+          self.openExtensionInstall();
+        }
+      };
+      let y = CONTENT_TOP + sp.padY;
+      y += this._drawBannerCard(ctx, bannerItem, sp.padX, y, contentW, null, 'saved-sites-banner') + 16;
+
+      this._drawButton(ctx, 'main', {
+        id: 'btn-save-current',
+        x: sp.padX,
+        y,
+        w: 248,
+        h: 52,
+        label: '+ Save this site',
+        fontSize: 20,
+        variant: 'primary',
+        disabled: true,
+        action: 'save-current'
+      });
+      this._drawButton(ctx, 'main', {
+        id: 'btn-open-add',
+        x: sp.padX + 260,
+        y,
+        w: 204,
+        h: 52,
+        label: '+ Add site',
+        fontSize: 20,
+        variant: 'secondary',
+        disabled: true,
+        action: 'open-add'
+      });
+      y += 52 + 16;
+
+      fillRoundRect(ctx, sp.padX, y, contentW, 120, r.card, c.disabledBg, c.disabledBorder, this._theme.borders.normal);
+      ctx.setLineDash([8, 8]);
+      roundRectPath(ctx, sp.padX + 8, y + 8, contentW - 16, 104, r.small);
+      ctx.strokeStyle = c.disabledBorder;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = c.dim;
+      ctx.font = '600 22px ' + this._theme.fonts.sans;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Extension required', sp.padX + contentW / 2, y + 48);
+      ctx.font = '500 17px ' + this._theme.fonts.sans;
+      ctx.fillText('Saved sites follow you between worlds once the extension trusts this site.', sp.padX + contentW / 2, y + 80);
+      this._endContentClip(ctx);
+    },
+
     _renderSavedSitesList: function (ctx) {
+      if (this.data.requireExtension && !this.isExtensionTrusted()) {
+        this._renderSavedSitesLocked(ctx);
+        return;
+      }
       const c = this._theme.colors;
       const r = this._theme.radii;
       const sp = this._theme.spacing;
@@ -4742,6 +5191,14 @@
           rowH = h.sortable;
         } else if (type === 'link') {
           rowH = h.link;
+        } else if (type === 'banner') {
+          const bLay = this._layoutBanner(ctx, raw, containerW);
+          rowH = bLay.h;
+          meta = bLay;
+        } else if (type === 'profile-card') {
+          const pLay = this._layoutProfileCard(ctx, raw, containerW);
+          rowH = pLay.h;
+          meta = pLay;
         }
 
         rows.push({ index: idx, item: raw, type, offsetY: cursorY, h: rowH, meta });
@@ -5659,6 +6116,10 @@
               payload: item
             });
           }
+        } else if (type === 'banner') {
+          this._drawBannerCard(ctx, item, containerX, rowY, containerW, entry.meta, idPrefix + '-banner-' + (item.id || j));
+        } else if (type === 'profile-card') {
+          this._drawProfileCard(ctx, item, containerX, rowY, containerW, entry.meta);
         } else if (type === 'link') {
           fillRoundRect(ctx, containerX, rowY, containerW, rowH, r.card, c.surface, c.surfaceBorder, b.normal);
           const hasPortals = Boolean(this.el.components['aw-portals']);
@@ -5703,6 +6164,7 @@
             label: 'Save',
             fontSize: 19,
             variant: 'secondary',
+            disabled: this.data.requireExtension && !this.isExtensionTrusted(),
             action: 'custom-link-save',
             payload: item
           });

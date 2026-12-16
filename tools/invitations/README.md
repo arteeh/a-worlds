@@ -2,7 +2,7 @@
 
 Opt-in standalone Node CLI and isolated server-side admission middleware for [issue #21](https://github.com/arteeh/a-worlds/issues/21).
 
-> **Prototype status:** This package is a locally tested prototype. It is **not** deployed to `arteeh.com`, `greenhouse.arteeh.com`, or `multiplayer.arteeh.com`, and it does **not** alter public rooms.
+> **Prototype status:** This package is a locally tested prototype. It is **not** deployed to `arteeh.com`, `greenhouse.a-worlds.org`, or `multiplayer.arteeh.com`, and it does **not** alter public rooms.
 
 See [docs/invitations.md](../../docs/invitations.md) for the protocol design, threat model, and identity separation from the browser WebCrypto bridge.
 

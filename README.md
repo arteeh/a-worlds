@@ -8,7 +8,7 @@ Nobody had to upload either world to the same platform. The two authors never ha
 
 A-Worlds is a project to make that experience possible with [A-Frame](https://aframe.io/), WebXR and small JavaScript libraries. We call a world a **site** because it has a URL, an independent owner and a life outside any one app.
 
-[Welcome Lounge](https://arteeh.com/lounge/) · [Town Square](https://arteeh.com/square/) · [Hub](https://arteeh.com/) · [Greenhouse](https://greenhouse.arteeh.com/) · [Build a first site](docs/guides/getting-started.md) · [Roadmap](#roadmap)
+[Welcome Lounge](https://lounge.a-worlds.org/) · [Town Square](https://square.a-worlds.org/) · [Hub](https://arteeh.com/) · [Greenhouse](https://greenhouse.a-worlds.org/) · [Build a first site](docs/guides/getting-started.md) · [Roadmap](#roadmap)
 
 > **Early development.** Hub and Greenhouse are working experiments with their own scripts. This repository brings the reusable parts together. These libraries are prototypes, not a stable SDK. Personal portals and the optional personal client are available; shared portals are experimental.
 
@@ -64,7 +64,7 @@ Try the [three-person walkthrough](docs/rooms.md) for voice, avatar sharing, mut
 | --- | --- |
 | [libraries/](libraries/) | One folder per library. Start with [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
 | [examples/solo/](examples/solo/) · [tools/preview/](tools/preview/) | Try the mirror or run the two example sites locally without joining a room. See the [test plan](docs/phase-1.md). |
-| [examples/directory/](examples/directory/) · [live reader](https://arteeh.com/directory/) | Browse sites from one or more independent lists. [Publish a manifest](docs/manifest.md). |
+| [examples/directory/](examples/directory/) · [live reader](https://directory.a-worlds.org/) | Browse sites from one or more independent lists. [Publish a manifest](docs/manifest.md). |
 | [extension/](extension/) | Optional Chrome client for a wardrobe, movement settings and individual saved sites, identity and friends. |
 | [server/](server/) · [Hosting guide](docs/guides/multiplayer.md) | Operate signalling and TURN. [Private invitations](docs/invitations.md) are a separate prototype. |
 | [tools/vrm/](tools/vrm/) | [Port an authorized avatar](docs/guides/avatar-vrm.md) and check it before sharing. |

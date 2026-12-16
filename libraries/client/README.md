@@ -78,7 +78,7 @@ Optional script tag attributes:
       "b64": "Z2xURgIAA..."
     },
     "preferences": { "speed": 3.8, "snapAngle": 30 },
-    "savedSites": [{ "id": "site_1", "name": "Greenhouse", "url": "https://greenhouse.arteeh.com/" }]
+    "savedSites": [{ "id": "site_1", "name": "Greenhouse", "url": "https://greenhouse.a-worlds.org/" }]
   }
 }
 ```

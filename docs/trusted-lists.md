@@ -25,7 +25,7 @@ A trusted-site list is a UTF-8 JSON document served over HTTPS (with `Content-Ty
   "expiresAt": "2027-01-13T00:00:00.000Z",
   "origins": [
     "https://arteeh.com",
-    "https://greenhouse.arteeh.com"
+    "https://greenhouse.a-worlds.org"
   ],
   "signature": "<base64url 64-byte ECDSA P-256 SHA-256 signature>"
 }

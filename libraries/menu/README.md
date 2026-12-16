@@ -45,7 +45,7 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 
         // Seed default destinations (idempotent by normalized HTTPS URL)
         menu.addSite('https://arteeh.com/', 'Hub');
-        menu.addSite('https://greenhouse.arteeh.com/', 'Greenhouse');
+        menu.addSite('https://greenhouse.a-worlds.org/', 'Greenhouse');
 
         // Optional: add a custom site panel
         menu.registerPanel({

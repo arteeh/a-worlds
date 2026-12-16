@@ -74,7 +74,7 @@ Site authors can place permanent, unremovable portals directly in HTML or via DO
 <a-entity
   position="0 0 -9"
   rotation="0 0 0"
-  aw-portal="url: https://greenhouse.arteeh.com/; title: Greenhouse; subtitle: greenhouse.arteeh.com; color: #3dffa8; preview: assets/portals/greenhouse.jpg; size: 1.3; vr: true; name: greenhouse">
+  aw-portal="url: https://greenhouse.a-worlds.org/; title: Greenhouse; subtitle: greenhouse.a-worlds.org; color: #3dffa8; preview: assets/portals/greenhouse.jpg; size: 1.3; vr: true; name: greenhouse">
 </a-entity>
 ```
 

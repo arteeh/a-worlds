@@ -32,7 +32,7 @@ Relative paths such as `./world.json` also work for sites hosted under a subdire
   "manifestVersion": "1.0",
   "name": "Greenhouse",
   "description": "A quiet floating greenhouse island in space.",
-  "url": "https://greenhouse.arteeh.com/",
+  "url": "https://greenhouse.a-worlds.org/",
   "author": "arteeh",
   "icon": "/favicons/island-192.png",
   "capabilities": [
@@ -130,6 +130,6 @@ A directory is a static JSON document hosted on any HTTPS server (such as GitHub
 Ready-to-deploy manifest files live in `examples/directory/manifests/`:
 
 - **Hub (`https://arteeh.com/`):** copy `examples/directory/manifests/hub.world.json` to `world.json` at the site root and add `<link rel="a-worlds" href="/world.json">` to `<head>`.
-- **Greenhouse (`https://greenhouse.arteeh.com/`):** copy `examples/directory/manifests/greenhouse.world.json` to `world.json` at the site root and add `<link rel="a-worlds" href="/world.json">` to `<head>`.
+- **Greenhouse (`https://greenhouse.a-worlds.org/`):** copy `examples/directory/manifests/greenhouse.world.json` to `world.json` at the site root and add `<link rel="a-worlds" href="/world.json">` to `<head>`.
 
 See [`libraries/directory/`](../libraries/directory/) for the standalone validating reader and [`examples/directory/`](../examples/directory/) for a static multi-directory page.

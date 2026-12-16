@@ -2,7 +2,7 @@
 
 This document specifies the opt-in private invitation and room-admission prototype for [issue #21](https://github.com/arteeh/a-worlds/issues/21), implemented in [`tools/invitations/`](../tools/invitations/).
 
-> **Deployment status:** Prototype only. Nothing in this document is deployed to `arteeh.com`, `greenhouse.arteeh.com`, or `multiplayer.arteeh.com`, and live public rooms are unchanged.
+> **Deployment status:** Prototype only. Nothing in this document is deployed to `arteeh.com`, `greenhouse.a-worlds.org`, or `multiplayer.arteeh.com`, and live public rooms are unchanged.
 
 ---
 

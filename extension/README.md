@@ -60,7 +60,7 @@ All messages use `window.postMessage(payload, window.location.origin)` on the **
         "b64": "Z2xURgIAA..."
       },
       "preferences": { "speed": 3.2, "snapAngle": 30 },
-      "savedSites": [{ "id": "site_1", "name": "Greenhouse", "url": "https://greenhouse.arteeh.com/" }]
+      "savedSites": [{ "id": "site_1", "name": "Greenhouse", "url": "https://greenhouse.a-worlds.org/" }]
     }
   }
   ```

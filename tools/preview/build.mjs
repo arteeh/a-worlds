@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..');
 const DEFAULT_AFRAME = 'https://aframe.io/releases/1.8.0/aframe.min.js';
-const LIBRARIES = ['controls', 'avatar', 'menu', 'portals', 'orbit'];
+const LIBRARIES = ['controls', 'avatar', 'graphics', 'menu', 'portals', 'orbit'];
 
 function toPosix(p) {
   return p.split(path.sep).join('/');
@@ -119,14 +119,15 @@ function buildSite(name, src, dest, { outDir, aframeOpt, avatarDest }) {
   assertFile(index, 'Initialize the site submodules with git submodule update --init.');
   fs.mkdirSync(dest, { recursive: true });
   const extras = name === 'hub'
-    ? ['favicon.ico', 'js/portals.js']
+    ? ['favicon.ico']
     : ['js/texture-fix.js', 'js/island.js'];
-  for (const rel of ['assets', 'favicons', 'style.css', ...extras]) {
+  for (const rel of ['assets', 'favicons', 'portal.glb', 'style.css', ...extras]) {
     copyEntry(path.join(src, rel), path.join(dest, rel));
   }
   if (name === 'hub') {
+    fs.mkdirSync(path.join(dest, 'js'), { recursive: true });
     let world = fs.readFileSync(path.join(src, 'js/world.js'), 'utf8');
-    world = replaceOnce(world, 'url: "https://greenhouse.arteeh.com/"', 'url: "../greenhouse/"', 'Greenhouse destination');
+    world = replaceOnce(world, 'url: "https://greenhouse.a-worlds.org/"', 'url: "../greenhouse/"', 'Greenhouse destination');
     world = replaceOnce(world, /^[ \t]*window\.visitorPortal\?\.\(name\);\r?\n/m, '', 'analytics');
     fs.writeFileSync(path.join(dest, 'js/world.js'), world);
   }

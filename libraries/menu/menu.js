@@ -5027,7 +5027,7 @@
         scope: 'add-site',
         label: 'Site address (https://)',
         value: this._formUrl,
-        placeholder: 'https://greenhouse.arteeh.com/',
+        placeholder: 'https://greenhouse.a-worlds.org/',
         mono: true,
         error: this._formError,
         maxLength: MAX_URL_LENGTH,

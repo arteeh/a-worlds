@@ -4,7 +4,7 @@ Use separate browser profiles or devices. Grant microphone permission only if yo
 
 ## Two visitors and a late arrival
 
-1. Open [Hub](https://arteeh.com/) in A and B. Walk apart and face each other. You start as floating robot heads. If you enter VR, look around and raise one hand; check the pose from the other browser. A third person in [Greenhouse](https://greenhouse.arteeh.com/) should see neither of you.
+1. Open [Hub](https://arteeh.com/) in A and B. Walk apart and face each other. You start as floating robot heads. If you enter VR, look around and raise one hand; check the pose from the other browser. A third person in [Greenhouse](https://greenhouse.a-worlds.org/) should see neither of you.
 2. Open **M** or **left Y**. Under **People**, check that **Hear others** is on by default and **Microphone** is off. On B choose **Microphone → Push-to-talk**, then hold **V** or **left X** to talk. Release to silence the track; turn the mic **off** to stop capture. Walk closer and farther. Test mute, personal space, avatar filtering and block. These controls are local, not bans. A new connection can have a new peer ID.
 3. On B select a trusted, shareable humanoid GLB using **Personal**. Under **Avatars**, offer a public URL. A can decline without contacting the file host or accept and check the rendered model. A public offer tells peers the URL; loading it contacts that host. Never put tokens or private links in it.
 4. Stop sharing, then try the stripped nearby copy. Only a consenting peer should load it. Stopping or leaving removes the displayed copy, **not** any copy the recipient saved. Stripping common metadata isn't anonymization. A budget or validation failure should leave a robot.

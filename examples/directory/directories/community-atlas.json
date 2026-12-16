@@ -3,17 +3,17 @@
   "name": "Community Atlas (Independent Example)",
   "description": "A second independently curated static directory listing Greenhouse and Hub alongside version-mismatch and malformed-entry resilience fixtures.",
   "curator": "Community Maintainers Example",
-  "homepage": "https://greenhouse.arteeh.com/",
+  "homepage": "https://greenhouse.a-worlds.org/",
   "updatedAt": "2026-12-13T00:00:00Z",
   "sites": [
     {
       "manifestVersion": "1.0",
       "name": "Greenhouse",
       "description": "Quiet floating greenhouse with shared presence and walkable terrain.",
-      "url": "https://greenhouse.arteeh.com/",
-      "manifestUrl": "https://greenhouse.arteeh.com/world.json",
+      "url": "https://greenhouse.a-worlds.org/",
+      "manifestUrl": "https://greenhouse.a-worlds.org/world.json",
       "author": "arteeh",
-      "icon": "https://greenhouse.arteeh.com/favicons/island-192.png",
+      "icon": "https://greenhouse.a-worlds.org/favicons/island-192.png",
       "capabilities": [
         "vr",
         "desktop",
@@ -88,7 +88,7 @@
       "manifestVersion": "2.0",
       "name": "Next Schema Preview (v2.0 Manifest Example)",
       "description": "Demonstrates an unknown manifest major version without blocking direct travel.",
-      "url": "https://greenhouse.arteeh.com/#manifest-v2-example",
+      "url": "https://greenhouse.a-worlds.org/#manifest-v2-example",
       "author": "Compatibility Fixture",
       "capabilities": [
         "vr",

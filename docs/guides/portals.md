@@ -70,7 +70,7 @@ Use the `aw-portal` component on any `<a-entity>` to author fixed site portals a
 <a-entity
   position="0 0 -9"
   rotation="0 0 0"
-  aw-portal="url: https://greenhouse.arteeh.com/; title: Greenhouse; subtitle: greenhouse.arteeh.com; color: #3dffa8; preview: assets/portals/greenhouse.jpg; vr: true">
+  aw-portal="url: https://greenhouse.a-worlds.org/; title: Greenhouse; subtitle: greenhouse.a-worlds.org; color: #3dffa8; preview: assets/portals/greenhouse.jpg; vr: true">
 </a-entity>
 ```
 

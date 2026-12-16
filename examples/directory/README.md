@@ -12,7 +12,7 @@ A static, build-free HTML page demonstrating [`libraries/directory/directory.js`
   - malformed metadata with a valid `https://` URL (flagged, direct link stays openable),
   - unsafe `javascript:` URL (blocked, no link rendered).
 - `manifests/hub.world.json` — deployable `world.json` for `https://arteeh.com/`.
-- `manifests/greenhouse.world.json` — deployable `world.json` for `https://greenhouse.arteeh.com/`.
+- `manifests/greenhouse.world.json` — deployable `world.json` for `https://greenhouse.a-worlds.org/`.
 
 ## Run locally
 

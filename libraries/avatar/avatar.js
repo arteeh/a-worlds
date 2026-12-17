@@ -17,6 +17,7 @@
   const FIRST_PERSON_ONLY_LAYER_DEFAULT = 11;
   const mirrors = {};
   const springBones = {};
+  const mtoon = {};
   let mirrorRenderingActive = false;
 
   function isMirrorRendering() {
@@ -1043,6 +1044,1171 @@
     return runtime;
   }
 
+
+  function mtoonClamp(v, lo, hi) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) return lo;
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
+
+  function mtoonNum(v, fallback) {
+    return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+  }
+
+  function mtoonLerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function mtoonSrgbToLinear(c) {
+    const x = mtoonClamp(c, 0, 1);
+    return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+  }
+
+  function mtoonParseRgb(arr, fallback, fromSrgb) {
+    if (!Array.isArray(arr) || arr.length < 3) return fallback.slice();
+    const out = [
+      mtoonNum(arr[0], fallback[0]),
+      mtoonNum(arr[1], fallback[1]),
+      mtoonNum(arr[2], fallback[2])
+    ];
+    if (fromSrgb) {
+      out[0] = mtoonSrgbToLinear(out[0]);
+      out[1] = mtoonSrgbToLinear(out[1]);
+      out[2] = mtoonSrgbToLinear(out[2]);
+    }
+    return out;
+  }
+
+  function mtoonParseRgba(arr, fallback, fromSrgb) {
+    if (!Array.isArray(arr) || arr.length < 3) return fallback.slice();
+    const out = [
+      mtoonNum(arr[0], fallback[0]),
+      mtoonNum(arr[1], fallback[1]),
+      mtoonNum(arr[2], fallback[2]),
+      mtoonClamp(mtoonNum(arr[3], fallback[3]), 0, 1)
+    ];
+    if (fromSrgb) {
+      out[0] = mtoonSrgbToLinear(out[0]);
+      out[1] = mtoonSrgbToLinear(out[1]);
+      out[2] = mtoonSrgbToLinear(out[2]);
+    }
+    return out;
+  }
+
+  function mtoonParseTexInfo(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    if (typeof obj.index !== 'number' || !Number.isInteger(obj.index) || obj.index < 0) return null;
+    const info = {
+      index: obj.index,
+      texCoord: typeof obj.texCoord === 'number' && Number.isInteger(obj.texCoord) ? obj.texCoord : 0
+    };
+    if (typeof obj.scale === 'number' && Number.isFinite(obj.scale)) {
+      info.scale = obj.scale;
+    }
+    const xt = obj.extensions && obj.extensions.KHR_texture_transform;
+    if (xt && typeof xt === 'object') {
+      info.transform = {
+        offset: Array.isArray(xt.offset) && xt.offset.length >= 2
+          ? [mtoonNum(xt.offset[0], 0), mtoonNum(xt.offset[1], 0)]
+          : [0, 0],
+        scale: Array.isArray(xt.scale) && xt.scale.length >= 2
+          ? [mtoonNum(xt.scale[0], 1), mtoonNum(xt.scale[1], 1)]
+          : [1, 1],
+        rotation: mtoonNum(xt.rotation, 0)
+      };
+    }
+    return info;
+  }
+
+  function mtoonTexInfoFromIndex(idx) {
+    if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0) return null;
+    return { index: idx, texCoord: 0 };
+  }
+
+  function parseMToonFromGltfJson(json) {
+    const empty = { format: 'none', count: 0, materials: {} };
+    if (!json || typeof json !== 'object' || !Array.isArray(json.materials)) return empty;
+
+    const gltfMaterials = json.materials;
+    const v0Props = json.extensions && json.extensions.VRM && Array.isArray(json.extensions.VRM.materialProperties)
+      ? json.extensions.VRM.materialProperties
+      : null;
+
+    const result = {};
+    let count = 0;
+    let detectedFormat = 'none';
+
+    for (let i = 0; i < gltfMaterials.length; i++) {
+      const mat = gltfMaterials[i];
+      if (!mat || typeof mat !== 'object') continue;
+      const pbr = mat.pbrMetallicRoughness && typeof mat.pbrMetallicRoughness === 'object'
+        ? mat.pbrMetallicRoughness
+        : {};
+      const m1 = mat.extensions && mat.extensions.VRMC_materials_mtoon && typeof mat.extensions.VRMC_materials_mtoon === 'object'
+        ? mat.extensions.VRMC_materials_mtoon
+        : null;
+
+      if (m1) {
+        const alphaModeRaw = typeof mat.alphaMode === 'string' ? mat.alphaMode.toUpperCase() : 'OPAQUE';
+        const alphaMode = alphaModeRaw === 'MASK' || alphaModeRaw === 'BLEND' ? alphaModeRaw : 'OPAQUE';
+        const emissiveStrength = mat.extensions && mat.extensions.KHR_materials_emissive_strength
+          ? Math.max(0, mtoonNum(mat.extensions.KHR_materials_emissive_strength.emissiveStrength, 1))
+          : 1;
+        const emissiveBase = mtoonParseRgb(mat.emissiveFactor, [0, 0, 0], false);
+        const emissiveFactor = [
+          emissiveBase[0] * emissiveStrength,
+          emissiveBase[1] * emissiveStrength,
+          emissiveBase[2] * emissiveStrength
+        ];
+        const baseTex = mtoonParseTexInfo(pbr.baseColorTexture);
+        const shadeTex = mtoonParseTexInfo(m1.shadeMultiplyTexture);
+        const shiftTex = mtoonParseTexInfo(m1.shadingShiftTexture);
+        const normalTex = mtoonParseTexInfo(mat.normalTexture);
+        const emissiveTex = mtoonParseTexInfo(mat.emissiveTexture);
+        const matcapTex = mtoonParseTexInfo(m1.matcapTexture);
+        const rimTex = mtoonParseTexInfo(m1.rimMultiplyTexture);
+        const outlineWidthTex = mtoonParseTexInfo(m1.outlineWidthMultiplyTexture);
+        const uvAnimMaskTex = mtoonParseTexInfo(m1.uvAnimationMaskTexture);
+        const owModeRaw = typeof m1.outlineWidthMode === 'string' ? m1.outlineWidthMode : 'none';
+        const outlineWidthMode = owModeRaw === 'worldCoordinates' || owModeRaw === 'screenCoordinates' ? owModeRaw : 'none';
+
+        result[i] = {
+          version: 'vrm1',
+          materialIndex: i,
+          alphaMode,
+          alphaCutoff: mtoonClamp(mtoonNum(mat.alphaCutoff, 0.5), 0, 1),
+          doubleSided: Boolean(mat.doubleSided),
+          cullMode: mat.doubleSided ? 'none' : 'back',
+          transparentWithZWrite: Boolean(m1.transparentWithZWrite),
+          renderQueueOffsetNumber: Math.round(mtoonClamp(mtoonNum(m1.renderQueueOffsetNumber, 0), -9, 9)),
+          baseColorFactor: mtoonParseRgba(pbr.baseColorFactor, [1, 1, 1, 1], false),
+          baseColorTexture: baseTex,
+          shadeColorFactor: mtoonParseRgb(m1.shadeColorFactor, [1, 1, 1], false),
+          shadeMultiplyTexture: shadeTex,
+          shadingShiftFactor: mtoonClamp(mtoonNum(m1.shadingShiftFactor, 0), -1, 1),
+          shadingShiftTexture: shiftTex,
+          shadingShiftTextureScale: shiftTex ? mtoonNum(shiftTex.scale, 1) : 1,
+          shadingToonyFactor: mtoonClamp(mtoonNum(m1.shadingToonyFactor, 0.9), 0, 1),
+          giEqualizationFactor: mtoonClamp(mtoonNum(m1.giEqualizationFactor, 0.9), 0, 1),
+          lightColorAttenuation: 0,
+          normalTexture: normalTex,
+          normalScale: normalTex ? mtoonNum(normalTex.scale, 1) : 1,
+          emissiveFactor,
+          emissiveTexture: emissiveTex,
+          matcapFactor: matcapTex ? mtoonParseRgb(m1.matcapFactor, [1, 1, 1], false) : [0, 0, 0],
+          matcapTexture: matcapTex,
+          parametricRimColorFactor: mtoonParseRgb(m1.parametricRimColorFactor, [0, 0, 0], false),
+          parametricRimFresnelPowerFactor: Math.max(0, mtoonNum(m1.parametricRimFresnelPowerFactor, 5)),
+          parametricRimLiftFactor: mtoonNum(m1.parametricRimLiftFactor, 0),
+          rimMultiplyTexture: rimTex,
+          rimLightingMixFactor: mtoonClamp(mtoonNum(m1.rimLightingMixFactor, 1), 0, 1),
+          outlineWidthMode,
+          outlineWidthFactor: Math.max(0, mtoonNum(m1.outlineWidthFactor, 0)),
+          outlineWidthMultiplyTexture: outlineWidthTex,
+          outlineColorFactor: mtoonParseRgb(m1.outlineColorFactor, [0, 0, 0], false),
+          outlineLightingMixFactor: mtoonClamp(mtoonNum(m1.outlineLightingMixFactor, 1), 0, 1),
+          uvAnimationMaskTexture: uvAnimMaskTex,
+          uvAnimationScrollXSpeedFactor: mtoonNum(m1.uvAnimationScrollXSpeedFactor, 0),
+          uvAnimationScrollYSpeedFactor: mtoonNum(m1.uvAnimationScrollYSpeedFactor, 0),
+          uvAnimationRotationSpeedFactor: mtoonNum(m1.uvAnimationRotationSpeedFactor, 0),
+          uvTransform: baseTex && baseTex.transform ? baseTex.transform : null
+        };
+        count++;
+        detectedFormat = 'vrm1';
+        continue;
+      }
+
+      if (v0Props && i < v0Props.length) {
+        const mp = v0Props[i];
+        if (!mp || typeof mp !== 'object' || typeof mp.shader !== 'string' || mp.shader.indexOf('MToon') === -1) {
+          continue;
+        }
+        const fp = mp.floatProperties && typeof mp.floatProperties === 'object' ? mp.floatProperties : {};
+        const vp = mp.vectorProperties && typeof mp.vectorProperties === 'object' ? mp.vectorProperties : {};
+        const tp = mp.textureProperties && typeof mp.textureProperties === 'object' ? mp.textureProperties : {};
+        const tm = mp.tagMap && typeof mp.tagMap === 'object' ? mp.tagMap : {};
+
+        let blendMode = Math.round(mtoonNum(fp._BlendMode, -1));
+        if (blendMode < 0 || blendMode > 3) {
+          if (tm.RenderType === 'TransparentCutout') blendMode = 1;
+          else if (tm.RenderType === 'Transparent') blendMode = fp._ZWrite === 1 ? 3 : 2;
+          else if (mat.alphaMode === 'MASK') blendMode = 1;
+          else if (mat.alphaMode === 'BLEND') blendMode = 2;
+          else blendMode = 0;
+        }
+        const alphaMode = blendMode === 1 ? 'MASK' : (blendMode === 2 || blendMode === 3 ? 'BLEND' : 'OPAQUE');
+        const transparentWithZWrite = blendMode === 3;
+        const alphaCutoff = mtoonClamp(mtoonNum(fp._Cutoff, mtoonNum(mat.alphaCutoff, 0.5)), 0, 1);
+
+        const cullRaw = Math.round(mtoonNum(fp._CullMode, mat.doubleSided ? 0 : 2));
+        const cullMode = cullRaw === 0 ? 'none' : (cullRaw === 1 ? 'front' : 'back');
+        const doubleSided = cullMode === 'none';
+
+        let baseQueue = 2000;
+        if (blendMode === 1) baseQueue = 2450;
+        else if (blendMode === 3) baseQueue = 2501;
+        else if (blendMode === 2) baseQueue = 3000;
+        const rq = mtoonNum(mp.renderQueue, baseQueue);
+        const renderQueueOffsetNumber = Math.round(mtoonClamp(rq - baseQueue, -9, 9));
+
+        const v0Shift = mtoonClamp(mtoonNum(fp._ShadeShift, 0), -1, 1);
+        const v0Toony = mtoonClamp(mtoonNum(fp._ShadeToony, 0.9), 0, 1);
+        const shadingToonyFactor = mtoonClamp(mtoonLerp(v0Toony, 1, 0.5 + 0.5 * v0Shift), 0, 1);
+        const shadingShiftFactor = mtoonClamp(-v0Shift - (1 - shadingToonyFactor), -1, 1);
+
+        const baseColorFactor = Array.isArray(vp._Color)
+          ? mtoonParseRgba(vp._Color, [1, 1, 1, 1], true)
+          : mtoonParseRgba(pbr.baseColorFactor, [1, 1, 1, 1], false);
+        const shadeColorFactor = Array.isArray(vp._ShadeColor)
+          ? mtoonParseRgb(vp._ShadeColor, [1, 1, 1], true)
+          : [1, 1, 1];
+        const emissiveFactor = Array.isArray(vp._EmissionColor)
+          ? [
+            Math.max(0, mtoonNum(vp._EmissionColor[0], 0)),
+            Math.max(0, mtoonNum(vp._EmissionColor[1], 0)),
+            Math.max(0, mtoonNum(vp._EmissionColor[2], 0))
+          ]
+          : mtoonParseRgb(mat.emissiveFactor, [0, 0, 0], false);
+
+        const baseTex = mtoonTexInfoFromIndex(tp._MainTex) || mtoonParseTexInfo(pbr.baseColorTexture);
+        const shadeTex = mtoonTexInfoFromIndex(tp._ShadeTexture) || baseTex;
+        const normalTex = mtoonTexInfoFromIndex(tp._BumpMap) || mtoonParseTexInfo(mat.normalTexture);
+        const emissiveTex = mtoonTexInfoFromIndex(tp._EmissionMap) || mtoonParseTexInfo(mat.emissiveTexture);
+        const matcapTex = mtoonTexInfoFromIndex(tp._SphereAdd);
+        const rimTex = mtoonTexInfoFromIndex(tp._RimTexture);
+        const outlineWidthTex = mtoonTexInfoFromIndex(tp._OutlineWidthTexture);
+        const uvAnimMaskTex = mtoonTexInfoFromIndex(tp._UvAnimMaskTexture);
+
+        const owModeInt = Math.round(mtoonNum(fp._OutlineWidthMode, 0));
+        const outlineWidthMode = owModeInt === 1
+          ? 'worldCoordinates'
+          : (owModeInt === 2 ? 'screenCoordinates' : 'none');
+        const outlineWidthFactor = Math.max(0, mtoonNum(fp._OutlineWidth, 0) * 0.01);
+        const outlineColorModeInt = Math.round(mtoonNum(fp._OutlineColorMode, 0));
+        const outlineLightingMixFactor = outlineColorModeInt === 1
+          ? mtoonClamp(mtoonNum(fp._OutlineLightingMix, 1), 0, 1)
+          : 0;
+
+        let uvTransform = baseTex && baseTex.transform ? baseTex.transform : null;
+        if (Array.isArray(vp._MainTex) && vp._MainTex.length >= 4) {
+          uvTransform = {
+            offset: [mtoonNum(vp._MainTex[0], 0), mtoonNum(vp._MainTex[1], 0)],
+            scale: [mtoonNum(vp._MainTex[2], 1), mtoonNum(vp._MainTex[3], 1)],
+            rotation: 0
+          };
+        }
+
+        result[i] = {
+          version: 'vrm0',
+          materialIndex: i,
+          alphaMode,
+          alphaCutoff,
+          doubleSided,
+          cullMode,
+          transparentWithZWrite,
+          renderQueueOffsetNumber,
+          baseColorFactor,
+          baseColorTexture: baseTex,
+          shadeColorFactor,
+          shadeMultiplyTexture: shadeTex,
+          shadingShiftFactor,
+          shadingShiftTexture: null,
+          shadingShiftTextureScale: 1,
+          shadingToonyFactor,
+          giEqualizationFactor: mtoonClamp(1 - mtoonNum(fp._IndirectLightIntensity, 0.1), 0, 1),
+          lightColorAttenuation: mtoonClamp(mtoonNum(fp._LightColorAttenuation, 0), 0, 1),
+          normalTexture: normalTex,
+          normalScale: mtoonNum(fp._BumpScale, normalTex ? mtoonNum(normalTex.scale, 1) : 1),
+          emissiveFactor,
+          emissiveTexture: emissiveTex,
+          matcapFactor: matcapTex ? [1, 1, 1] : [0, 0, 0],
+          matcapTexture: matcapTex,
+          parametricRimColorFactor: mtoonParseRgb(vp._RimColor, [0, 0, 0], true),
+          parametricRimFresnelPowerFactor: Math.max(0, mtoonNum(fp._RimFresnelPower, 1)),
+          parametricRimLiftFactor: mtoonNum(fp._RimLift, 0),
+          rimMultiplyTexture: rimTex,
+          rimLightingMixFactor: mtoonClamp(mtoonNum(fp._RimLightingMix, 0), 0, 1),
+          outlineWidthMode,
+          outlineWidthFactor,
+          outlineWidthMultiplyTexture: outlineWidthTex,
+          outlineColorFactor: mtoonParseRgb(vp._OutlineColor, [0, 0, 0], true),
+          outlineLightingMixFactor,
+          uvAnimationMaskTexture: uvAnimMaskTex,
+          uvAnimationScrollXSpeedFactor: mtoonNum(fp._UvAnimScrollX, 0),
+          uvAnimationScrollYSpeedFactor: -mtoonNum(fp._UvAnimScrollY, 0),
+          uvAnimationRotationSpeedFactor: mtoonNum(fp._UvAnimRotation, 0) * Math.PI * 2,
+          uvTransform
+        };
+        count++;
+        if (detectedFormat === 'none') detectedFormat = 'vrm0';
+      }
+    }
+
+    return { format: detectedFormat, count, materials: result };
+  }
+
+  function collectMToonTextureRequests(parsedMToon) {
+    const requests = {};
+    if (!parsedMToon || !parsedMToon.materials) return requests;
+    const keys = Object.keys(parsedMToon.materials);
+    const srgbFields = ['baseColorTexture', 'shadeMultiplyTexture', 'emissiveTexture', 'matcapTexture', 'rimMultiplyTexture'];
+    const linearFields = ['normalTexture', 'shadingShiftTexture', 'outlineWidthMultiplyTexture', 'uvAnimationMaskTexture'];
+    for (let i = 0; i < keys.length; i++) {
+      const def = parsedMToon.materials[keys[i]];
+      for (let s = 0; s < srgbFields.length; s++) {
+        const t = def[srgbFields[s]];
+        if (t && typeof t.index === 'number') {
+          if (!requests[t.index]) requests[t.index] = { srgb: false, linear: false };
+          requests[t.index].srgb = true;
+        }
+      }
+      for (let l = 0; l < linearFields.length; l++) {
+        const t = def[linearFields[l]];
+        if (t && typeof t.index === 'number') {
+          if (!requests[t.index]) requests[t.index] = { srgb: false, linear: false };
+          requests[t.index].linear = true;
+        }
+      }
+    }
+    return requests;
+  }
+
+  function loadMToonTextures(THREE, gltf, parsedMToon) {
+    const requests = collectMToonTextureRequests(parsedMToon);
+    const indices = Object.keys(requests);
+    if (indices.length === 0 || !gltf || !gltf.parser || typeof gltf.parser.getDependency !== 'function') {
+      return Promise.resolve({ srgb: {}, linear: {} });
+    }
+    const srgbMap = {};
+    const linearMap = {};
+    const srgbSpace = THREE.SRGBColorSpace || 'srgb';
+    const linearSpace = THREE.NoColorSpace || '';
+    const tasks = indices.map(function (k) {
+      const idx = Number(k);
+      const req = requests[k];
+      return Promise.resolve(gltf.parser.getDependency('texture', idx)).then(function (tex) {
+        if (!tex) return;
+        if (req.srgb && req.linear) {
+          const sTex = tex.clone();
+          sTex.colorSpace = srgbSpace;
+          sTex.needsUpdate = true;
+          const lTex = tex.clone();
+          lTex.colorSpace = linearSpace;
+          lTex.needsUpdate = true;
+          srgbMap[idx] = sTex;
+          linearMap[idx] = lTex;
+        } else if (req.srgb) {
+          tex.colorSpace = srgbSpace;
+          tex.needsUpdate = true;
+          srgbMap[idx] = tex;
+        } else if (req.linear) {
+          tex.colorSpace = linearSpace;
+          tex.needsUpdate = true;
+          linearMap[idx] = tex;
+        }
+      }).catch(function () {});
+    });
+    return Promise.all(tasks).then(function () {
+      return { srgb: srgbMap, linear: linearMap };
+    });
+  }
+
+  function buildMToonUvMatrix(THREE, transform) {
+    const m = new THREE.Matrix3();
+    if (!transform) return m;
+    const ox = transform.offset ? transform.offset[0] : 0;
+    const oy = transform.offset ? transform.offset[1] : 0;
+    const sx = transform.scale ? transform.scale[0] : 1;
+    const sy = transform.scale ? transform.scale[1] : 1;
+    const rot = transform.rotation || 0;
+    m.setUvTransform(ox, oy, sx, sy, rot, 0, 0);
+    return m;
+  }
+
+  const MTOON_SURFACE_VERTEX_SHADER = [
+    'varying vec3 vViewPosition;',
+    'varying vec2 vMtoonUv;',
+    '#include <common>',
+    '#include <uv_pars_vertex>',
+    '#include <color_pars_vertex>',
+    '#include <fog_pars_vertex>',
+    '#include <normal_pars_vertex>',
+    '#include <morphtarget_pars_vertex>',
+    '#include <skinning_pars_vertex>',
+    '#include <shadowmap_pars_vertex>',
+    '#include <logdepthbuf_pars_vertex>',
+    '#include <clipping_planes_pars_vertex>',
+    'void main() {',
+    '  #include <uv_vertex>',
+    '  vMtoonUv = uv;',
+    '  #include <color_vertex>',
+    '  #include <morphcolor_vertex>',
+    '  #include <beginnormal_vertex>',
+    '  #include <morphnormal_vertex>',
+    '  #include <skinbase_vertex>',
+    '  #include <skinnormal_vertex>',
+    '  #include <defaultnormal_vertex>',
+    '  #include <normal_vertex>',
+    '  #include <begin_vertex>',
+    '  #include <morphtarget_vertex>',
+    '  #include <skinning_vertex>',
+    '  #include <project_vertex>',
+    '  #include <logdepthbuf_vertex>',
+    '  #include <clipping_planes_vertex>',
+    '  vViewPosition = - mvPosition.xyz;',
+    '  #include <worldpos_vertex>',
+    '  #include <shadowmap_vertex>',
+    '  #include <fog_vertex>',
+    '}'
+  ].join('\n');
+
+  const MTOON_SURFACE_FRAGMENT_SHADER = [
+    'varying vec3 vViewPosition;',
+    'varying vec2 vMtoonUv;',
+    'uniform vec4 uBaseColorFactor;',
+    'uniform vec3 uShadeColorFactor;',
+    'uniform vec3 uEmissiveFactor;',
+    'uniform vec3 uMatcapFactor;',
+    'uniform vec3 uParametricRimColorFactor;',
+    'uniform float uParametricRimFresnelPowerFactor;',
+    'uniform float uParametricRimLiftFactor;',
+    'uniform float uRimLightingMixFactor;',
+    'uniform float uShadingShiftFactor;',
+    'uniform float uShadingShiftTextureScale;',
+    'uniform float uShadingToonyFactor;',
+    'uniform float uGiEqualizationFactor;',
+    'uniform float uLightColorAttenuation;',
+    'uniform float uAlphaCutoff;',
+    'uniform vec2 uNormalScale;',
+    'uniform mat3 uUvTransform;',
+    'uniform float uUvAnimPhase;',
+    'uniform vec2 uUvAnimScroll;',
+    'uniform float uUvAnimRotation;',
+    '#ifdef MTOON_HAS_BASE_MAP',
+    '  uniform sampler2D uBaseMap;',
+    '#endif',
+    '#ifdef MTOON_HAS_SHADE_MAP',
+    '  uniform sampler2D uShadeMap;',
+    '#endif',
+    '#ifdef MTOON_HAS_NORMAL_MAP',
+    '  uniform sampler2D uNormalMap;',
+    '#endif',
+    '#ifdef MTOON_HAS_EMISSIVE_MAP',
+    '  uniform sampler2D uEmissiveMap;',
+    '#endif',
+    '#ifdef MTOON_HAS_SHADING_SHIFT_MAP',
+    '  uniform sampler2D uShadingShiftMap;',
+    '#endif',
+    '#ifdef MTOON_HAS_MATCAP_MAP',
+    '  uniform sampler2D uMatcapMap;',
+    '#endif',
+    '#ifdef MTOON_HAS_RIM_MAP',
+    '  uniform sampler2D uRimMap;',
+    '#endif',
+    '#ifdef MTOON_HAS_UV_ANIM_MASK_MAP',
+    '  uniform sampler2D uUvAnimMaskMap;',
+    '#endif',
+    '#include <common>',
+    '#include <dithering_pars_fragment>',
+    '#include <color_pars_fragment>',
+    '#include <fog_pars_fragment>',
+    '#include <bsdfs>',
+    '#include <lights_pars_begin>',
+    '#include <normal_pars_fragment>',
+    '#include <shadowmap_pars_fragment>',
+    '#include <logdepthbuf_pars_fragment>',
+    '#include <clipping_planes_pars_fragment>',
+    '#ifdef MTOON_HAS_NORMAL_MAP',
+    'mat3 mtoonGetTangentFrame( vec3 eyePos, vec3 surfNorm, vec2 texUv ) {',
+    '  vec3 q0 = dFdx( eyePos );',
+    '  vec3 q1 = dFdy( eyePos );',
+    '  vec2 st0 = dFdx( texUv );',
+    '  vec2 st1 = dFdy( texUv );',
+    '  vec3 N = surfNorm;',
+    '  vec3 q1perp = cross( q1, N );',
+    '  vec3 q0perp = cross( N, q0 );',
+    '  vec3 T = q1perp * st0.x + q0perp * st1.x;',
+    '  vec3 B = q1perp * st0.y + q0perp * st1.y;',
+    '  float det = max( dot( T, T ), dot( B, B ) );',
+    '  float sc = ( det == 0.0 ) ? 0.0 : inversesqrt( det );',
+    '  return mat3( T * sc, B * sc, N );',
+    '}',
+    '#endif',
+    'float mtoonCalcShading( float dotNL, float shadowAtten, float shift ) {',
+    '  float halfWidth = 1.0 - uShadingToonyFactor;',
+    '  float s = clamp( ( dotNL + shift + halfWidth ) / max( 2.0 * halfWidth, 1e-5 ), 0.0, 1.0 );',
+    '  return s * shadowAtten;',
+    '}',
+    'void mtoonAccumulateDirect( IncidentLight dLight, float shadowAtten, vec3 n, vec3 litCol, vec3 shadeCol, float shift, inout vec3 directAcc, inout vec3 totalIrr ) {',
+    '  if ( !dLight.visible ) return;',
+    '  float luma = dot( dLight.color, vec3( 0.2126, 0.7152, 0.0722 ) );',
+    '  vec3 lCol = mix( dLight.color, vec3( luma ), uLightColorAttenuation );',
+    '  float dotNL = dot( n, dLight.direction );',
+    '  float shading = mtoonCalcShading( dotNL, shadowAtten, shift );',
+    '  vec3 irr = lCol * RECIPROCAL_PI;',
+    '  directAcc += mix( shadeCol, litCol, shading ) * irr;',
+    '  totalIrr += irr;',
+    '}',
+    'void main() {',
+    '  vec2 mtoonUv = ( uUvTransform * vec3( vMtoonUv, 1.0 ) ).xy;',
+    '  #ifdef MTOON_USE_UV_ANIM',
+    '    float uvAnimMask = 1.0;',
+    '    #ifdef MTOON_HAS_UV_ANIM_MASK_MAP',
+    '      uvAnimMask = texture2D( uUvAnimMaskMap, mtoonUv ).b;',
+    '    #endif',
+    '    float uvPhase = uUvAnimPhase * uvAnimMask;',
+    '    float rotAng = uUvAnimRotation * uvPhase;',
+    '    float cRot = cos( rotAng );',
+    '    float sRot = sin( rotAng );',
+    '    vec2 cUv = mtoonUv - vec2( 0.5 );',
+    '    mtoonUv = vec2( cRot * cUv.x - sRot * cUv.y, sRot * cUv.x + cRot * cUv.y ) + vec2( 0.5 );',
+    '    mtoonUv += uUvAnimScroll * uvPhase;',
+    '  #endif',
+    '  vec4 diffuseColor = uBaseColorFactor;',
+    '  #ifdef MTOON_HAS_BASE_MAP',
+    '    diffuseColor *= texture2D( uBaseMap, mtoonUv );',
+    '  #endif',
+    '  #include <color_fragment>',
+    '  #include <clipping_planes_fragment>',
+    '  #ifdef MTOON_ALPHA_MASK',
+    '    if ( diffuseColor.a < uAlphaCutoff ) discard;',
+    '    diffuseColor.a = 1.0;',
+    '  #endif',
+    '  #ifdef MTOON_ALPHA_OPAQUE',
+    '    diffuseColor.a = 1.0;',
+    '  #endif',
+    '  #include <logdepthbuf_fragment>',
+    '  vec3 litColor = diffuseColor.rgb;',
+    '  vec3 shadeColor = uShadeColorFactor;',
+    '  #ifdef MTOON_HAS_SHADE_MAP',
+    '    shadeColor *= texture2D( uShadeMap, mtoonUv ).rgb;',
+    '  #endif',
+    '  #ifdef USE_COLOR',
+    '    shadeColor *= vColor.rgb;',
+    '  #endif',
+    '  #include <normal_fragment_begin>',
+    '  #ifdef MTOON_HAS_NORMAL_MAP',
+    '    vec3 mapN = texture2D( uNormalMap, mtoonUv ).xyz * 2.0 - 1.0;',
+    '    mapN.xy *= uNormalScale;',
+    '    #ifdef USE_TANGENT',
+    '      mat3 mtoonTbn = mat3( normalize( vTangent ), normalize( vBitangent ), normal );',
+    '    #else',
+    '      mat3 mtoonTbn = mtoonGetTangentFrame( - vViewPosition, normal, mtoonUv );',
+    '    #endif',
+    '    #if defined( DOUBLE_SIDED ) && ! defined( FLAT_SHADED )',
+    '      mtoonTbn[0] *= faceDirection;',
+    '      mtoonTbn[1] *= faceDirection;',
+    '    #endif',
+    '    normal = normalize( mtoonTbn * mapN );',
+    '  #endif',
+    '  float shadingShift = uShadingShiftFactor;',
+    '  #ifdef MTOON_HAS_SHADING_SHIFT_MAP',
+    '    shadingShift += texture2D( uShadingShiftMap, mtoonUv ).r * uShadingShiftTextureScale;',
+    '  #endif',
+    '  vec3 geometryPosition = - vViewPosition;',
+    '  vec3 viewDir = ( isOrthographic ) ? vec3( 0.0, 0.0, 1.0 ) : normalize( vViewPosition );',
+    '  vec3 directLighting = vec3( 0.0 );',
+    '  vec3 totalLightIrradiance = vec3( 0.0 );',
+    '  IncidentLight directLight;',
+    '  #if NUM_DIR_LIGHTS > 0',
+    '    DirectionalLight directionalLight;',
+    '    #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0',
+    '      DirectionalLightShadow directionalLightShadow;',
+    '    #endif',
+    '    #pragma unroll_loop_start',
+    '    for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {',
+    '      directionalLight = directionalLights[ i ];',
+    '      getDirectionalLightInfo( directionalLight, directLight );',
+    '      float dirShadow = 1.0;',
+    '      #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )',
+    '        directionalLightShadow = directionalLightShadows[ i ];',
+    '        dirShadow = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;',
+    '      #endif',
+    '      mtoonAccumulateDirect( directLight, dirShadow, normal, litColor, shadeColor, shadingShift, directLighting, totalLightIrradiance );',
+    '    }',
+    '    #pragma unroll_loop_end',
+    '  #endif',
+    '  #if NUM_POINT_LIGHTS > 0',
+    '    PointLight pointLight;',
+    '    #if defined( USE_SHADOWMAP ) && NUM_POINT_LIGHT_SHADOWS > 0',
+    '      PointLightShadow pointLightShadow;',
+    '    #endif',
+    '    #pragma unroll_loop_start',
+    '    for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {',
+    '      pointLight = pointLights[ i ];',
+    '      getPointLightInfo( pointLight, geometryPosition, directLight );',
+    '      float ptShadow = 1.0;',
+    '      #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS ) && ( defined( SHADOWMAP_TYPE_PCF ) || defined( SHADOWMAP_TYPE_BASIC ) )',
+    '        pointLightShadow = pointLightShadows[ i ];',
+    '        ptShadow = ( directLight.visible && receiveShadow ) ? getPointShadow( pointShadowMap[ i ], pointLightShadow.shadowMapSize, pointLightShadow.shadowIntensity, pointLightShadow.shadowBias, pointLightShadow.shadowRadius, vPointShadowCoord[ i ], pointLightShadow.shadowCameraNear, pointLightShadow.shadowCameraFar ) : 1.0;',
+    '      #endif',
+    '      mtoonAccumulateDirect( directLight, ptShadow, normal, litColor, shadeColor, shadingShift, directLighting, totalLightIrradiance );',
+    '    }',
+    '    #pragma unroll_loop_end',
+    '  #endif',
+    '  #if NUM_SPOT_LIGHTS > 0',
+    '    SpotLight spotLight;',
+    '    #if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0',
+    '      SpotLightShadow spotLightShadow;',
+    '    #endif',
+    '    #pragma unroll_loop_start',
+    '    for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {',
+    '      spotLight = spotLights[ i ];',
+    '      getSpotLightInfo( spotLight, geometryPosition, directLight );',
+    '      float spShadow = 1.0;',
+    '      #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )',
+    '        spotLightShadow = spotLightShadows[ i ];',
+    '        spShadow = ( directLight.visible && receiveShadow ) ? getShadow( spotShadowMap[ i ], spotLightShadow.shadowMapSize, spotLightShadow.shadowIntensity, spotLightShadow.shadowBias, spotLightShadow.shadowRadius, vSpotLightCoord[ i ] ) : 1.0;',
+    '      #endif',
+    '      mtoonAccumulateDirect( directLight, spShadow, normal, litColor, shadeColor, shadingShift, directLighting, totalLightIrradiance );',
+    '    }',
+    '    #pragma unroll_loop_end',
+    '  #endif',
+    '  vec3 giPos = getAmbientLightIrradiance( ambientLightColor );',
+    '  vec3 giNeg = giPos;',
+    '  #if defined( USE_LIGHT_PROBES )',
+    '    giPos += getLightProbeIrradiance( lightProbe, normal );',
+    '    giNeg += getLightProbeIrradiance( lightProbe, - normal );',
+    '  #endif',
+    '  #if NUM_HEMI_LIGHTS > 0',
+    '    #pragma unroll_loop_start',
+    '    for ( int i = 0; i < NUM_HEMI_LIGHTS; i ++ ) {',
+    '      giPos += getHemisphereLightIrradiance( hemisphereLights[ i ], normal );',
+    '      giNeg += getHemisphereLightIrradiance( hemisphereLights[ i ], - normal );',
+    '    }',
+    '    #pragma unroll_loop_end',
+    '  #endif',
+    '  vec3 uniformGi = 0.5 * ( giPos + giNeg );',
+    '  vec3 equalizedGi = mix( giPos, uniformGi, uGiEqualizationFactor );',
+    '  vec3 giIrr = equalizedGi * RECIPROCAL_PI;',
+    '  totalLightIrradiance += giIrr;',
+    '  vec3 outgoingLight = directLighting + litColor * giIrr;',
+    '  float rimNdotV = clamp( 1.0 - dot( normal, viewDir ) + uParametricRimLiftFactor, 0.0, 1.0 );',
+    '  vec3 rim = pow( rimNdotV, max( uParametricRimFresnelPowerFactor, 1e-4 ) ) * uParametricRimColorFactor;',
+    '  #ifdef MTOON_HAS_MATCAP_MAP',
+    '    vec3 mcX = cross( vec3( 0.0, 1.0, 0.0 ), viewDir );',
+    '    float mcXLen = length( mcX );',
+    '    mcX = mcXLen > 1e-4 ? mcX / mcXLen : vec3( 1.0, 0.0, 0.0 );',
+    '    vec3 mcY = cross( viewDir, mcX );',
+    '    vec2 mcUv = vec2( dot( mcX, normal ), - dot( mcY, normal ) ) * 0.495 + 0.5;',
+    '    rim += texture2D( uMatcapMap, mcUv ).rgb * uMatcapFactor;',
+    '  #endif',
+    '  #ifdef MTOON_HAS_RIM_MAP',
+    '    rim *= texture2D( uRimMap, mtoonUv ).rgb;',
+    '  #endif',
+    '  vec3 rimLighting = mix( vec3( 1.0 ), totalLightIrradiance, uRimLightingMixFactor );',
+    '  outgoingLight += rim * rimLighting;',
+    '  vec3 emissive = uEmissiveFactor;',
+    '  #ifdef MTOON_HAS_EMISSIVE_MAP',
+    '    emissive *= texture2D( uEmissiveMap, mtoonUv ).rgb;',
+    '  #endif',
+    '  outgoingLight += emissive;',
+    '  gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+    '  #include <tonemapping_fragment>',
+    '  #include <colorspace_fragment>',
+    '  #include <fog_fragment>',
+    '  #include <premultiplied_alpha_fragment>',
+    '  #include <dithering_fragment>',
+    '}'
+  ].join('\n');
+
+  const MTOON_OUTLINE_VERTEX_SHADER = [
+    'varying vec3 vViewPosition;',
+    'varying vec3 vOutlineNormal;',
+    'varying vec2 vMtoonUv;',
+    'uniform float uOutlineWidthFactor;',
+    'uniform mat3 uUvTransform;',
+    '#ifdef MTOON_HAS_OUTLINE_WIDTH_MAP',
+    '  uniform sampler2D uOutlineWidthMap;',
+    '#endif',
+    '#include <common>',
+    '#include <uv_pars_vertex>',
+    '#include <color_pars_vertex>',
+    '#include <fog_pars_vertex>',
+    '#include <normal_pars_vertex>',
+    '#include <morphtarget_pars_vertex>',
+    '#include <skinning_pars_vertex>',
+    '#include <logdepthbuf_pars_vertex>',
+    '#include <clipping_planes_pars_vertex>',
+    'void main() {',
+    '  #include <uv_vertex>',
+    '  vMtoonUv = uv;',
+    '  #include <color_vertex>',
+    '  #include <morphcolor_vertex>',
+    '  #include <beginnormal_vertex>',
+    '  #include <morphnormal_vertex>',
+    '  #include <skinbase_vertex>',
+    '  #include <skinnormal_vertex>',
+    '  vec3 rawOutlineViewNormal = normalMatrix * objectNormal;',
+    '  float ovLen = length( rawOutlineViewNormal );',
+    '  vec3 outlineViewNormal = ovLen > 1e-5 ? rawOutlineViewNormal / ovLen : vec3( 0.0, 0.0, 1.0 );',
+    '  vOutlineNormal = outlineViewNormal;',
+    '  #include <defaultnormal_vertex>',
+    '  #include <normal_vertex>',
+    '  #include <begin_vertex>',
+    '  #include <morphtarget_vertex>',
+    '  #include <skinning_vertex>',
+    '  float widthMask = 1.0;',
+    '  #ifdef MTOON_HAS_OUTLINE_WIDTH_MAP',
+    '    vec2 owUv = ( uUvTransform * vec3( uv, 1.0 ) ).xy;',
+    '    widthMask = texture2D( uOutlineWidthMap, owUv ).g;',
+    '  #endif',
+    '  float outlineWidth = uOutlineWidthFactor * widthMask;',
+    '  #ifdef MTOON_OUTLINE_WORLD',
+    '    float onLen = length( objectNormal );',
+    '    vec3 safeObjNormal = onLen > 1e-5 ? objectNormal / onLen : vec3( 0.0, 1.0, 0.0 );',
+    '    transformed += safeObjNormal * outlineWidth;',
+    '  #endif',
+    '  #include <project_vertex>',
+    '  #ifdef MTOON_OUTLINE_SCREEN',
+    '    vec3 clipNorm = mat3( projectionMatrix ) * outlineViewNormal;',
+    '    float cnLen = length( clipNorm.xy );',
+    '    vec2 screenDir = cnLen > 1e-5 ? clipNorm.xy / cnLen : vec2( 0.0 );',
+    '    float aspect = projectionMatrix[ 1 ][ 1 ] / max( abs( projectionMatrix[ 0 ][ 0 ] ), 1e-5 );',
+    '    screenDir.x /= max( aspect, 1e-5 );',
+    '    gl_Position.xy += screenDir * ( outlineWidth * 2.0 * gl_Position.w );',
+    '  #endif',
+    '  #include <logdepthbuf_vertex>',
+    '  #include <clipping_planes_vertex>',
+    '  vViewPosition = - mvPosition.xyz;',
+    '  #include <fog_vertex>',
+    '}'
+  ].join('\n');
+
+  const MTOON_OUTLINE_FRAGMENT_SHADER = [
+    'varying vec3 vViewPosition;',
+    'varying vec3 vOutlineNormal;',
+    'varying vec2 vMtoonUv;',
+    'uniform vec4 uBaseColorFactor;',
+    'uniform vec3 uOutlineColorFactor;',
+    'uniform float uOutlineLightingMixFactor;',
+    'uniform float uGiEqualizationFactor;',
+    'uniform float uLightColorAttenuation;',
+    'uniform float uAlphaCutoff;',
+    'uniform mat3 uUvTransform;',
+    'uniform float uUvAnimPhase;',
+    'uniform vec2 uUvAnimScroll;',
+    'uniform float uUvAnimRotation;',
+    '#ifdef MTOON_HAS_BASE_MAP',
+    '  uniform sampler2D uBaseMap;',
+    '#endif',
+    '#ifdef MTOON_HAS_UV_ANIM_MASK_MAP',
+    '  uniform sampler2D uUvAnimMaskMap;',
+    '#endif',
+    '#include <common>',
+    '#include <dithering_pars_fragment>',
+    '#include <color_pars_fragment>',
+    '#include <fog_pars_fragment>',
+    '#include <bsdfs>',
+    '#include <lights_pars_begin>',
+    '#include <logdepthbuf_pars_fragment>',
+    '#include <clipping_planes_pars_fragment>',
+    'void main() {',
+    '  vec2 mtoonUv = ( uUvTransform * vec3( vMtoonUv, 1.0 ) ).xy;',
+    '  #ifdef MTOON_USE_UV_ANIM',
+    '    float uvAnimMask = 1.0;',
+    '    #ifdef MTOON_HAS_UV_ANIM_MASK_MAP',
+    '      uvAnimMask = texture2D( uUvAnimMaskMap, mtoonUv ).b;',
+    '    #endif',
+    '    float uvPhase = uUvAnimPhase * uvAnimMask;',
+    '    float rotAng = uUvAnimRotation * uvPhase;',
+    '    float cRot = cos( rotAng );',
+    '    float sRot = sin( rotAng );',
+    '    vec2 cUv = mtoonUv - vec2( 0.5 );',
+    '    mtoonUv = vec2( cRot * cUv.x - sRot * cUv.y, sRot * cUv.x + cRot * cUv.y ) + vec2( 0.5 );',
+    '    mtoonUv += uUvAnimScroll * uvPhase;',
+    '  #endif',
+    '  vec4 diffuseColor = uBaseColorFactor;',
+    '  #ifdef MTOON_HAS_BASE_MAP',
+    '    diffuseColor *= texture2D( uBaseMap, mtoonUv );',
+    '  #endif',
+    '  #include <color_fragment>',
+    '  #include <clipping_planes_fragment>',
+    '  #ifdef MTOON_ALPHA_MASK',
+    '    if ( diffuseColor.a < uAlphaCutoff ) discard;',
+    '    diffuseColor.a = 1.0;',
+    '  #endif',
+    '  #ifdef MTOON_ALPHA_OPAQUE',
+    '    diffuseColor.a = 1.0;',
+    '  #endif',
+    '  #include <logdepthbuf_fragment>',
+    '  vec3 outN = normalize( vOutlineNormal );',
+    '  vec3 geometryPosition = - vViewPosition;',
+    '  vec3 totalLightIrradiance = vec3( 0.0 );',
+    '  IncidentLight directLight;',
+    '  #if NUM_DIR_LIGHTS > 0',
+    '    #pragma unroll_loop_start',
+    '    for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {',
+    '      getDirectionalLightInfo( directionalLights[ i ], directLight );',
+    '      if ( directLight.visible ) {',
+    '        float luma = dot( directLight.color, vec3( 0.2126, 0.7152, 0.0722 ) );',
+    '        totalLightIrradiance += mix( directLight.color, vec3( luma ), uLightColorAttenuation ) * RECIPROCAL_PI;',
+    '      }',
+    '    }',
+    '    #pragma unroll_loop_end',
+    '  #endif',
+    '  #if NUM_POINT_LIGHTS > 0',
+    '    #pragma unroll_loop_start',
+    '    for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {',
+    '      getPointLightInfo( pointLights[ i ], geometryPosition, directLight );',
+    '      if ( directLight.visible ) {',
+    '        float luma = dot( directLight.color, vec3( 0.2126, 0.7152, 0.0722 ) );',
+    '        totalLightIrradiance += mix( directLight.color, vec3( luma ), uLightColorAttenuation ) * RECIPROCAL_PI;',
+    '      }',
+    '    }',
+    '    #pragma unroll_loop_end',
+    '  #endif',
+    '  #if NUM_SPOT_LIGHTS > 0',
+    '    #pragma unroll_loop_start',
+    '    for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {',
+    '      getSpotLightInfo( spotLights[ i ], geometryPosition, directLight );',
+    '      if ( directLight.visible ) {',
+    '        float luma = dot( directLight.color, vec3( 0.2126, 0.7152, 0.0722 ) );',
+    '        totalLightIrradiance += mix( directLight.color, vec3( luma ), uLightColorAttenuation ) * RECIPROCAL_PI;',
+    '      }',
+    '    }',
+    '    #pragma unroll_loop_end',
+    '  #endif',
+    '  vec3 giPos = getAmbientLightIrradiance( ambientLightColor );',
+    '  vec3 giNeg = giPos;',
+    '  #if defined( USE_LIGHT_PROBES )',
+    '    giPos += getLightProbeIrradiance( lightProbe, outN );',
+    '    giNeg += getLightProbeIrradiance( lightProbe, - outN );',
+    '  #endif',
+    '  #if NUM_HEMI_LIGHTS > 0',
+    '    #pragma unroll_loop_start',
+    '    for ( int i = 0; i < NUM_HEMI_LIGHTS; i ++ ) {',
+    '      giPos += getHemisphereLightIrradiance( hemisphereLights[ i ], outN );',
+    '      giNeg += getHemisphereLightIrradiance( hemisphereLights[ i ], - outN );',
+    '    }',
+    '    #pragma unroll_loop_end',
+    '  #endif',
+    '  vec3 equalizedGi = mix( giPos, 0.5 * ( giPos + giNeg ), uGiEqualizationFactor );',
+    '  totalLightIrradiance += equalizedGi * RECIPROCAL_PI;',
+    '  vec3 litFactor = mix( vec3( 1.0 ), totalLightIrradiance, uOutlineLightingMixFactor );',
+    '  vec3 outgoingLight = uOutlineColorFactor * litFactor;',
+    '  gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+    '  #include <tonemapping_fragment>',
+    '  #include <colorspace_fragment>',
+    '  #include <fog_fragment>',
+    '  #include <premultiplied_alpha_fragment>',
+    '  #include <dithering_fragment>',
+    '}'
+  ].join('\n');
+
+  function computeMToonRenderOrder(def) {
+    if (def.alphaMode === 'BLEND') {
+      return (def.transparentWithZWrite ? 10 : 20) + def.renderQueueOffsetNumber;
+    }
+    return def.renderQueueOffsetNumber;
+  }
+
+  function hasMToonUvAnim(def) {
+    return Math.abs(def.uvAnimationScrollXSpeedFactor) > 1e-6 ||
+      Math.abs(def.uvAnimationScrollYSpeedFactor) > 1e-6 ||
+      Math.abs(def.uvAnimationRotationSpeedFactor) > 1e-6;
+  }
+
+  function buildMToonSurfaceMaterial(THREE, def, resolvedTextures, origMat) {
+    const srgb = resolvedTextures.srgb || {};
+    const linear = resolvedTextures.linear || {};
+    const baseMap = def.baseColorTexture ? srgb[def.baseColorTexture.index] || null : null;
+    const shadeMap = def.shadeMultiplyTexture ? srgb[def.shadeMultiplyTexture.index] || null : null;
+    const normalMap = def.normalTexture ? linear[def.normalTexture.index] || null : null;
+    const emissiveMap = def.emissiveTexture ? srgb[def.emissiveTexture.index] || null : null;
+    const shiftMap = def.shadingShiftTexture ? linear[def.shadingShiftTexture.index] || null : null;
+    const matcapMap = def.matcapTexture ? srgb[def.matcapTexture.index] || null : null;
+    const rimMap = def.rimMultiplyTexture ? srgb[def.rimMultiplyTexture.index] || null : null;
+    const uvMaskMap = def.uvAnimationMaskTexture ? linear[def.uvAnimationMaskTexture.index] || null : null;
+    const uvAnim = hasMToonUvAnim(def);
+
+    const defines = {};
+    if (baseMap) defines.MTOON_HAS_BASE_MAP = 1;
+    if (shadeMap) defines.MTOON_HAS_SHADE_MAP = 1;
+    if (normalMap) defines.MTOON_HAS_NORMAL_MAP = 1;
+    if (emissiveMap) defines.MTOON_HAS_EMISSIVE_MAP = 1;
+    if (shiftMap) defines.MTOON_HAS_SHADING_SHIFT_MAP = 1;
+    if (matcapMap) defines.MTOON_HAS_MATCAP_MAP = 1;
+    if (rimMap) defines.MTOON_HAS_RIM_MAP = 1;
+    if (uvAnim) {
+      defines.MTOON_USE_UV_ANIM = 1;
+      if (uvMaskMap) defines.MTOON_HAS_UV_ANIM_MASK_MAP = 1;
+    }
+    if (def.alphaMode === 'MASK') defines.MTOON_ALPHA_MASK = 1;
+    else if (def.alphaMode === 'OPAQUE') defines.MTOON_ALPHA_OPAQUE = 1;
+
+    const uniforms = THREE.UniformsUtils.merge([
+      THREE.UniformsLib.lights,
+      THREE.UniformsLib.fog,
+      {
+        uBaseColorFactor: { value: new THREE.Vector4(def.baseColorFactor[0], def.baseColorFactor[1], def.baseColorFactor[2], def.baseColorFactor[3]) },
+        uShadeColorFactor: { value: new THREE.Vector3(def.shadeColorFactor[0], def.shadeColorFactor[1], def.shadeColorFactor[2]) },
+        uEmissiveFactor: { value: new THREE.Vector3(def.emissiveFactor[0], def.emissiveFactor[1], def.emissiveFactor[2]) },
+        uMatcapFactor: { value: new THREE.Vector3(def.matcapFactor[0], def.matcapFactor[1], def.matcapFactor[2]) },
+        uParametricRimColorFactor: { value: new THREE.Vector3(def.parametricRimColorFactor[0], def.parametricRimColorFactor[1], def.parametricRimColorFactor[2]) },
+        uParametricRimFresnelPowerFactor: { value: def.parametricRimFresnelPowerFactor },
+        uParametricRimLiftFactor: { value: def.parametricRimLiftFactor },
+        uRimLightingMixFactor: { value: def.rimLightingMixFactor },
+        uShadingShiftFactor: { value: def.shadingShiftFactor },
+        uShadingShiftTextureScale: { value: def.shadingShiftTextureScale },
+        uShadingToonyFactor: { value: def.shadingToonyFactor },
+        uGiEqualizationFactor: { value: def.giEqualizationFactor },
+        uLightColorAttenuation: { value: def.lightColorAttenuation },
+        uAlphaCutoff: { value: def.alphaCutoff },
+        uNormalScale: { value: new THREE.Vector2(def.normalScale, def.normalScale) },
+        uUvTransform: { value: buildMToonUvMatrix(THREE, def.uvTransform) },
+        uUvAnimPhase: { value: 0 },
+        uUvAnimScroll: { value: new THREE.Vector2(def.uvAnimationScrollXSpeedFactor, def.uvAnimationScrollYSpeedFactor) },
+        uUvAnimRotation: { value: def.uvAnimationRotationSpeedFactor },
+        uBaseMap: { value: baseMap },
+        uShadeMap: { value: shadeMap },
+        uNormalMap: { value: normalMap },
+        uEmissiveMap: { value: emissiveMap },
+        uShadingShiftMap: { value: shiftMap },
+        uMatcapMap: { value: matcapMap },
+        uRimMap: { value: rimMap },
+        uUvAnimMaskMap: { value: uvMaskMap }
+      }
+    ]);
+
+    const side = def.cullMode === 'none'
+      ? THREE.DoubleSide
+      : (def.cullMode === 'front' ? THREE.BackSide : THREE.FrontSide);
+    const transparent = def.alphaMode === 'BLEND';
+    const depthWrite = !transparent || Boolean(def.transparentWithZWrite);
+
+    const mat = new THREE.ShaderMaterial({
+      name: origMat && origMat.name ? origMat.name : 'MToonMaterial',
+      uniforms,
+      defines,
+      vertexShader: MTOON_SURFACE_VERTEX_SHADER,
+      fragmentShader: MTOON_SURFACE_FRAGMENT_SHADER,
+      lights: true,
+      fog: true,
+      clipping: true,
+      toneMapped: true,
+      side,
+      transparent,
+      depthWrite,
+      vertexColors: Boolean(origMat && origMat.vertexColors)
+    });
+
+    mat.userData.awMToon = {
+      def,
+      isOutline: false,
+      hasUvAnim: uvAnim,
+      renderOrder: computeMToonRenderOrder(def)
+    };
+    return mat;
+  }
+
+  function buildMToonOutlineMaterial(THREE, def, resolvedTextures, origMat) {
+    if (def.outlineWidthMode === 'none' || def.outlineWidthFactor <= 0) return null;
+    const srgb = resolvedTextures.srgb || {};
+    const linear = resolvedTextures.linear || {};
+    const baseMap = def.baseColorTexture ? srgb[def.baseColorTexture.index] || null : null;
+    const widthMap = def.outlineWidthMultiplyTexture ? linear[def.outlineWidthMultiplyTexture.index] || null : null;
+    const uvMaskMap = def.uvAnimationMaskTexture ? linear[def.uvAnimationMaskTexture.index] || null : null;
+    const uvAnim = hasMToonUvAnim(def);
+
+    const defines = {};
+    if (def.outlineWidthMode === 'screenCoordinates') defines.MTOON_OUTLINE_SCREEN = 1;
+    else defines.MTOON_OUTLINE_WORLD = 1;
+    if (widthMap) defines.MTOON_HAS_OUTLINE_WIDTH_MAP = 1;
+    if (baseMap && def.alphaMode !== 'OPAQUE') defines.MTOON_HAS_BASE_MAP = 1;
+    if (uvAnim && def.alphaMode !== 'OPAQUE') {
+      defines.MTOON_USE_UV_ANIM = 1;
+      if (uvMaskMap) defines.MTOON_HAS_UV_ANIM_MASK_MAP = 1;
+    }
+    if (def.alphaMode === 'MASK') defines.MTOON_ALPHA_MASK = 1;
+    else if (def.alphaMode === 'OPAQUE') defines.MTOON_ALPHA_OPAQUE = 1;
+
+    const uniforms = THREE.UniformsUtils.merge([
+      THREE.UniformsLib.lights,
+      THREE.UniformsLib.fog,
+      {
+        uBaseColorFactor: { value: new THREE.Vector4(def.baseColorFactor[0], def.baseColorFactor[1], def.baseColorFactor[2], def.baseColorFactor[3]) },
+        uOutlineColorFactor: { value: new THREE.Vector3(def.outlineColorFactor[0], def.outlineColorFactor[1], def.outlineColorFactor[2]) },
+        uOutlineWidthFactor: { value: def.outlineWidthFactor },
+        uOutlineLightingMixFactor: { value: def.outlineLightingMixFactor },
+        uGiEqualizationFactor: { value: def.giEqualizationFactor },
+        uLightColorAttenuation: { value: def.lightColorAttenuation },
+        uAlphaCutoff: { value: def.alphaCutoff },
+        uUvTransform: { value: buildMToonUvMatrix(THREE, def.uvTransform) },
+        uUvAnimPhase: { value: 0 },
+        uUvAnimScroll: { value: new THREE.Vector2(def.uvAnimationScrollXSpeedFactor, def.uvAnimationScrollYSpeedFactor) },
+        uUvAnimRotation: { value: def.uvAnimationRotationSpeedFactor },
+        uBaseMap: { value: baseMap },
+        uOutlineWidthMap: { value: widthMap },
+        uUvAnimMaskMap: { value: uvMaskMap }
+      }
+    ]);
+
+    const transparent = def.alphaMode === 'BLEND';
+    const depthWrite = !transparent || Boolean(def.transparentWithZWrite);
+
+    const mat = new THREE.ShaderMaterial({
+      name: (origMat && origMat.name ? origMat.name : 'MToonMaterial') + '_outline',
+      uniforms,
+      defines,
+      vertexShader: MTOON_OUTLINE_VERTEX_SHADER,
+      fragmentShader: MTOON_OUTLINE_FRAGMENT_SHADER,
+      lights: true,
+      fog: true,
+      clipping: true,
+      toneMapped: true,
+      side: THREE.BackSide,
+      transparent,
+      depthWrite,
+      vertexColors: Boolean(origMat && origMat.vertexColors)
+    });
+
+    mat.userData.awMToon = {
+      def,
+      isOutline: true,
+      hasUvAnim: uvAnim && def.alphaMode !== 'OPAQUE',
+      renderOrder: computeMToonRenderOrder(def)
+    };
+    return mat;
+  }
+
+  function applyMToonMaterialsToModel(THREE, modelRoot, gltf, parsedMToon, resolvedTextures) {
+    if (!modelRoot || !parsedMToon || parsedMToon.count === 0) return null;
+    const associations = gltf && gltf.parser && gltf.parser.associations ? gltf.parser.associations : null;
+    const surfaceByOrig = new Map();
+    const outlineBySurface = new Map();
+    const surfaceMaterials = [];
+    const uvAnimMaterials = [];
+    const replacedOriginals = new Set();
+
+    function upgradeMaterial(origMat) {
+      if (!origMat) return origMat;
+      if (surfaceByOrig.has(origMat)) return surfaceByOrig.get(origMat);
+      let matIdx = -1;
+      if (associations && typeof associations.get === 'function') {
+        const assoc = associations.get(origMat);
+        if (assoc && typeof assoc.materials === 'number') {
+          matIdx = assoc.materials;
+        }
+      }
+      const def = matIdx >= 0 ? parsedMToon.materials[matIdx] : null;
+      if (!def) {
+        surfaceByOrig.set(origMat, origMat);
+        return origMat;
+      }
+      const surfMat = buildMToonSurfaceMaterial(THREE, def, resolvedTextures, origMat);
+      const outMat = buildMToonOutlineMaterial(THREE, def, resolvedTextures, origMat);
+      surfaceByOrig.set(origMat, surfMat);
+      surfaceMaterials.push(surfMat);
+      if (surfMat.userData.awMToon.hasUvAnim) uvAnimMaterials.push(surfMat);
+      if (outMat) {
+        outlineBySurface.set(surfMat, outMat);
+        if (outMat.userData.awMToon.hasUvAnim) uvAnimMaterials.push(outMat);
+      }
+      replacedOriginals.add(origMat);
+      return surfMat;
+    }
+
+    modelRoot.traverse(function (obj) {
+      if (!obj.isMesh || !obj.material) return;
+      if (Array.isArray(obj.material)) {
+        let minOrder = 0;
+        let hasOrder = false;
+        const nextArr = obj.material.map(function (m) {
+          const upgraded = upgradeMaterial(m);
+          if (upgraded && upgraded.userData && upgraded.userData.awMToon) {
+            const ord = upgraded.userData.awMToon.renderOrder;
+            if (!hasOrder || ord < minOrder) {
+              minOrder = ord;
+              hasOrder = true;
+            }
+          }
+          return upgraded;
+        });
+        obj.material = nextArr;
+        if (hasOrder) obj.renderOrder = minOrder;
+      } else {
+        const upgraded = upgradeMaterial(obj.material);
+        obj.material = upgraded;
+        if (upgraded && upgraded.userData && upgraded.userData.awMToon) {
+          obj.renderOrder = upgraded.userData.awMToon.renderOrder;
+        }
+      }
+    });
+
+    replacedOriginals.forEach(function (oldMat) {
+      if (oldMat && typeof oldMat.dispose === 'function') oldMat.dispose();
+    });
+
+    if (surfaceMaterials.length === 0) return null;
+    return {
+      materials: surfaceMaterials,
+      outlineBySurface,
+      outlineMeshes: [],
+      uvAnimMaterials,
+      uvTime: 0
+    };
+  }
+
+  function attachMToonOutlinesToModel(THREE, modelRoot, mtoonRuntime, fpState) {
+    if (!modelRoot || !mtoonRuntime || !mtoonRuntime.outlineBySurface || mtoonRuntime.outlineBySurface.size === 0) {
+      return;
+    }
+    const headSet = fpState && Array.isArray(fpState.headMeshes) ? new Set(fpState.headMeshes) : null;
+    const fpSet = fpState && Array.isArray(fpState.fpOnlyMeshes) ? new Set(fpState.fpOnlyMeshes) : null;
+    const sourceMeshes = [];
+    modelRoot.traverse(function (obj) {
+      if (obj.isMesh && !obj.userData.awMToonOutline) sourceMeshes.push(obj);
+    });
+
+    for (let i = 0; i < sourceMeshes.length; i++) {
+      const mesh = sourceMeshes[i];
+      if (!mesh.parent || !mesh.geometry || !mesh.material) continue;
+      let outlineMat = null;
+      if (Array.isArray(mesh.material)) {
+        let anyOutline = false;
+        const arr = mesh.material.map(function (m) {
+          const om = mtoonRuntime.outlineBySurface.get(m) || null;
+          if (om) anyOutline = true;
+          return om;
+        });
+        if (anyOutline) {
+          const fallbackMat = arr.find(function (x) { return Boolean(x); });
+          outlineMat = arr.map(function (x) { return x || fallbackMat; });
+        }
+      } else {
+        outlineMat = mtoonRuntime.outlineBySurface.get(mesh.material) || null;
+      }
+      if (!outlineMat) continue;
+
+      let outlineMesh;
+      if (mesh.isSkinnedMesh && mesh.skeleton) {
+        outlineMesh = new THREE.SkinnedMesh(mesh.geometry, outlineMat);
+        outlineMesh.bind(mesh.skeleton, mesh.bindMatrix);
+      } else {
+        outlineMesh = new THREE.Mesh(mesh.geometry, outlineMat);
+      }
+      outlineMesh.name = (mesh.name || 'mesh') + '_mtoonOutline';
+      outlineMesh.position.copy(mesh.position);
+      outlineMesh.quaternion.copy(mesh.quaternion);
+      outlineMesh.scale.copy(mesh.scale);
+      outlineMesh.frustumCulled = false;
+      outlineMesh.castShadow = false;
+      outlineMesh.receiveShadow = false;
+      outlineMesh.renderOrder = mesh.renderOrder;
+      outlineMesh.layers.mask = mesh.layers.mask;
+      if (mesh.morphTargetInfluences) {
+        outlineMesh.morphTargetInfluences = mesh.morphTargetInfluences;
+        outlineMesh.morphTargetDictionary = mesh.morphTargetDictionary;
+      }
+      outlineMesh.userData.awMToonOutline = true;
+      mesh.parent.add(outlineMesh);
+      mtoonRuntime.outlineMeshes.push(outlineMesh);
+
+      if (headSet && headSet.has(mesh)) fpState.headMeshes.push(outlineMesh);
+      if (fpSet && fpSet.has(mesh)) fpState.fpOnlyMeshes.push(outlineMesh);
+    }
+  }
+
   function validateHumanoidRig(boneMap) {
     if (!boneMap || typeof boneMap !== 'object') {
       return { valid: false, missing: ['hips', 'head'], score: 0 };
@@ -1284,6 +2450,13 @@
           for (let k = 0; k < keys.length; k++) {
             const val = m[keys[k]];
             if (val && val.isTexture) textures.add(val);
+          }
+          if (m.uniforms && typeof m.uniforms === 'object') {
+            const uKeys = Object.keys(m.uniforms);
+            for (let u = 0; u < uKeys.length; u++) {
+              const uEntry = m.uniforms[uKeys[u]];
+              if (uEntry && uEntry.value && uEntry.value.isTexture) textures.add(uEntry.value);
+            }
           }
         }
       }
@@ -1529,6 +2702,10 @@
               headMesh.castShadow = mesh.castShadow;
               headMesh.receiveShadow = mesh.receiveShadow;
               headMesh.bind(mesh.skeleton, mesh.bindMatrix);
+              if (mesh.morphTargetInfluences) {
+                headMesh.morphTargetInfluences = mesh.morphTargetInfluences;
+                headMesh.morphTargetDictionary = mesh.morphTargetDictionary;
+              }
               headMesh.layers.set(tpLayer);
               if (mesh.parent) mesh.parent.add(headMesh);
               headMeshes.push(headMesh);
@@ -1899,6 +3076,100 @@
       };
     };
 
+
+    const DEFAULT_MTOON_BUDGET = {
+      outlinesEnabled: true,
+      uvAnimEnabled: true
+    };
+    const mtoonScenes = new WeakMap();
+
+    function getMToonSceneState(sceneEl) {
+      if (!sceneEl) return null;
+      let st = mtoonScenes.get(sceneEl);
+      if (!st) {
+        st = {
+          budget: Object.assign({}, DEFAULT_MTOON_BUDGET),
+          avatars: new Set()
+        };
+        mtoonScenes.set(sceneEl, st);
+      }
+      return st;
+    }
+
+    function applyMToonBudgetToAvatar(av, budget) {
+      if (!av || !av._mtoon) return;
+      const showOutlines = budget ? budget.outlinesEnabled !== false : true;
+      const list = av._mtoon.outlineMeshes;
+      for (let i = 0; i < list.length; i++) {
+        list[i].visible = showOutlines;
+      }
+    }
+
+    function registerMToonAvatar(sceneEl, avatarComp) {
+      const st = getMToonSceneState(sceneEl);
+      if (st && avatarComp) {
+        st.avatars.add(avatarComp);
+        applyMToonBudgetToAvatar(avatarComp, st.budget);
+      }
+    }
+
+    function unregisterMToonAvatar(sceneEl, avatarComp) {
+      const st = getMToonSceneState(sceneEl);
+      if (st && avatarComp) {
+        st.avatars.delete(avatarComp);
+      }
+    }
+
+    mtoon.setBudget = function (sceneEl, opts) {
+      const st = getMToonSceneState(sceneEl);
+      if (!st || !opts || typeof opts !== 'object') return;
+      if (typeof opts.outlinesEnabled === 'boolean') st.budget.outlinesEnabled = opts.outlinesEnabled;
+      if (typeof opts.uvAnimEnabled === 'boolean') st.budget.uvAnimEnabled = opts.uvAnimEnabled;
+      st.avatars.forEach(function (av) {
+        applyMToonBudgetToAvatar(av, st.budget);
+      });
+    };
+
+    mtoon.getBudget = function (sceneEl) {
+      const st = getMToonSceneState(sceneEl);
+      return st ? Object.assign({}, st.budget) : Object.assign({}, DEFAULT_MTOON_BUDGET);
+    };
+
+    mtoon.getStats = function (sceneEl) {
+      const st = getMToonSceneState(sceneEl);
+      if (!st) {
+        return Object.assign({}, DEFAULT_MTOON_BUDGET, {
+          registeredAvatars: 0,
+          materials: 0,
+          outlines: 0,
+          visibleOutlines: 0,
+          uvAnimMaterials: 0
+        });
+      }
+      let materials = 0;
+      let outlines = 0;
+      let visibleOutlines = 0;
+      let uvAnimMaterials = 0;
+      st.avatars.forEach(function (av) {
+        if (!av || !av._mtoon) return;
+        materials += av._mtoon.materials.length;
+        outlines += av._mtoon.outlineMeshes.length;
+        for (let i = 0; i < av._mtoon.outlineMeshes.length; i++) {
+          if (av._mtoon.outlineMeshes[i].visible) visibleOutlines++;
+        }
+        uvAnimMaterials += av._mtoon.uvAnimMaterials.length;
+      });
+      return {
+        outlinesEnabled: st.budget.outlinesEnabled,
+        uvAnimEnabled: st.budget.uvAnimEnabled,
+        registeredAvatars: st.avatars.size,
+        materials,
+        outlines,
+        visibleOutlines,
+        uvAnimMaterials
+      };
+    };
+
     if (!AF.components['aw-avatar']) {
       AF.registerComponent('aw-avatar', {
         schema: {
@@ -1932,6 +3203,7 @@
           this._fpState = null;
           this._constraints = [];
           this._springBones = null;
+          this._mtoon = null;
           this._format = 'none';
           this._isFallback = false;
           this._scale = 1;
@@ -2070,6 +3342,10 @@
             unregisterSpringAvatar(this.el.sceneEl, this);
             this._springBones = null;
           }
+          if (this._mtoon) {
+            unregisterMToonAvatar(this.el.sceneEl, this);
+            this._mtoon = null;
+          }
           this._hasBodyYaw = false;
         },
 
@@ -2090,7 +3366,19 @@
                 if (gltf && gltf.scene) disposeObject3D(gltf.scene);
                 return;
               }
-              self._onGltfLoaded(url, gltf);
+              const json = (gltf && gltf.parser && gltf.parser.json) ? gltf.parser.json : null;
+              const parsedMToon = parseMToonFromGltfJson(json);
+              if (parsedMToon.count === 0) {
+                self._onGltfLoaded(url, gltf, parsedMToon, null);
+                return;
+              }
+              loadMToonTextures(THREE, gltf, parsedMToon).then(function (resolvedTextures) {
+                if (gen !== self._loadGen) {
+                  if (gltf && gltf.scene) disposeObject3D(gltf.scene);
+                  return;
+                }
+                self._onGltfLoaded(url, gltf, parsedMToon, resolvedTextures);
+              });
             },
             undefined,
             function onError(err) {
@@ -2101,7 +3389,7 @@
           );
         },
 
-        _onGltfLoaded: function (src, gltf) {
+        _onGltfLoaded: function (src, gltf, preParsedMToon, resolvedMToonTextures) {
           const sceneRoot = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
           if (!sceneRoot) {
             this._activateRobot(src, true, 'empty-scene');
@@ -2144,6 +3432,15 @@
             registerSpringAvatar(this.el.sceneEl, this);
           }
 
+          const parsedMToon = preParsedMToon || parseMToonFromGltfJson(json);
+          this._mtoon = applyMToonMaterialsToModel(
+            THREE,
+            this._modelRoot,
+            gltf,
+            parsedMToon,
+            resolvedMToonTextures || { srgb: {}, linear: {} }
+          );
+
           this._fpState = setupFirstPersonVisibility(
             THREE,
             this._modelRoot,
@@ -2156,6 +3453,11 @@
             this.data.firstPersonHide
           );
 
+          if (this._mtoon) {
+            attachMToonOutlinesToModel(THREE, this._modelRoot, this._mtoon, this._fpState);
+            registerMToonAvatar(this.el.sceneEl, this);
+          }
+
           this._applyScale();
 
           this.el.emit('aw-avatar-loaded', {
@@ -2164,6 +3466,8 @@
             isFallback: false,
             boneCount: Object.keys(this._bones).length,
             springJointCount: this._springBones ? this._springBones.joints.length : 0,
+            mtoonMaterialCount: this._mtoon ? this._mtoon.materials.length : 0,
+            mtoonOutlineCount: this._mtoon ? this._mtoon.outlineMeshes.length : 0,
             eyeHeight: this._bind.eyeHeight,
             scale: this._scale
           }, true);
@@ -2257,7 +3561,9 @@
             trackedRight: this._trackedRight,
             bones: this._bones ? Object.keys(this._bones) : [],
             springJointCount: this._springBones ? this._springBones.joints.length : 0,
-            springActiveJointCount: this._springBones ? this._springBones.activeJointCount : 0
+            springActiveJointCount: this._springBones ? this._springBones.activeJointCount : 0,
+            mtoonMaterialCount: this._mtoon ? this._mtoon.materials.length : 0,
+            mtoonOutlineCount: this._mtoon ? this._mtoon.outlineMeshes.length : 0
           };
         },
 
@@ -2555,6 +3861,18 @@
                 this._springBones.wasActive = false;
                 this._springBones.activeJointCount = 0;
                 this._springBones.needsReset = true;
+              }
+            }
+          }
+
+          if (this._mtoon && this._mtoon.uvAnimMaterials.length > 0) {
+            const mtState = getMToonSceneState(this.el.sceneEl);
+            const uvEnabled = !mtState || mtState.budget.uvAnimEnabled !== false;
+            if (uvEnabled) {
+              this._mtoon.uvTime += dt;
+              const uMats = this._mtoon.uvAnimMaterials;
+              for (let mi = 0; mi < uMats.length; mi++) {
+                uMats[mi].uniforms.uUvAnimPhase.value = this._mtoon.uvTime;
               }
             }
           }
@@ -3350,6 +4668,7 @@
     parseHumanoidFromGltfJson,
     parseNodeConstraintsFromGltfJson,
     parseSpringBonesFromGltfJson,
+    parseMToonFromGltfJson,
     validateHumanoidRig,
     detectFacingYaw,
     computeAutoScale,
@@ -3361,6 +4680,7 @@
     buildRobotRig,
     mirrors,
     springBones,
+    mtoon,
     isMirrorRendering,
     setMirrorRendering,
     registerComponents

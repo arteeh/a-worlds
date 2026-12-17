@@ -44,3 +44,14 @@ Set `aw-graphics="quality: auto; preserveUnlit: true; toneMapping: none"` for wo
 | `medium` | 6 | 96 | 60 Hz | 14 m |
 | `high` | 16 | 160 | 90 Hz | 22 m |
 | `ultra` | 40 | 256 | 120 Hz | 36 m |
+
+## MToon shading tiers
+
+`aw-graphics` controls VRM 1.0 (`VRMC_materials_mtoon`) and VRM 0.x (`VRM/MToon`) inverted-hull outlines and UV animation via `AWorldsAvatar.mtoon.setBudget`:
+
+| Tier | Outlines | UV animation |
+| --- | --- | --- |
+| `low` | off | on |
+| `medium` | on | on |
+| `high` | on | on |
+| `ultra` | on | on |

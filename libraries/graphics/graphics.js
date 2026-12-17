@@ -38,7 +38,9 @@
       springBoneMaxAvatars: 1,
       springBoneMaxJoints: 48,
       springBoneStepHz: 60,
-      springBoneMaxDistance: 8
+      springBoneMaxDistance: 8,
+      mtoonOutlines: false,
+      mtoonUvAnim: true
     },
     medium: {
       tier: 'medium',
@@ -67,7 +69,9 @@
       springBoneMaxAvatars: 6,
       springBoneMaxJoints: 96,
       springBoneStepHz: 60,
-      springBoneMaxDistance: 14
+      springBoneMaxDistance: 14,
+      mtoonOutlines: true,
+      mtoonUvAnim: true
     },
     high: {
       tier: 'high',
@@ -96,7 +100,9 @@
       springBoneMaxAvatars: 16,
       springBoneMaxJoints: 160,
       springBoneStepHz: 90,
-      springBoneMaxDistance: 22
+      springBoneMaxDistance: 22,
+      mtoonOutlines: true,
+      mtoonUvAnim: true
     },
     ultra: {
       tier: 'ultra',
@@ -125,7 +131,9 @@
       springBoneMaxAvatars: 40,
       springBoneMaxJoints: 256,
       springBoneStepHz: 120,
-      springBoneMaxDistance: 36
+      springBoneMaxDistance: 36,
+      mtoonOutlines: true,
+      mtoonUvAnim: true
     }
   };
 
@@ -1303,6 +1311,17 @@
       }
     }
 
+    function refreshMToon() {
+      if (typeof window === 'undefined' || !window.AWorldsAvatar || !window.AWorldsAvatar.mtoon) return;
+      const mt = window.AWorldsAvatar.mtoon;
+      if (typeof mt.setBudget === 'function') {
+        mt.setBudget(sceneEl, {
+          outlinesEnabled: currentPreset.mtoonOutlines !== false,
+          uvAnimEnabled: currentPreset.mtoonUvAnim !== false
+        });
+      }
+    }
+
     function applyAll() {
       if (disposed) return;
       applyRendererSettings();
@@ -1315,6 +1334,7 @@
       applyParticlesTier();
       refreshMirrors();
       refreshSpringBones();
+      refreshMToon();
     }
 
     function setQuality(tier, opts) {

@@ -1475,6 +1475,329 @@
     return out;
   }
 
+
+  const VRM1_EXPRESSION_PRESET_WHITELIST = {
+    happy: true, angry: true, sad: true, relaxed: true, surprised: true, neutral: true,
+    aa: true, ih: true, ou: true, ee: true, oh: true,
+    blink: true, blinkLeft: true, blinkRight: true,
+    lookUp: true, lookDown: true, lookLeft: true, lookRight: true
+  };
+
+  const VRM1_MATERIAL_COLOR_TYPE_WHITELIST = {
+    color: true, emissionColor: true, shadeColor: true,
+    matcapColor: true, rimColor: true, outlineColor: true
+  };
+
+  const VRM1_OVERRIDE_WHITELIST = { none: true, block: true, blend: true };
+
+  const VRM0_PRESET_WHITELIST = {
+    unknown: true, neutral: true, a: true, i: true, u: true, e: true, o: true,
+    blink: true, joy: true, angry: true, sorrow: true, fun: true,
+    lookup: true, lookdown: true, lookleft: true, lookright: true,
+    blink_l: true, blink_r: true
+  };
+
+  const VRM0_MATERIAL_PROP_WHITELIST = {
+    _Color: true, _LitColor: true, _EmissionColor: true, _ShadeColor: true,
+    _RimColor: true, _OutlineColor: true, _MainTex_ST: true,
+    _ShadeTexture_ST: true, _EmissionMap_ST: true
+  };
+
+  function sanitizeExpressionName(raw) {
+    if (typeof raw !== 'string') return '';
+    const cleaned = raw.replace(/[^A-Za-z0-9_ -]/g, '').trim().slice(0, 64);
+    if (!cleaned || cleaned === '__proto__' || cleaned === 'constructor' || cleaned === 'prototype') {
+      return '';
+    }
+    return cleaned;
+  }
+
+  function sanitizeFiniteArray(arr, len) {
+    if (!Array.isArray(arr) || arr.length < len) return null;
+    const out = [];
+    for (let i = 0; i < len; i++) {
+      const n = Number(arr[i]);
+      if (!Number.isFinite(n)) return null;
+      out.push(n);
+    }
+    return out;
+  }
+
+  function sanitizeVrm1ExpressionEntry(raw, nodeCount, materialCount) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out = {};
+    if (typeof raw.isBinary === 'boolean') out.isBinary = raw.isBinary;
+    if (typeof raw.overrideBlink === 'string' && VRM1_OVERRIDE_WHITELIST[raw.overrideBlink]) {
+      out.overrideBlink = raw.overrideBlink;
+    }
+    if (typeof raw.overrideMouth === 'string' && VRM1_OVERRIDE_WHITELIST[raw.overrideMouth]) {
+      out.overrideMouth = raw.overrideMouth;
+    }
+    if (typeof raw.overrideLookAt === 'string' && VRM1_OVERRIDE_WHITELIST[raw.overrideLookAt]) {
+      out.overrideLookAt = raw.overrideLookAt;
+    }
+
+    if (Array.isArray(raw.morphTargetBinds)) {
+      const binds = [];
+      for (let i = 0; i < raw.morphTargetBinds.length && binds.length < 256; i++) {
+        const b = raw.morphTargetBinds[i];
+        if (!b || typeof b !== 'object') continue;
+        if (!isSafeInt(b.node) || b.node < 0 || b.node >= nodeCount) continue;
+        if (!isSafeInt(b.index) || b.index < 0 || b.index > 4096) continue;
+        const w = Number(b.weight);
+        if (!Number.isFinite(w)) continue;
+        binds.push({ node: b.node, index: b.index, weight: Math.max(0, Math.min(1, w)) });
+      }
+      if (binds.length > 0) out.morphTargetBinds = binds;
+    }
+
+    if (Array.isArray(raw.materialColorBinds)) {
+      const mcBinds = [];
+      for (let j = 0; j < raw.materialColorBinds.length && mcBinds.length < 128; j++) {
+        const mc = raw.materialColorBinds[j];
+        if (!mc || typeof mc !== 'object') continue;
+        if (!isSafeInt(mc.material) || mc.material < 0 || mc.material >= materialCount) continue;
+        if (typeof mc.type !== 'string' || !VRM1_MATERIAL_COLOR_TYPE_WHITELIST[mc.type]) continue;
+        const tv = sanitizeFiniteArray(mc.targetValue, 4);
+        if (!tv) continue;
+        mcBinds.push({ material: mc.material, type: mc.type, targetValue: tv });
+      }
+      if (mcBinds.length > 0) out.materialColorBinds = mcBinds;
+    }
+
+    if (Array.isArray(raw.textureTransformBinds)) {
+      const ttBinds = [];
+      for (let k = 0; k < raw.textureTransformBinds.length && ttBinds.length < 128; k++) {
+        const tt = raw.textureTransformBinds[k];
+        if (!tt || typeof tt !== 'object') continue;
+        if (!isSafeInt(tt.material) || tt.material < 0 || tt.material >= materialCount) continue;
+        const entry = { material: tt.material };
+        const scale = sanitizeFiniteArray(tt.scale, 2);
+        const offset = sanitizeFiniteArray(tt.offset, 2);
+        if (scale) entry.scale = scale;
+        if (offset) entry.offset = offset;
+        ttBinds.push(entry);
+      }
+      if (ttBinds.length > 0) out.textureTransformBinds = ttBinds;
+    }
+
+    return out;
+  }
+
+  function sanitizeVrm1Expressions(exprs, nodeCount, materialCount) {
+    if (!exprs || typeof exprs !== 'object' || Array.isArray(exprs)) return null;
+    const out = {};
+    let hasAny = false;
+
+    if (exprs.preset && typeof exprs.preset === 'object' && !Array.isArray(exprs.preset)) {
+      const cleanPreset = {};
+      const pKeys = Object.keys(exprs.preset);
+      let pCount = 0;
+      for (let i = 0; i < pKeys.length; i++) {
+        const k = pKeys[i];
+        if (!VRM1_EXPRESSION_PRESET_WHITELIST[k]) continue;
+        const entry = sanitizeVrm1ExpressionEntry(exprs.preset[k], nodeCount, materialCount);
+        if (entry) {
+          cleanPreset[k] = entry;
+          pCount++;
+        }
+      }
+      if (pCount > 0) {
+        out.preset = cleanPreset;
+        hasAny = true;
+      }
+    }
+
+    if (exprs.custom && typeof exprs.custom === 'object' && !Array.isArray(exprs.custom)) {
+      const cleanCustom = {};
+      const cKeys = Object.keys(exprs.custom);
+      let cCount = 0;
+      for (let j = 0; j < cKeys.length && cCount < 64; j++) {
+        const safeKey = sanitizeExpressionName(cKeys[j]);
+        if (!safeKey || cleanCustom[safeKey]) continue;
+        const entry = sanitizeVrm1ExpressionEntry(exprs.custom[cKeys[j]], nodeCount, materialCount);
+        if (entry) {
+          cleanCustom[safeKey] = entry;
+          cCount++;
+        }
+      }
+      if (cCount > 0) {
+        out.custom = cleanCustom;
+        hasAny = true;
+      }
+    }
+
+    return hasAny ? out : null;
+  }
+
+  function sanitizeVrm1RangeMap(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out = {};
+    if (typeof raw.inputMaxValue === 'number' && Number.isFinite(raw.inputMaxValue) && raw.inputMaxValue > 0) {
+      out.inputMaxValue = raw.inputMaxValue;
+    }
+    if (typeof raw.outputScale === 'number' && Number.isFinite(raw.outputScale)) {
+      out.outputScale = raw.outputScale;
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  }
+
+  function sanitizeVrm1LookAt(lookAt) {
+    if (!lookAt || typeof lookAt !== 'object' || Array.isArray(lookAt)) return null;
+    const out = {};
+    if (lookAt.type === 'bone' || lookAt.type === 'expression') {
+      out.type = lookAt.type;
+    }
+    const off = sanitizeFiniteArray(lookAt.offsetFromHeadBone, 3);
+    if (off) out.offsetFromHeadBone = off;
+    const rmKeys = [
+      'rangeMapHorizontalInner', 'rangeMapHorizontalOuter',
+      'rangeMapVerticalDown', 'rangeMapVerticalUp'
+    ];
+    for (let i = 0; i < rmKeys.length; i++) {
+      const rm = sanitizeVrm1RangeMap(lookAt[rmKeys[i]]);
+      if (rm) out[rmKeys[i]] = rm;
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  }
+
+  function sanitizeVrm0RangeMap(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const out = {};
+    if (typeof raw.xRange === 'number' && Number.isFinite(raw.xRange) && raw.xRange > 0) {
+      out.xRange = raw.xRange;
+    }
+    if (typeof raw.yRange === 'number' && Number.isFinite(raw.yRange)) {
+      out.yRange = raw.yRange;
+    }
+    if (Array.isArray(raw.curve) && raw.curve.length <= 32) {
+      const curve = [];
+      let valid = true;
+      for (let i = 0; i < raw.curve.length; i++) {
+        const v = Number(raw.curve[i]);
+        if (!Number.isFinite(v)) { valid = false; break; }
+        curve.push(v);
+      }
+      if (valid && curve.length > 0) out.curve = curve;
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  }
+
+  function sanitizeVrm0FirstPerson(fp, nodeCount, meshCount) {
+    if (!fp || typeof fp !== 'object' || Array.isArray(fp)) return null;
+    const out = {};
+    if (isSafeInt(fp.firstPersonBone) && fp.firstPersonBone >= 0 && fp.firstPersonBone < nodeCount) {
+      out.firstPersonBone = fp.firstPersonBone;
+    }
+    if (fp.firstPersonBoneOffset && typeof fp.firstPersonBoneOffset === 'object') {
+      const ox = Number(fp.firstPersonBoneOffset.x);
+      const oy = Number(fp.firstPersonBoneOffset.y);
+      const oz = Number(fp.firstPersonBoneOffset.z);
+      if (Number.isFinite(ox) && Number.isFinite(oy) && Number.isFinite(oz)) {
+        out.firstPersonBoneOffset = { x: ox, y: oy, z: oz };
+      }
+    }
+    if (Array.isArray(fp.meshAnnotations)) {
+      const anns = [];
+      for (let i = 0; i < fp.meshAnnotations.length && anns.length < 512; i++) {
+        const a = fp.meshAnnotations[i];
+        if (!a || typeof a !== 'object') continue;
+        if (!isSafeInt(a.mesh) || a.mesh < 0 || a.mesh >= meshCount) continue;
+        const flag = typeof a.firstPersonFlag === 'string' ? a.firstPersonFlag : 'Auto';
+        anns.push({ mesh: a.mesh, firstPersonFlag: flag });
+      }
+      out.meshAnnotations = anns;
+    }
+    if (fp.lookAtTypeName === 'Bone' || fp.lookAtTypeName === 'BlendShape') {
+      out.lookAtTypeName = fp.lookAtTypeName;
+    }
+    const rmKeys = [
+      'lookAtHorizontalInner', 'lookAtHorizontalOuter',
+      'lookAtVerticalDown', 'lookAtVerticalUp'
+    ];
+    for (let k = 0; k < rmKeys.length; k++) {
+      const rm = sanitizeVrm0RangeMap(fp[rmKeys[k]]);
+      if (rm) out[rmKeys[k]] = rm;
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  }
+
+  function sanitizeVrm0BlendShapeMaster(bsm, meshCount, origMaterials) {
+    if (!bsm || typeof bsm !== 'object' || !Array.isArray(bsm.blendShapeGroups)) {
+      return { cleanMaster: null, referencedMaterialIndices: [] };
+    }
+    const matNameToIndex = {};
+    const matList = Array.isArray(origMaterials) ? origMaterials : [];
+    for (let mi = 0; mi < matList.length; mi++) {
+      const m = matList[mi];
+      if (m && typeof m.name === 'string' && m.name.length > 0 && matNameToIndex[m.name] === undefined) {
+        matNameToIndex[m.name] = mi;
+      }
+    }
+
+    const referencedSet = {};
+    const groups = [];
+    for (let gi = 0; gi < bsm.blendShapeGroups.length && groups.length < 128; gi++) {
+      const g = bsm.blendShapeGroups[gi];
+      if (!g || typeof g !== 'object') continue;
+      const rawPreset = typeof g.presetName === 'string' ? g.presetName.trim().toLowerCase() : 'unknown';
+      const presetName = VRM0_PRESET_WHITELIST[rawPreset] ? rawPreset : 'unknown';
+      const safeName = sanitizeExpressionName(g.name) || presetName;
+
+      const binds = [];
+      if (Array.isArray(g.binds)) {
+        for (let bi = 0; bi < g.binds.length && binds.length < 256; bi++) {
+          const b = g.binds[bi];
+          if (!b || typeof b !== 'object') continue;
+          if (!isSafeInt(b.mesh) || b.mesh < 0 || b.mesh >= meshCount) continue;
+          if (!isSafeInt(b.index) || b.index < 0 || b.index > 4096) continue;
+          const w = Number(b.weight);
+          if (!Number.isFinite(w)) continue;
+          binds.push({ mesh: b.mesh, index: b.index, weight: Math.max(0, Math.min(100, w)) });
+        }
+      }
+
+      const materialValues = [];
+      if (Array.isArray(g.materialValues)) {
+        for (let mvi = 0; mvi < g.materialValues.length && materialValues.length < 128; mvi++) {
+          const mv = g.materialValues[mvi];
+          if (!mv || typeof mv !== 'object') continue;
+          if (typeof mv.propertyName !== 'string' || !VRM0_MATERIAL_PROP_WHITELIST[mv.propertyName]) continue;
+          const tv = sanitizeFiniteArray(mv.targetValue, 4);
+          if (!tv) continue;
+          let matIdx = null;
+          if (isSafeInt(mv.material) && mv.material >= 0 && mv.material < matList.length) {
+            matIdx = mv.material;
+          } else if (typeof mv.materialName === 'string' && matNameToIndex[mv.materialName] !== undefined) {
+            matIdx = matNameToIndex[mv.materialName];
+          }
+          if (matIdx === null) continue;
+          referencedSet[matIdx] = true;
+          materialValues.push({
+            material: matIdx,
+            materialName: 'm' + matIdx,
+            propertyName: mv.propertyName,
+            targetValue: tv
+          });
+        }
+      }
+
+      groups.push({
+        name: safeName,
+        presetName,
+        isBinary: Boolean(g.isBinary),
+        binds,
+        materialValues
+      });
+    }
+
+    const referencedMaterialIndices = Object.keys(referencedSet).map(Number);
+    return {
+      cleanMaster: groups.length > 0 ? { blendShapeGroups: groups } : null,
+      referencedMaterialIndices
+    };
+  }
+
   function stripAndReconstructGlb(input, options) {
     const res = parseAndValidateGlb(input, options);
     if (!res.ok) return res;
@@ -1488,6 +1811,11 @@
     clean.asset = { version: '2.0' };
     delete clean.cameras;
 
+    const nodeCount = Array.isArray(clean.nodes) ? clean.nodes.length : 0;
+    const meshCount = Array.isArray(clean.meshes) ? clean.meshes.length : 0;
+    const materialCount = Array.isArray(clean.materials) ? clean.materials.length : 0;
+    let vrm0RefMaterials = [];
+
     if (clean.extensions) {
       if (clean.extensions.VRMC_vrm) {
         const v1 = clean.extensions.VRMC_vrm;
@@ -1495,6 +1823,10 @@
         if (typeof v1.specVersion === 'string') cleanV1.specVersion = v1.specVersion;
         if (v1.humanoid) cleanV1.humanoid = v1.humanoid;
         if (v1.firstPerson) cleanV1.firstPerson = v1.firstPerson;
+        const cleanExpr1 = sanitizeVrm1Expressions(v1.expressions, nodeCount, materialCount);
+        if (cleanExpr1) cleanV1.expressions = cleanExpr1;
+        const cleanLookAt1 = sanitizeVrm1LookAt(v1.lookAt);
+        if (cleanLookAt1) cleanV1.lookAt = cleanLookAt1;
         clean.extensions.VRMC_vrm = cleanV1;
       }
       if (clean.extensions.VRM) {
@@ -1502,7 +1834,11 @@
         const cleanV0 = {};
         if (typeof v0.specVersion === 'string') cleanV0.specVersion = v0.specVersion;
         if (v0.humanoid) cleanV0.humanoid = v0.humanoid;
-        if (v0.firstPerson) cleanV0.firstPerson = v0.firstPerson;
+        const cleanFp0 = sanitizeVrm0FirstPerson(v0.firstPerson, nodeCount, meshCount);
+        if (cleanFp0) cleanV0.firstPerson = cleanFp0;
+        const bsmRes = sanitizeVrm0BlendShapeMaster(v0.blendShapeMaster, meshCount, clean.materials);
+        if (bsmRes.cleanMaster) cleanV0.blendShapeMaster = bsmRes.cleanMaster;
+        vrm0RefMaterials = bsmRes.referencedMaterialIndices;
         if (v0.secondaryAnimation && typeof v0.secondaryAnimation === 'object') {
           const sa = v0.secondaryAnimation;
           const cleanSa = {};
@@ -1559,6 +1895,14 @@
       if (Array.isArray(list)) {
         for (let j = 0; j < list.length; j++) {
           if (list[j] && typeof list[j] === 'object') delete list[j].name;
+        }
+      }
+    }
+    if (vrm0RefMaterials.length > 0 && Array.isArray(clean.materials)) {
+      for (let rmi = 0; rmi < vrm0RefMaterials.length; rmi++) {
+        const idx = vrm0RefMaterials[rmi];
+        if (clean.materials[idx] && typeof clean.materials[idx] === 'object') {
+          clean.materials[idx].name = 'm' + idx;
         }
       }
     }

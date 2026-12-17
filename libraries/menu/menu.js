@@ -7,6 +7,37 @@
   const KB_CANVAS_H = 380;
   const CANVAS_DPR = 2;
   const MAX_VISIBLE_TABS = 5;
+
+  const CORE_EXPRESSION_PRESETS = [
+    { name: 'happy', label: 'Happy' },
+    { name: 'relaxed', label: 'Relaxed' },
+    { name: 'surprised', label: 'Surprised' },
+    { name: 'angry', label: 'Angry' },
+    { name: 'sad', label: 'Sad' }
+  ];
+
+  const MAX_CUSTOM_EXPRESSIONS = 6;
+
+  function formatExpressionLabel(name) {
+    if (typeof name !== 'string') return '';
+    const spaced = name
+      .replace(/[_-]+/g, ' ')
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .trim();
+    if (!spaced) return '';
+    const titled = spaced.charAt(0).toUpperCase() + spaced.slice(1);
+    return titled.length > 16 ? titled.slice(0, 15) + '…' : titled;
+  }
+
+  function pushButtonRows(items, buttons, rowSize) {
+    for (let i = 0; i < buttons.length; i += rowSize) {
+      items.push({
+        type: 'button-row',
+        buttons: buttons.slice(i, i + rowSize)
+      });
+    }
+  }
+
   const CONTENT_LEFT = 16;
   const CONTENT_TOP = 90;
   const CONTENT_WIDTH = MAIN_CANVAS_W - 32;
@@ -952,6 +983,9 @@
       this._onWindowBlur = this._onWindowBlur.bind(this);
       this._onRenderStart = this._onRenderStart.bind(this);
       this._onSceneLoaded = this._onSceneLoaded.bind(this);
+      this._onAvatarLoaded = this._onAvatarLoaded.bind(this);
+      this._onAvatarExpressionChange = this._onAvatarExpressionChange.bind(this);
+      this._expressionsPanelRegistered = false;
       this._onEnterVr = this._onEnterVr.bind(this);
       this._onExitVr = this._onExitVr.bind(this);
       this._onPointerDown = this._onPointerDown.bind(this);
@@ -978,6 +1012,8 @@
       this.el.addEventListener('aw-menu-toggle', this._onMenuToggleEvent);
       this.el.addEventListener('renderstart', this._onRenderStart);
       this.el.addEventListener('loaded', this._onSceneLoaded);
+      this.el.addEventListener('aw-avatar-loaded', this._onAvatarLoaded);
+      this.el.addEventListener('aw-avatar-expression-change', this._onAvatarExpressionChange);
       this.el.addEventListener('enter-vr', this._onEnterVr);
       this.el.addEventListener('exit-vr', this._onExitVr);
 
@@ -993,6 +1029,7 @@
         this._attachCanvasListeners(this.el.canvas);
       }
 
+      this._syncExpressionsPanel();
       this._renderMain();
       this._renderKeyboard();
 
@@ -1050,6 +1087,8 @@
       this.el.removeEventListener('aw-menu-toggle', this._onMenuToggleEvent);
       this.el.removeEventListener('renderstart', this._onRenderStart);
       this.el.removeEventListener('loaded', this._onSceneLoaded);
+      this.el.removeEventListener('aw-avatar-loaded', this._onAvatarLoaded);
+      this.el.removeEventListener('aw-avatar-expression-change', this._onAvatarExpressionChange);
       this.el.removeEventListener('enter-vr', this._onEnterVr);
       this.el.removeEventListener('exit-vr', this._onExitVr);
 
@@ -2838,6 +2877,169 @@
 
     _onSceneLoaded: function () {
       this._scheduleHudReposition();
+      this._syncExpressionsPanel();
+    },
+
+    _getLocalAvatarEl: function () {
+      const doc = global.document;
+      if (doc && typeof doc.getElementById === 'function') {
+        const byId = doc.getElementById('rig');
+        if (byId && byId.components && byId.components['aw-avatar']) return byId;
+      }
+      if (this.el && typeof this.el.querySelector === 'function') {
+        const rig = this.el.querySelector('#rig');
+        if (rig && rig.components && rig.components['aw-avatar']) return rig;
+        const any = this.el.querySelector('[aw-avatar]:not([data-aw-stand-proxy]):not([aw-person])');
+        if (any && any.components && any.components['aw-avatar']) return any;
+      }
+      return null;
+    },
+
+    _getLocalAvatar: function () {
+      const el = this._getLocalAvatarEl();
+      const comp = el && el.components && el.components['aw-avatar'];
+      if (!comp || typeof comp.getExpressions !== 'function' || typeof comp.setExpression !== 'function') {
+        return null;
+      }
+      return comp;
+    },
+
+    _isLocalAvatarEvent: function (evt) {
+      if (!evt || !evt.target) return true;
+      const target = evt.target;
+      if (typeof target.hasAttribute === 'function') {
+        if (target.hasAttribute('data-aw-stand-proxy') || target.hasAttribute('aw-person')) {
+          return false;
+        }
+      }
+      const localEl = this._getLocalAvatarEl();
+      return !localEl || target === localEl || target === this.el;
+    },
+
+    _onAvatarLoaded: function (evt) {
+      if (!this._isLocalAvatarEvent(evt)) return;
+      this._syncExpressionsPanel();
+    },
+
+    _onAvatarExpressionChange: function (evt) {
+      if (!this._isLocalAvatarEvent(evt)) return;
+      if (this._expressionsPanelRegistered && this.isOpen) {
+        this.refresh();
+      }
+    },
+
+    getExpressionItems: function () {
+      const avatar = this._getLocalAvatar();
+      if (!avatar) return [];
+      const exprs = avatar.getExpressions();
+      if (!exprs || typeof exprs !== 'object') return [];
+
+      const presetSet = {};
+      const presetList = Array.isArray(exprs.preset) ? exprs.preset : [];
+      for (let i = 0; i < presetList.length; i++) {
+        presetSet[presetList[i]] = true;
+      }
+
+      const availableCore = [];
+      for (let c = 0; c < CORE_EXPRESSION_PRESETS.length; c++) {
+        if (presetSet[CORE_EXPRESSION_PRESETS[c].name]) {
+          availableCore.push(CORE_EXPRESSION_PRESETS[c]);
+        }
+      }
+
+      const rawCustom = Array.isArray(exprs.custom) ? exprs.custom : [];
+      const availableCustom = rawCustom.slice(0, MAX_CUSTOM_EXPRESSIONS);
+
+      if (availableCore.length === 0 && availableCustom.length === 0) {
+        return [];
+      }
+
+      const self = this;
+      const state = typeof avatar.getExpressionState === 'function' ? avatar.getExpressionState() : null;
+      const activeName = state && typeof state.activeExpression === 'string' ? state.activeExpression : null;
+
+      const items = [
+        { type: 'heading', text: 'Expressions' },
+        {
+          type: 'text',
+          text: activeName ? ('Active: ' + formatExpressionLabel(activeName)) : 'Active: Neutral',
+          tone: activeName ? 'accent' : 'muted'
+        }
+      ];
+
+      function toggleExpression(name) {
+        const av = self._getLocalAvatar();
+        if (!av) return;
+        const curState = typeof av.getExpressionState === 'function' ? av.getExpressionState() : null;
+        const curActive = curState ? curState.activeExpression : null;
+        if (!name || name === 'neutral' || curActive === name) {
+          if (typeof av.clearExpressions === 'function') av.clearExpressions();
+        } else {
+          if (typeof av.clearExpressions === 'function') av.clearExpressions();
+          av.setExpression(name, 1);
+        }
+        self.refresh();
+      }
+
+      const coreButtons = [
+        {
+          id: 'expr-neutral',
+          label: 'Neutral',
+          variant: !activeName ? 'primary' : 'secondary',
+          onClick: function () { toggleExpression('neutral'); }
+        }
+      ];
+
+      for (let j = 0; j < availableCore.length; j++) {
+        const preset = availableCore[j];
+        coreButtons.push({
+          id: 'expr-' + preset.name,
+          label: preset.label,
+          variant: activeName === preset.name ? 'primary' : 'secondary',
+          onClick: function () { toggleExpression(preset.name); }
+        });
+      }
+      pushButtonRows(items, coreButtons, 3);
+
+      if (availableCustom.length > 0) {
+        items.push({ type: 'heading', text: 'Custom' });
+        const customButtons = [];
+        for (let k = 0; k < availableCustom.length; k++) {
+          const customName = availableCustom[k];
+          customButtons.push({
+            id: 'expr-custom-' + k,
+            label: formatExpressionLabel(customName) || customName,
+            variant: activeName === customName ? 'primary' : 'secondary',
+            onClick: function () { toggleExpression(customName); }
+          });
+        }
+        pushButtonRows(items, customButtons, 3);
+      }
+
+      return items;
+    },
+
+    _syncExpressionsPanel: function () {
+      const items = this.getExpressionItems();
+      const self = this;
+      if (items.length > 0) {
+        if (!this._expressionsPanelRegistered) {
+          this._expressionsPanelRegistered = true;
+          this.registerPanel({
+            id: 'expressions',
+            title: 'Expressions',
+            order: 35,
+            getItems: function () {
+              return self.getExpressionItems();
+            }
+          });
+        } else if (this.isOpen) {
+          this.refresh();
+        }
+      } else if (this._expressionsPanelRegistered) {
+        this._expressionsPanelRegistered = false;
+        this.unregisterPanel('expressions');
+      }
     },
 
     _onRenderStart: function () {

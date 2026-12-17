@@ -8,7 +8,7 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 - Outside immersive VR, pins 1:1 to the active camera (including pitch) on every frame with responsive portrait/landscape fitting, suspends `look-controls`, `wasd-controls`, pointer lock, and canvas click-through/scroll while open, closes on clicking/tapping outside the menu without leaking click-through, and restores prior controls on close, removal, or XR transitions.
 - Places the compact on-screen **Menu** button in the bottom-right corner aligned cleanly alongside A-Frame's VR/AR button (with zero overlap) and hides it while the menu is open or inside VR.
 - Inside immersive VR, places horizontally in comfortable world space at 1:1 physical scale for **XR laser rays** (`.aw-hit`); outside clicks do not close the menu in VR.
-- Shows category tabs for **installed features only** (`Saved sites` plus panels registered via `registerPanel`), with `<` and `>` overflow arrows (disabled at ends) and continuous vertical scrolling via mouse wheel, touch/pointer drag, XR trigger drag, and keyboard (`ArrowUp`/`ArrowDown`/`PageUp`/`PageDown`/`Home`/`End`, `ArrowLeft`/`ArrowRight` for tabs), clipping both drawing and hit targets below the fixed header.
+- Shows category tabs for **installed features only** (`Saved sites`, automatic **Expressions** quick-trigger panel when the worn `aw-avatar` exposes expressions, plus panels registered via `registerPanel`), with `<` and `>` overflow arrows (disabled at ends) and continuous vertical scrolling via mouse wheel, touch/pointer drag, XR trigger drag, and keyboard (`ArrowUp`/`ArrowDown`/`PageUp`/`PageDown`/`Home`/`End`, `ArrowLeft`/`ArrowRight` for tabs), clipping both drawing and hit targets below the fixed header.
 - Strictly validates and persists **HTTPS** destinations per origin with graceful in-memory fallback when `localStorage` is unavailable or full.
 
 ## Dependencies and tested versions
@@ -152,6 +152,7 @@ When `requireExtension` is on and the extension does not trust the site, the Sav
 - `unregisterPanel(id): boolean` — Removes a custom panel.
 - `getPanels(): Array<{ id, title, builtin }>` — Returns currently visible panels.
 - `selectPanel(id): boolean` — Activates a panel tab.
+- `getExpressionItems(): Widget[]` — Returns Neutral, available core emotion presets (`Happy`, `Relaxed`, `Surprised`, `Angry`, `Sad`), and up to 6 custom expressions discovered on the local `aw-avatar`.
 
 Supported reusable `Widget` types (available in both panels and modals):
 

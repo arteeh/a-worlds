@@ -7,7 +7,7 @@ Standalone spatial voice and local safety controls for [A-Frame 1.8.0](https://a
 - **One Microphone selector (`Off`, `On`, `Push-to-talk`):** always starts **Off** with zero `getUserMedia` calls until a deliberate user choice. Selecting **Off** stops all `MediaStreamTrack`s immediately (as do disconnect and `pagehide`). Shows live transmitting status and the relevant push control (desktop key like `Hold V`, or VR controller button like `Hold Left X` when in VR), auto-releasing push-to-talk on key/button release, window blur, tab hide, or `exit-vr`.
 - **Audio-only per-peer WebRTC:** creates independent audio-only `RTCPeerConnection` instances signaled over `AWorldsRoom` (`kind: 'voice'`) with strict validation (`<= 12 KiB` audio-only SDP, trickled ICE, bounded backpressure retry).
 - **Relay-only fail-closed:** reads local `iceServers` and `iceTransportPolicy` from `easyrtc.getPeerConnectionByUserId(id).getConfiguration()` without transmitting server config. When `iceTransportPolicy: 'relay'` (or `relayOnly`) is active, voice inherits `'relay'`, filters ICE candidates to `typ relay`, and **fails closed** (refusing to open a voice connection) if TURN servers or EasyRTC config are unavailable.
-- **Spatial audio:** HRTF `PannerNode` + `GainNode` distance attenuation driven by `#camera` and remote peer rigs.
+- **Spatial audio & zero-bandwidth lip-sync:** HRTF `PannerNode` + `GainNode` distance attenuation driven by `#camera` and remote peer rigs, plus lightweight `AnalyserNode` (`fftSize = 256`, ~30 Hz) spectral band analysis on both the local microphone (for mirrors) and incoming remote WebRTC streams to drive `aw-avatar` `setVisemes(...)` without extra network traffic.
 - **Local safety & `aw-menu` "People" panel:** inline **Hear others** and **Personal space** toggles, inline segmented **Microphone** (`Off | Push-to-talk | On`) and **Avatars** (`All | Default | Hidden`) controls (synced with `AWorldsClient` when available), and positive per-person controls (**Hear voice**, **Show avatar**, **Block person**). Coordinates rig hiding via the `aw-safety-hidden` attribute without revealing unposed legacy rigs.
 
 ## Minimal example
@@ -59,6 +59,7 @@ Load `libraries/voice/voice.js` after A-Frame (and alongside `presence.js` and `
 - `setPersonalSpaceEnabled(enabled: boolean): void` / `setPersonalSpaceRadius(radius: number): boolean`
 - `getState()` — includes `listenEnabled`, `playbackBlocked`, `micMode`, `micEnabled`, `pttEnabled`, `pttHeld`, `pttControl`, `transmitting`, `personalSpaceEnabled`, `personalSpaceRadius`, `avatarFilter`, `lastError`, `peerCount`
 - `getPeerState(id)`
+- `getLocalLipSyncLevel(): number` / `getPeerLipSyncLevel(id: string): number` — current normalized lip-sync energy (`0..1`).
 
 ### Scene events
 

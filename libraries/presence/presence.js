@@ -223,6 +223,27 @@
     return [arr[0], arr[1], arr[2], arr[3] * inv, arr[4] * inv, arr[5] * inv, arr[6] * inv];
   }
 
+  const EXPRESSION_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
+
+  function validateExpressionTuple(raw) {
+    if (raw === undefined || raw === null) return { ok: true, value: null };
+    if (!Array.isArray(raw) || raw.length !== 2) return { ok: false, value: null };
+    const name = raw[0];
+    const weight = raw[1];
+    if (typeof name !== 'string' || !EXPRESSION_NAME_RE.test(name)) return { ok: false, value: null };
+    if (typeof weight !== 'number' || !Number.isInteger(weight) || weight < 0 || weight > 100) {
+      return { ok: false, value: null };
+    }
+    if (weight === 0) return { ok: true, value: null };
+    return { ok: true, value: [name, weight] };
+  }
+
+  function expressionChanged(a, b) {
+    if (!a && !b) return false;
+    if (!a || !b) return true;
+    return a[0] !== b[0] || a[1] !== b[1];
+  }
+
   function validatePosePayload(data) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
     const r = validatePoseTuple(data.r, 500, -500, 500);
@@ -238,7 +259,9 @@
       rt = validatePoseTuple(data.rt, 2.5, -0.5, 3.0);
       if (!rt) return null;
     }
-    return { r, h, l, rt };
+    const exRes = validateExpressionTuple(data.ex);
+    if (!exRes.ok) return null;
+    return { r, h, l, rt, ex: exRes.value };
   }
 
   function roundPos(n) { return Math.round(n * 1000) / 1000; }
@@ -262,7 +285,11 @@
 
   function poseChanged(a, b) {
     if (!a || !b) return true;
-    return tupleChanged(a.r, b.r) || tupleChanged(a.h, b.h) || tupleChanged(a.l, b.l) || tupleChanged(a.rt, b.rt);
+    return tupleChanged(a.r, b.r) ||
+      tupleChanged(a.h, b.h) ||
+      tupleChanged(a.l, b.l) ||
+      tupleChanged(a.rt, b.rt) ||
+      expressionChanged(a.ex, b.ex);
   }
 
   function encodeEnvelope(kind, data) {
@@ -630,6 +657,18 @@
           peer.trackedRight = wantRight;
           if (peer.rig) peer.rig.setAttribute('aw-avatar', 'rightHand', wantRight ? peer.rightSelector : '');
         }
+        if (expressionChanged(peer.activeEx || null, pose.ex || null)) {
+          peer.activeEx = pose.ex || null;
+          const peerAvatar = peer.rig && peer.rig.components && peer.rig.components['aw-avatar'];
+          if (peerAvatar) {
+            if (peer.activeEx && typeof peerAvatar.setExpression === 'function') {
+              if (typeof peerAvatar.clearExpressions === 'function') peerAvatar.clearExpressions();
+              peerAvatar.setExpression(peer.activeEx[0], peer.activeEx[1] / 100);
+            } else if (!peer.activeEx && typeof peerAvatar.clearExpressions === 'function') {
+              peerAvatar.clearExpressions();
+            }
+          }
+        }
 
         if (firstPose) {
           if (peer.rig) peer.rig.setAttribute('aw-person', '');
@@ -828,6 +867,18 @@
         const rightEl = getLocalRigPart(rigEl, '#right');
         if (isLocalControllerTracked(rigEl, rightEl, 'right')) {
           payload.rt = packTuple(rightEl.object3D.position, rightEl.object3D.quaternion);
+        }
+        const avComp = rigEl.components && rigEl.components['aw-avatar'];
+        if (avComp && typeof avComp.getExpressionState === 'function') {
+          const exState = avComp.getExpressionState();
+          if (exState && typeof exState.activeExpression === 'string' &&
+              EXPRESSION_NAME_RE.test(exState.activeExpression) &&
+              exState.activeWeight > 0) {
+            const wInt = Math.round(Math.max(0, Math.min(1, exState.activeWeight)) * 100);
+            if (wInt > 0) {
+              payload.ex = [exState.activeExpression, wInt];
+            }
+          }
         }
         return payload;
       }

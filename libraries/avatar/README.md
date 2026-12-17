@@ -4,7 +4,7 @@ Standalone local humanoid embodiment and stereo-safe planar mirror for [A-Frame 
 
 - **Classic browser script:** `libraries/avatar/avatar.js` (no bundler, no vendor dependencies, no other globals beyond `AFRAME` / `THREE`).
 - **Zero networking:** loading an avatar never joins a room or makes presence/identity requests.
-- **Asset support:** plain humanoid glTF/GLB (e.g. Eris v6, Quaternius/Three.js `RobotExpressive.glb` via `Abdomen`/`Torso`/`Palm` bone aliases), VRM 1.0 (`VRMC_vrm` + `VRMC_node_constraint` + `VRMC_springBone` + `VRMC_springBone_extended_collider` + `VRMC_materials_mtoon`), VRM 0.x (`VRM` + `secondaryAnimation` + `VRM/MToon`), and a floating robot head for missing or non-humanoid assets.
+- **Asset support:** plain humanoid glTF/GLB (e.g. Eris v6, Quaternius/Three.js `RobotExpressive.glb` via `Abdomen`/`Torso`/`Palm` bone aliases), VRM 1.0 (`VRMC_vrm` expressions + `lookAt` + `VRMC_node_constraint` + `VRMC_springBone` + `VRMC_springBone_extended_collider` + `VRMC_materials_mtoon`), VRM 0.x (`VRM` `blendShapeMaster` + `firstPerson` lookAt + `secondaryAnimation` + `VRM/MToon`), and a floating robot head for missing or non-humanoid assets.
 
 ## Minimal example
 
@@ -65,17 +65,25 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 - `getAvatarRoot()` — returns the avatar root `THREE.Group` wrapper (or `null`).
 - `setMirrorHidden(hidden)` — temporarily hides/restores the avatar wrapper during another component's reflection pass (such as `aw-avatar-stand`) without clobbering normal visibility.
 - `resetSpringBones()` — snaps all spring-bone joints back to their bind orientation with zero velocity.
-- `getState()` — returns `{ format, isFallback, scale, eyeHeight, trackedLeft, trackedRight, bones, springJointCount, springActiveJointCount, mtoonMaterialCount, mtoonOutlineCount }`.
+- `setExpression(name, weight?)` — smoothly sets a VRM 1.0 / VRM 0.x expression weight (`0..1`, default `1`, or `'neutral'` to clear) and emits `aw-avatar-expression-change`.
+- `clearExpressions()` — smoothly clears all active manual expressions back to neutral.
+- `getExpressions()` — returns `{ preset: [...], custom: [...], all: [...], active }`.
+- `setVisemes({ aa, ih, ou, ee, oh })` — updates live lip-sync mouth viseme weights (driven automatically by `aw-voice` when speaking).
+- `setLookTarget(worldPos | null)` — overrides automatic eye gaze (`null` returns to automatic camera/mirror/visitor gaze with subtle micro-saccades).
+- `getExpressionState()` — returns current manual weights, visemes, blink weight, lookAt angles/target, and active effective weights.
+- `getState()` — returns `{ format, isFallback, scale, eyeHeight, trackedLeft, trackedRight, bones, springJointCount, springActiveJointCount, mtoonMaterialCount, mtoonOutlineCount, expressionCount, lookAtType, activeExpression }`.
 
 **Shared module API** (`window.AWorldsAvatar`):
 - `isMirrorRendering()` / `setMirrorRendering(active)` — shared re-entrancy guard used by `aw-mirror` and `aw-avatar-stand` so mirrors never recursively render inside each other.
 - `mirrors.setBudget(sceneEl, { maxResolution, maxLiveTotal, maxLiveMirrors, maxLiveStands, maxDistance, focusOnly })` — scene mirror budget; `aw-graphics` sets it from the active tier. `mirrors.getStats(sceneEl)` reports live counts and the primary target size.
 - `springBones.setBudget(sceneEl, { enabled, maxAvatars, maxJointsPerAvatar, stepHz, maxDistance })` — scene spring-bone physics budget; `aw-graphics` scales avatar count, joint cap, distance culling and simulation rate from the active tier (local avatar always takes top priority). `springBones.getStats(sceneEl)` reports active avatars and joints.
+- `parseExpressionsFromGltfJson(json)` / `parseLookAtFromGltfJson(json)` — parse VRM 1.0 and VRM 0.x expression bindings and lookAt configurations.
 - `parseMToonFromGltfJson(json)` — parses VRM 1.0 `VRMC_materials_mtoon` and VRM 0.x `VRM.materialProperties` (`VRM/MToon`) definitions into normalized MToon parameters.
 - `mtoon.setBudget(sceneEl, { outlinesEnabled, uvAnimEnabled })` / `mtoon.getBudget(sceneEl)` / `mtoon.getStats(sceneEl)` — scene-scoped MToon rendering controls; `aw-graphics` toggles inverted-hull outlines and UV scrolling/rotation per tier.
 
 **Events** (DOM bubbling from `#rig`):
-- `aw-avatar-loaded` — `{ src, format: 'gltf'|'vrm0'|'vrm1'|'robot', isFallback, boneCount, springJointCount, mtoonMaterialCount, mtoonOutlineCount, eyeHeight, scale }`
+- `aw-avatar-loaded` — `{ src, format: 'gltf'|'vrm0'|'vrm1'|'robot', isFallback, boneCount, springJointCount, mtoonMaterialCount, mtoonOutlineCount, expressionCount, lookAtType, eyeHeight, scale }`
+- `aw-avatar-expression-change` — `{ name, weight }` (emitted when `setExpression` or `clearExpressions` changes the active manual expression)
 - `aw-avatar-fallback` — `{ src, reason }` (emitted before activating the robot fallback on load error or non-humanoid asset)
 
 ### `aw-mirror` (attach to any positioned `<a-entity>`)

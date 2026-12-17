@@ -2142,11 +2142,45 @@
     if (surfaceMaterials.length === 0) return null;
     return {
       materials: surfaceMaterials,
+      surfaceByOrig,
       outlineBySurface,
+      outlineByMesh: new Map(),
       outlineMeshes: [],
       uvAnimMaterials,
       uvTime: 0
     };
+  }
+
+  function remapMaterialMapsForMToon(materialMap, materialNameMap, mtoonRuntime) {
+    if (!mtoonRuntime || !mtoonRuntime.surfaceByOrig) return;
+    const map = mtoonRuntime.surfaceByOrig;
+    if (materialMap && typeof materialMap === 'object') {
+      const idxKeys = Object.keys(materialMap);
+      for (let i = 0; i < idxKeys.length; i++) {
+        const k = idxKeys[i];
+        const entry = materialMap[k];
+        if (Array.isArray(entry)) {
+          materialMap[k] = entry.map(function (m) { return map.get(m) || m; });
+        } else if (entry && map.has(entry)) {
+          materialMap[k] = map.get(entry);
+        }
+      }
+    }
+    if (materialNameMap && typeof materialNameMap === 'object') {
+      const nameKeys = Object.keys(materialNameMap);
+      for (let j = 0; j < nameKeys.length; j++) {
+        const nk = nameKeys[j];
+        const arr = materialNameMap[nk];
+        if (Array.isArray(arr)) {
+          const next = [];
+          for (let a = 0; a < arr.length; a++) {
+            const mapped = map.get(arr[a]) || arr[a];
+            if (mapped && next.indexOf(mapped) === -1) next.push(mapped);
+          }
+          materialNameMap[nk] = next;
+        }
+      }
+    }
   }
 
   function attachMToonOutlinesToModel(THREE, modelRoot, mtoonRuntime, fpState) {
@@ -2202,11 +2236,1389 @@
       }
       outlineMesh.userData.awMToonOutline = true;
       mesh.parent.add(outlineMesh);
+      outlineMesh.userData.awMToonSourceMesh = mesh;
+      if (mtoonRuntime.outlineByMesh) mtoonRuntime.outlineByMesh.set(mesh, outlineMesh);
       mtoonRuntime.outlineMeshes.push(outlineMesh);
 
       if (headSet && headSet.has(mesh)) fpState.headMeshes.push(outlineMesh);
       if (fpSet && fpSet.has(mesh)) fpState.fpOnlyMeshes.push(outlineMesh);
     }
+  }
+
+  const EXPRESSION_PRESETS = [
+    'happy', 'angry', 'sad', 'relaxed', 'surprised', 'neutral',
+    'aa', 'ih', 'ou', 'ee', 'oh',
+    'blink', 'blinkLeft', 'blinkRight',
+    'lookUp', 'lookDown', 'lookLeft', 'lookRight'
+  ];
+
+  const EXPRESSION_PRESET_SET = {};
+  for (let epi = 0; epi < EXPRESSION_PRESETS.length; epi++) {
+    EXPRESSION_PRESET_SET[EXPRESSION_PRESETS[epi]] = true;
+  }
+
+  const BLINK_EXPRESSION_SET = { blink: true, blinkLeft: true, blinkRight: true };
+  const MOUTH_EXPRESSION_SET = { aa: true, ih: true, ou: true, ee: true, oh: true };
+  const LOOKAT_EXPRESSION_SET = { lookUp: true, lookDown: true, lookLeft: true, lookRight: true };
+
+  const VRM0_PRESET_MAP = {
+    a: 'aa',
+    i: 'ih',
+    u: 'ou',
+    e: 'ee',
+    o: 'oh',
+    joy: 'happy',
+    sorrow: 'sad',
+    fun: 'relaxed',
+    blink_l: 'blinkLeft',
+    blink_r: 'blinkRight',
+    lookup: 'lookUp',
+    lookdown: 'lookDown',
+    lookleft: 'lookLeft',
+    lookright: 'lookRight',
+    blink: 'blink',
+    angry: 'angry',
+    neutral: 'neutral',
+    surprised: 'surprised'
+  };
+
+  const MATERIAL_COLOR_TYPES = {
+    color: true,
+    emissionColor: true,
+    shadeColor: true,
+    matcapColor: true,
+    rimColor: true,
+    outlineColor: true
+  };
+
+  const VRM0_MATERIAL_PROP_MAP = {
+    _Color: { kind: 'color', type: 'color' },
+    _LitColor: { kind: 'color', type: 'color' },
+    _EmissionColor: { kind: 'color', type: 'emissionColor' },
+    _ShadeColor: { kind: 'color', type: 'shadeColor' },
+    _RimColor: { kind: 'color', type: 'rimColor' },
+    _OutlineColor: { kind: 'color', type: 'outlineColor' },
+    _MainTex_ST: { kind: 'tex' },
+    _ShadeTexture_ST: { kind: 'tex' },
+    _EmissionMap_ST: { kind: 'tex' }
+  };
+
+  function normalizeOverrideType(v) {
+    if (v === 'block' || v === 'blend') return v;
+    return 'none';
+  }
+
+  function clamp01(v) {
+    return v < 0 ? 0 : (v > 1 ? 1 : v);
+  }
+
+  function parseColor4(arr) {
+    if (!Array.isArray(arr) || arr.length < 3) return null;
+    const r = Number(arr[0]);
+    const g = Number(arr[1]);
+    const b = Number(arr[2]);
+    const a = arr.length >= 4 ? Number(arr[3]) : 1;
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || !Number.isFinite(a)) return null;
+    return [r, g, b, a];
+  }
+
+  function parseVec2Array(arr, fx, fy) {
+    if (!Array.isArray(arr) || arr.length < 2) return [fx, fy];
+    const x = Number(arr[0]);
+    const y = Number(arr[1]);
+    return [Number.isFinite(x) ? x : fx, Number.isFinite(y) ? y : fy];
+  }
+
+  function parseVrm1ExpressionEntry(name, isPreset, raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const morphTargetBinds = [];
+    if (Array.isArray(raw.morphTargetBinds)) {
+      for (let i = 0; i < raw.morphTargetBinds.length; i++) {
+        const b = raw.morphTargetBinds[i];
+        if (!b || typeof b !== 'object') continue;
+        if (typeof b.node !== 'number' || !Number.isInteger(b.node) || b.node < 0) continue;
+        if (typeof b.index !== 'number' || !Number.isInteger(b.index) || b.index < 0) continue;
+        const w = typeof b.weight === 'number' && Number.isFinite(b.weight) ? clamp01(b.weight) : 1;
+        morphTargetBinds.push({ node: b.node, index: b.index, weight: w });
+      }
+    }
+
+    const materialColorBinds = [];
+    if (Array.isArray(raw.materialColorBinds)) {
+      for (let j = 0; j < raw.materialColorBinds.length; j++) {
+        const mc = raw.materialColorBinds[j];
+        if (!mc || typeof mc !== 'object') continue;
+        if (typeof mc.material !== 'number' || !Number.isInteger(mc.material) || mc.material < 0) continue;
+        if (typeof mc.type !== 'string' || !MATERIAL_COLOR_TYPES[mc.type]) continue;
+        const tv = parseColor4(mc.targetValue);
+        if (!tv) continue;
+        materialColorBinds.push({ material: mc.material, type: mc.type, targetValue: tv });
+      }
+    }
+
+    const textureTransformBinds = [];
+    if (Array.isArray(raw.textureTransformBinds)) {
+      for (let k = 0; k < raw.textureTransformBinds.length; k++) {
+        const tt = raw.textureTransformBinds[k];
+        if (!tt || typeof tt !== 'object') continue;
+        if (typeof tt.material !== 'number' || !Number.isInteger(tt.material) || tt.material < 0) continue;
+        textureTransformBinds.push({
+          material: tt.material,
+          scale: parseVec2Array(tt.scale, 1, 1),
+          offset: parseVec2Array(tt.offset, 0, 0)
+        });
+      }
+    }
+
+    return {
+      name,
+      isPreset: Boolean(isPreset),
+      isBinary: Boolean(raw.isBinary),
+      overrideBlink: normalizeOverrideType(raw.overrideBlink),
+      overrideMouth: normalizeOverrideType(raw.overrideMouth),
+      overrideLookAt: normalizeOverrideType(raw.overrideLookAt),
+      morphTargetBinds,
+      materialColorBinds,
+      textureTransformBinds
+    };
+  }
+
+  function parseExpressionsFromGltfJson(json) {
+    if (!json || typeof json !== 'object') return null;
+    const exts = json.extensions || {};
+
+    if (exts.VRMC_vrm && exts.VRMC_vrm.expressions && typeof exts.VRMC_vrm.expressions === 'object') {
+      const exprs = exts.VRMC_vrm.expressions;
+      const entries = {};
+      const preset = [];
+      const custom = [];
+
+      if (exprs.preset && typeof exprs.preset === 'object') {
+        const pKeys = Object.keys(exprs.preset);
+        for (let i = 0; i < pKeys.length; i++) {
+          const pk = pKeys[i];
+          if (!EXPRESSION_PRESET_SET[pk]) continue;
+          const entry = parseVrm1ExpressionEntry(pk, true, exprs.preset[pk]);
+          if (entry) {
+            entries[pk] = entry;
+            preset.push(pk);
+          }
+        }
+      }
+
+      if (exprs.custom && typeof exprs.custom === 'object') {
+        const cKeys = Object.keys(exprs.custom);
+        for (let j = 0; j < cKeys.length; j++) {
+          const ck = cKeys[j];
+          if (!ck || ck === '__proto__' || ck === 'constructor' || ck === 'prototype') continue;
+          if (entries[ck]) continue;
+          const entry = parseVrm1ExpressionEntry(ck, false, exprs.custom[ck]);
+          if (entry) {
+            entries[ck] = entry;
+            custom.push(ck);
+          }
+        }
+      }
+
+      if (preset.length > 0 || custom.length > 0) {
+        return { format: 'vrm1', entries, preset, custom };
+      }
+    }
+
+    if (exts.VRM && exts.VRM.blendShapeMaster && Array.isArray(exts.VRM.blendShapeMaster.blendShapeGroups)) {
+      const groups = exts.VRM.blendShapeMaster.blendShapeGroups;
+      const entries = {};
+      const preset = [];
+      const custom = [];
+
+      for (let gi = 0; gi < groups.length; gi++) {
+        const g = groups[gi];
+        if (!g || typeof g !== 'object') continue;
+        const rawPreset = typeof g.presetName === 'string' ? g.presetName.trim().toLowerCase() : '';
+        const mappedPreset = VRM0_PRESET_MAP[rawPreset] || null;
+        let name = mappedPreset;
+        let isPreset = Boolean(mappedPreset);
+
+        if (!name) {
+          const rawName = typeof g.name === 'string' ? g.name.trim() : '';
+          if (!rawName || rawName === '__proto__' || rawName === 'constructor' || rawName === 'prototype') continue;
+          const lowerName = rawName.toLowerCase();
+          if (VRM0_PRESET_MAP[lowerName] && !entries[VRM0_PRESET_MAP[lowerName]]) {
+            name = VRM0_PRESET_MAP[lowerName];
+            isPreset = true;
+          } else {
+            name = rawName;
+            isPreset = false;
+          }
+        }
+
+        const morphTargetBinds = [];
+        if (Array.isArray(g.binds)) {
+          for (let bi = 0; bi < g.binds.length; bi++) {
+            const b = g.binds[bi];
+            if (!b || typeof b !== 'object') continue;
+            if (typeof b.mesh !== 'number' || !Number.isInteger(b.mesh) || b.mesh < 0) continue;
+            if (typeof b.index !== 'number' || !Number.isInteger(b.index) || b.index < 0) continue;
+            const rawWeight = typeof b.weight === 'number' && Number.isFinite(b.weight) ? b.weight : 100;
+            const normWeight = clamp01(rawWeight / 100);
+            morphTargetBinds.push({ mesh: b.mesh, index: b.index, weight: normWeight });
+          }
+        }
+
+        const materialColorBinds = [];
+        const textureTransformBinds = [];
+        if (Array.isArray(g.materialValues)) {
+          for (let mi = 0; mi < g.materialValues.length; mi++) {
+            const mv = g.materialValues[mi];
+            if (!mv || typeof mv !== 'object') continue;
+            const prop = typeof mv.propertyName === 'string' ? mv.propertyName : '';
+            const mapped = VRM0_MATERIAL_PROP_MAP[prop];
+            if (!mapped) continue;
+            const tv = parseColor4(mv.targetValue);
+            if (!tv) continue;
+            const matIdx = (typeof mv.material === 'number' && Number.isInteger(mv.material) && mv.material >= 0) ? mv.material : null;
+            const matName = typeof mv.materialName === 'string' && mv.materialName.length > 0 ? mv.materialName : null;
+            if (matIdx === null && !matName) continue;
+
+            if (mapped.kind === 'color') {
+              materialColorBinds.push({
+                material: matIdx,
+                materialName: matName,
+                type: mapped.type,
+                targetValue: tv
+              });
+            } else if (mapped.kind === 'tex') {
+              textureTransformBinds.push({
+                material: matIdx,
+                materialName: matName,
+                scale: [tv[0], tv[1]],
+                offset: [tv[2], tv[3]]
+              });
+            }
+          }
+        }
+
+        if (!entries[name]) {
+          entries[name] = {
+            name,
+            isPreset,
+            isBinary: Boolean(g.isBinary),
+            overrideBlink: 'none',
+            overrideMouth: 'none',
+            overrideLookAt: 'none',
+            morphTargetBinds,
+            materialColorBinds,
+            textureTransformBinds
+          };
+          if (isPreset) preset.push(name);
+          else custom.push(name);
+        }
+      }
+
+      if (preset.length > 0 || custom.length > 0) {
+        return { format: 'vrm0', entries, preset, custom };
+      }
+    }
+
+    return null;
+  }
+
+  function parseVrm1RangeMap(raw, defaultOutScale) {
+    if (!raw || typeof raw !== 'object') {
+      return { inputMaxValue: 90, outputScale: defaultOutScale };
+    }
+    const inMax = (typeof raw.inputMaxValue === 'number' && Number.isFinite(raw.inputMaxValue) && raw.inputMaxValue > 0)
+      ? raw.inputMaxValue
+      : 90;
+    const outScale = (typeof raw.outputScale === 'number' && Number.isFinite(raw.outputScale))
+      ? raw.outputScale
+      : defaultOutScale;
+    return { inputMaxValue: inMax, outputScale: outScale };
+  }
+
+  function parseVrm0RangeMap(raw, defaultOutScale) {
+    if (!raw || typeof raw !== 'object') {
+      return { inputMaxValue: 90, outputScale: defaultOutScale };
+    }
+    const inMax = (typeof raw.xRange === 'number' && Number.isFinite(raw.xRange) && raw.xRange > 0)
+      ? raw.xRange
+      : 90;
+    const outScale = (typeof raw.yRange === 'number' && Number.isFinite(raw.yRange))
+      ? raw.yRange
+      : defaultOutScale;
+    return { inputMaxValue: inMax, outputScale: outScale };
+  }
+
+  function parseLookAtFromGltfJson(json) {
+    if (!json || typeof json !== 'object') return null;
+    const exts = json.extensions || {};
+
+    if (exts.VRMC_vrm && exts.VRMC_vrm.lookAt && typeof exts.VRMC_vrm.lookAt === 'object') {
+      const la = exts.VRMC_vrm.lookAt;
+      const type = la.type === 'expression' ? 'expression' : 'bone';
+      const defaultOut = type === 'expression' ? 1 : 10;
+      const off = parseVec3Array(la.offsetFromHeadBone, 0, 0.06, 0.06);
+      return {
+        format: 'vrm1',
+        type,
+        offsetFromHeadBone: [off.x, off.y, off.z],
+        rangeMapHorizontalInner: parseVrm1RangeMap(la.rangeMapHorizontalInner, defaultOut),
+        rangeMapHorizontalOuter: parseVrm1RangeMap(la.rangeMapHorizontalOuter, defaultOut),
+        rangeMapVerticalDown: parseVrm1RangeMap(la.rangeMapVerticalDown, defaultOut),
+        rangeMapVerticalUp: parseVrm1RangeMap(la.rangeMapVerticalUp, defaultOut)
+      };
+    }
+
+    if (exts.VRM && exts.VRM.firstPerson && typeof exts.VRM.firstPerson === 'object') {
+      const fp = exts.VRM.firstPerson;
+      const rawType = typeof fp.lookAtTypeName === 'string' ? fp.lookAtTypeName.trim().toLowerCase() : 'bone';
+      const type = rawType === 'blendshape' ? 'expression' : 'bone';
+      const defaultOut = type === 'expression' ? 1 : 10;
+      const off0 = fp.firstPersonBoneOffset && typeof fp.firstPersonBoneOffset === 'object' ? fp.firstPersonBoneOffset : null;
+      const ox = off0 && Number.isFinite(Number(off0.x)) ? Number(off0.x) : 0;
+      const oy = off0 && Number.isFinite(Number(off0.y)) ? Number(off0.y) : 0.06;
+      const oz = off0 && Number.isFinite(Number(off0.z)) ? Number(off0.z) : 0;
+      return {
+        format: 'vrm0',
+        type,
+        offsetFromHeadBone: [ox, oy, oz],
+        rangeMapHorizontalInner: parseVrm0RangeMap(fp.lookAtHorizontalInner, defaultOut),
+        rangeMapHorizontalOuter: parseVrm0RangeMap(fp.lookAtHorizontalOuter, defaultOut),
+        rangeMapVerticalDown: parseVrm0RangeMap(fp.lookAtVerticalDown, defaultOut),
+        rangeMapVerticalUp: parseVrm0RangeMap(fp.lookAtVerticalUp, defaultOut)
+      };
+    }
+
+    return null;
+  }
+
+  function mapLookAtRange(angleDeg, rangeMap) {
+    const inMax = rangeMap && rangeMap.inputMaxValue > 1e-3 ? rangeMap.inputMaxValue : 90;
+    const outScale = rangeMap && Number.isFinite(rangeMap.outputScale) ? rangeMap.outputScale : 1;
+    const t = clamp01(Math.abs(angleDeg) / inMax);
+    return t * outScale;
+  }
+
+  function buildRuntimeExpressions(THREE, parsedExprs, parsedLookAt, bones, bind, nodeMap, meshNodeMap, materialMap, materialNameMap, splitClones, mtoonOutlineBySurface) {
+    const expressions = {};
+    const presetNames = [];
+    const customNames = [];
+    const morphSlots = [];
+    const morphSlotIndex = new Map();
+    const materialStates = new Map();
+    const textureStates = new Map();
+
+    function collectMorphMeshesFromObj(obj, outList) {
+      if (!obj) return;
+      obj.traverse(function (ch) {
+        if (ch.isMesh && Array.isArray(ch.morphTargetInfluences)) {
+          if (outList.indexOf(ch) === -1) outList.push(ch);
+          const clone = splitClones ? splitClones.get(ch) : null;
+          if (clone && Array.isArray(clone.morphTargetInfluences) && outList.indexOf(clone) === -1) {
+            outList.push(clone);
+          }
+        }
+      });
+    }
+
+    function registerMorphSlot(mesh, idx) {
+      let byMesh = morphSlotIndex.get(mesh);
+      if (!byMesh) {
+        byMesh = new Map();
+        morphSlotIndex.set(mesh, byMesh);
+      }
+      if (byMesh.has(idx)) return byMesh.get(idx);
+      const slot = {
+        mesh,
+        index: idx,
+        base: Number.isFinite(mesh.morphTargetInfluences[idx]) ? mesh.morphTargetInfluences[idx] : 0,
+        accum: 0
+      };
+      const slotIdx = morphSlots.length;
+      morphSlots.push(slot);
+      byMesh.set(idx, slotIdx);
+      return slotIdx;
+    }
+
+    function resolveBindMaterials(bind) {
+      const mats = [];
+      if (typeof bind.material === 'number' && materialMap && materialMap[bind.material]) {
+        const entry = materialMap[bind.material];
+        if (Array.isArray(entry)) {
+          for (let i = 0; i < entry.length; i++) {
+            if (entry[i] && mats.indexOf(entry[i]) === -1) mats.push(entry[i]);
+          }
+        } else if (mats.indexOf(entry) === -1) {
+          mats.push(entry);
+        }
+      }
+      if (mats.length === 0 && bind.materialName && materialNameMap && materialNameMap[bind.materialName]) {
+        const byName = materialNameMap[bind.materialName];
+        for (let j = 0; j < byName.length; j++) {
+          if (byName[j] && mats.indexOf(byName[j]) === -1) mats.push(byName[j]);
+        }
+      }
+      return mats;
+    }
+
+    function ensureMaterialState(mat) {
+      let st = materialStates.get(mat);
+      if (st) return st;
+      const u = mat.uniforms || null;
+      st = {
+        mat,
+        baseColor: mat.color ? [mat.color.r, mat.color.g, mat.color.b] : null,
+        baseOpacity: typeof mat.opacity === 'number' ? mat.opacity : 1,
+        baseEmissive: mat.emissive ? [mat.emissive.r, mat.emissive.g, mat.emissive.b] : null,
+        baseUniforms: {},
+        baseMtoonVec: {},
+        curColor: null,
+        curOpacity: null,
+        curEmissive: null,
+        curUniforms: {},
+        curMtoonVec: {},
+        dirty: false
+      };
+      const uniformKeys = ['litFactor', 'emissiveFactor', 'shadeColorFactor', 'matcapFactor', 'parametricRimColorFactor', 'outlineColorFactor'];
+      const mtoonVecKeys = ['uBaseColorFactor', 'uEmissiveFactor', 'uShadeColorFactor', 'uMatcapFactor', 'uParametricRimColorFactor', 'uOutlineColorFactor'];
+      if (u) {
+        for (let ui = 0; ui < uniformKeys.length; ui++) {
+          const uk = uniformKeys[ui];
+          if (u[uk] && u[uk].value && typeof u[uk].value.r === 'number') {
+            st.baseUniforms[uk] = [u[uk].value.r, u[uk].value.g, u[uk].value.b];
+          }
+        }
+        for (let mi = 0; mi < mtoonVecKeys.length; mi++) {
+          const mk = mtoonVecKeys[mi];
+          const val = u[mk] && u[mk].value;
+          if (val && typeof val.x === 'number' && typeof val.y === 'number' && typeof val.z === 'number') {
+            st.baseMtoonVec[mk] = typeof val.w === 'number'
+              ? [val.x, val.y, val.z, val.w]
+              : [val.x, val.y, val.z];
+          }
+        }
+      }
+      materialStates.set(mat, st);
+      return st;
+    }
+
+    function ensureTextureState(tex) {
+      let st = textureStates.get(tex);
+      if (st) return st;
+      st = {
+        tex,
+        isMToonUv: false,
+        baseOffsetX: tex.offset ? tex.offset.x : 0,
+        baseOffsetY: tex.offset ? tex.offset.y : 0,
+        baseRepeatX: tex.repeat ? tex.repeat.x : 1,
+        baseRepeatY: tex.repeat ? tex.repeat.y : 1,
+        baseRotation: 0,
+        curOffsetX: 0,
+        curOffsetY: 0,
+        curRepeatX: 1,
+        curRepeatY: 1,
+        dirty: false
+      };
+      textureStates.set(tex, st);
+      return st;
+    }
+
+    function ensureMToonUvState(mat, outlineMat) {
+      let st = textureStates.get(mat);
+      if (st) return st;
+      const tr = mat.userData && mat.userData.awMToon && mat.userData.awMToon.def
+        ? mat.userData.awMToon.def.uvTransform
+        : null;
+      const ox = tr && tr.offset ? tr.offset[0] : 0;
+      const oy = tr && tr.offset ? tr.offset[1] : 0;
+      const sx = tr && tr.scale ? tr.scale[0] : 1;
+      const sy = tr && tr.scale ? tr.scale[1] : 1;
+      const rot = tr && typeof tr.rotation === 'number' ? tr.rotation : 0;
+      st = {
+        tex: null,
+        mat,
+        outlineMat: outlineMat || null,
+        isMToonUv: true,
+        baseOffsetX: ox,
+        baseOffsetY: oy,
+        baseRepeatX: sx,
+        baseRepeatY: sy,
+        baseRotation: rot,
+        curOffsetX: ox,
+        curOffsetY: oy,
+        curRepeatX: sx,
+        curRepeatY: sy,
+        dirty: false
+      };
+      textureStates.set(mat, st);
+      return st;
+    }
+
+    if (parsedExprs && parsedExprs.entries) {
+      const orderedNames = (parsedExprs.preset || []).concat(parsedExprs.custom || []);
+      for (let i = 0; i < orderedNames.length; i++) {
+        const name = orderedNames[i];
+        const raw = parsedExprs.entries[name];
+        if (!raw) continue;
+
+        const resolvedMorphs = [];
+        for (let mi = 0; mi < raw.morphTargetBinds.length; mi++) {
+          const mb = raw.morphTargetBinds[mi];
+          const meshes = [];
+          if (typeof mb.node === 'number' && nodeMap && nodeMap[mb.node]) {
+            collectMorphMeshesFromObj(nodeMap[mb.node], meshes);
+          } else if (typeof mb.mesh === 'number' && meshNodeMap && meshNodeMap[mb.mesh]) {
+            const arr = meshNodeMap[mb.mesh];
+            for (let ai = 0; ai < arr.length; ai++) {
+              collectMorphMeshesFromObj(arr[ai], meshes);
+            }
+          }
+          for (let k = 0; k < meshes.length; k++) {
+            const mesh = meshes[k];
+            if (mb.index >= 0 && mb.index < mesh.morphTargetInfluences.length) {
+              const slotIdx = registerMorphSlot(mesh, mb.index);
+              resolvedMorphs.push({ slotIdx, weight: mb.weight });
+            }
+          }
+        }
+
+        const resolvedColors = [];
+        for (let ci = 0; ci < raw.materialColorBinds.length; ci++) {
+          const cb = raw.materialColorBinds[ci];
+          const mats = resolveBindMaterials(cb);
+          for (let cm = 0; cm < mats.length; cm++) {
+            const st = ensureMaterialState(mats[cm]);
+            resolvedColors.push({ state: st, type: cb.type, targetValue: cb.targetValue });
+            if (mtoonOutlineBySurface && (cb.type === 'outlineColor' || cb.type === 'color')) {
+              const outMat = mtoonOutlineBySurface.get(mats[cm]);
+              if (outMat) {
+                resolvedColors.push({ state: ensureMaterialState(outMat), type: cb.type, targetValue: cb.targetValue });
+              }
+            }
+          }
+        }
+
+        const resolvedTextures = [];
+        for (let ti = 0; ti < raw.textureTransformBinds.length; ti++) {
+          const tb = raw.textureTransformBinds[ti];
+          const mats = resolveBindMaterials(tb);
+          for (let tm = 0; tm < mats.length; tm++) {
+            const mat = mats[tm];
+            if (mat.uniforms && mat.uniforms.uUvTransform && mat.uniforms.uUvTransform.value &&
+                typeof mat.uniforms.uUvTransform.value.setUvTransform === 'function') {
+              const outMat = mtoonOutlineBySurface ? mtoonOutlineBySurface.get(mat) : null;
+              const mst = ensureMToonUvState(mat, outMat);
+              resolvedTextures.push({ state: mst, scale: tb.scale, offset: tb.offset });
+              continue;
+            }
+            const texList = [];
+            if (mat.map) texList.push(mat.map);
+            if (mat.emissiveMap && mat.emissiveMap !== mat.map) texList.push(mat.emissiveMap);
+            for (let tx = 0; tx < texList.length; tx++) {
+              const tst = ensureTextureState(texList[tx]);
+              resolvedTextures.push({ state: tst, scale: tb.scale, offset: tb.offset });
+            }
+          }
+        }
+
+        expressions[name] = {
+          name,
+          isPreset: raw.isPreset,
+          isBinary: raw.isBinary,
+          overrideBlink: raw.overrideBlink,
+          overrideMouth: raw.overrideMouth,
+          overrideLookAt: raw.overrideLookAt,
+          morphs: resolvedMorphs,
+          colors: resolvedColors,
+          textures: resolvedTextures
+        };
+
+        if (raw.isPreset) presetNames.push(name);
+        else customNames.push(name);
+      }
+    }
+
+    const hasEyeBones = Boolean(bones && (bones.leftEye || bones.rightEye));
+    const hasLookAtExprs = Boolean(expressions.lookUp || expressions.lookDown || expressions.lookLeft || expressions.lookRight);
+    let lookAtConfig = parsedLookAt;
+    if (!lookAtConfig) {
+      if (hasEyeBones) {
+        lookAtConfig = {
+          format: 'auto',
+          type: 'bone',
+          offsetFromHeadBone: [0, 0.06, 0.06],
+          rangeMapHorizontalInner: { inputMaxValue: 90, outputScale: 10 },
+          rangeMapHorizontalOuter: { inputMaxValue: 90, outputScale: 10 },
+          rangeMapVerticalDown: { inputMaxValue: 90, outputScale: 10 },
+          rangeMapVerticalUp: { inputMaxValue: 90, outputScale: 10 }
+        };
+      } else if (hasLookAtExprs) {
+        lookAtConfig = {
+          format: 'auto',
+          type: 'expression',
+          offsetFromHeadBone: [0, 0.06, 0.06],
+          rangeMapHorizontalInner: { inputMaxValue: 90, outputScale: 1 },
+          rangeMapHorizontalOuter: { inputMaxValue: 90, outputScale: 1 },
+          rangeMapVerticalDown: { inputMaxValue: 90, outputScale: 1 },
+          rangeMapVerticalUp: { inputMaxValue: 90, outputScale: 1 }
+        };
+      }
+    }
+
+    let lookAtType = 'none';
+    if (lookAtConfig) {
+      if (lookAtConfig.type === 'bone' && hasEyeBones) {
+        lookAtType = 'bone';
+      } else if (lookAtConfig.type === 'expression' && hasLookAtExprs) {
+        lookAtType = 'expression';
+      } else if (hasEyeBones) {
+        lookAtType = 'bone';
+      } else if (hasLookAtExprs) {
+        lookAtType = 'expression';
+      }
+    }
+
+    const allNames = presetNames.concat(customNames);
+    const manualTargets = {};
+    const manualCurrent = {};
+    const effectiveWeights = {};
+    const visemes = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+
+    const blinkState = {
+      phase: 'wait',
+      timer: 0,
+      waitDuration: 2.5 + Math.random() * 4.0,
+      doubleQueued: false,
+      weight: 0
+    };
+
+    const lookState = {
+      type: lookAtType,
+      config: lookAtConfig,
+      explicitTarget: null,
+      currentYawDeg: 0,
+      currentPitchDeg: 0,
+      saccadeTimer: 1.5,
+      saccadeYawDeg: 0,
+      saccadePitchDeg: 0,
+      autoTargetScanTimer: 0,
+      cachedMirrors: null,
+      cachedVisitors: null,
+      lookUp: 0,
+      lookDown: 0,
+      lookLeft: 0,
+      lookRight: 0
+    };
+
+    const tmpEyeOffset = new THREE.Vector3(
+      lookAtConfig ? lookAtConfig.offsetFromHeadBone[0] : 0,
+      lookAtConfig ? lookAtConfig.offsetFromHeadBone[1] : 0.06,
+      lookAtConfig ? lookAtConfig.offsetFromHeadBone[2] : 0.06
+    );
+    const tmpEyeOrigin = new THREE.Vector3();
+    const tmpTargetWorld = new THREE.Vector3();
+    const tmpToTarget = new THREE.Vector3();
+    const tmpHeadWorldQuat = new THREE.Quaternion();
+    const tmpHeadBasisQuat = new THREE.Quaternion();
+    const tmpInvHeadBasisQuat = new THREE.Quaternion();
+    const tmpHeadWrapperQuat = new THREE.Quaternion();
+    const tmpHeadDelta = new THREE.Quaternion();
+    const tmpInvWrapper = new THREE.Matrix4();
+    const tmpMat = new THREE.Matrix4();
+    const tmpPos = new THREE.Vector3();
+    const tmpScl = new THREE.Vector3();
+    const tmpEyeEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    const tmpEyeQuat = new THREE.Quaternion();
+    const tmpDeltaQuat = new THREE.Quaternion();
+    const tmpMirrorPos = new THREE.Vector3();
+    const tmpMirrorNormal = new THREE.Vector3();
+    const tmpMirrorQuat = new THREE.Quaternion();
+    const tmpCamPos = new THREE.Vector3();
+    const tmpForwardWorld = new THREE.Vector3();
+
+    let activeExpressionName = null;
+
+    function resolveActiveExpressionName() {
+      if (activeExpressionName && manualTargets[activeExpressionName] > 0) {
+        return activeExpressionName;
+      }
+      let bestName = null;
+      let bestWeight = 0;
+      const keys = Object.keys(manualTargets);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const w = manualTargets[k];
+        if (w > bestWeight) {
+          bestWeight = w;
+          bestName = k;
+        }
+      }
+      activeExpressionName = bestName;
+      return bestName;
+    }
+
+    function stepBlink(dt) {
+      blinkState.timer += dt;
+      if (blinkState.phase === 'wait') {
+        blinkState.weight = 0;
+        if (blinkState.timer >= blinkState.waitDuration) {
+          blinkState.phase = 'blink';
+          blinkState.timer = 0;
+          blinkState.doubleQueued = Math.random() < 0.18;
+        }
+        return;
+      }
+      if (blinkState.phase === 'gap') {
+        blinkState.weight = 0;
+        if (blinkState.timer >= 0.11) {
+          blinkState.phase = 'blink';
+          blinkState.timer = 0;
+        }
+        return;
+      }
+      const t = blinkState.timer;
+      if (t < 0.045) {
+        const u = t / 0.045;
+        blinkState.weight = u * u;
+      } else if (t < 0.07) {
+        blinkState.weight = 1;
+      } else if (t < 0.14) {
+        const u = 1 - (t - 0.07) / 0.07;
+        blinkState.weight = u * (2 - u);
+      } else {
+        blinkState.weight = 0;
+        blinkState.timer = 0;
+        if (blinkState.doubleQueued) {
+          blinkState.doubleQueued = false;
+          blinkState.phase = 'gap';
+        } else {
+          blinkState.phase = 'wait';
+          blinkState.waitDuration = 2.5 + Math.random() * 4.0;
+        }
+      }
+    }
+
+    function pickAutoLookTarget(avatarComp, eyeOrigin, headForwardWorld) {
+      const sceneEl = avatarComp && avatarComp.el ? avatarComp.el.sceneEl : null;
+      if (!sceneEl) return false;
+
+      const isLocalRig = Boolean(avatarComp.el && (avatarComp.el.id === 'rig' || (avatarComp.data && avatarComp.data.firstPersonHide && !avatarComp._standProxy)));
+
+      if (!isLocalRig) {
+        const cam = sceneEl.camera;
+        if (cam && typeof cam.getWorldPosition === 'function') {
+          cam.getWorldPosition(tmpCamPos);
+          const dx = tmpCamPos.x - eyeOrigin.x;
+          const dy = tmpCamPos.y - eyeOrigin.y;
+          const dz = tmpCamPos.z - eyeOrigin.z;
+          const distSq = dx * dx + dy * dy + dz * dz;
+          if (distSq > 0.04 && distSq < 64) {
+            const invLen = 1 / Math.sqrt(distSq);
+            const dot = (dx * headForwardWorld.x + dy * headForwardWorld.y + dz * headForwardWorld.z) * invLen;
+            if (dot > 0.25) {
+              tmpTargetWorld.copy(tmpCamPos);
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      if (lookState.autoTargetScanTimer <= 0) {
+        lookState.autoTargetScanTimer = 0.5;
+        lookState.cachedMirrors = typeof sceneEl.querySelectorAll === 'function'
+          ? sceneEl.querySelectorAll('[aw-mirror]')
+          : null;
+        lookState.cachedVisitors = typeof sceneEl.querySelectorAll === 'function'
+          ? sceneEl.querySelectorAll('[aw-person]')
+          : null;
+      }
+
+      if (lookState.cachedMirrors && lookState.cachedMirrors.length > 0) {
+        let bestMirrorDist = 36;
+        let foundMirror = false;
+        for (let i = 0; i < lookState.cachedMirrors.length; i++) {
+          const mEl = lookState.cachedMirrors[i];
+          if (!mEl || !mEl.object3D || !mEl.object3D.visible) continue;
+          mEl.object3D.getWorldPosition(tmpMirrorPos);
+          const dx = tmpMirrorPos.x - eyeOrigin.x;
+          const dy = tmpMirrorPos.y - eyeOrigin.y;
+          const dz = tmpMirrorPos.z - eyeOrigin.z;
+          const distSq = dx * dx + dy * dy + dz * dz;
+          if (distSq > 0.09 && distSq < bestMirrorDist) {
+            const invLen = 1 / Math.sqrt(distSq);
+            const dot = (dx * headForwardWorld.x + dy * headForwardWorld.y + dz * headForwardWorld.z) * invLen;
+            if (dot > 0.45) {
+              mEl.object3D.getWorldQuaternion(tmpMirrorQuat);
+              tmpMirrorNormal.set(0, 0, 1).applyQuaternion(tmpMirrorQuat).normalize();
+              const signedDist = (eyeOrigin.x - tmpMirrorPos.x) * tmpMirrorNormal.x +
+                (eyeOrigin.y - tmpMirrorPos.y) * tmpMirrorNormal.y +
+                (eyeOrigin.z - tmpMirrorPos.z) * tmpMirrorNormal.z;
+              if (signedDist > 0.1) {
+                tmpTargetWorld.set(
+                  eyeOrigin.x - 2 * signedDist * tmpMirrorNormal.x,
+                  eyeOrigin.y - 2 * signedDist * tmpMirrorNormal.y,
+                  eyeOrigin.z - 2 * signedDist * tmpMirrorNormal.z
+                );
+                bestMirrorDist = distSq;
+                foundMirror = true;
+              }
+            }
+          }
+        }
+        if (foundMirror) return true;
+      }
+
+      if (lookState.cachedVisitors && lookState.cachedVisitors.length > 0) {
+        let bestVisitorDist = 36;
+        let foundVisitor = false;
+        for (let vi = 0; vi < lookState.cachedVisitors.length; vi++) {
+          const vEl = lookState.cachedVisitors[vi];
+          if (!vEl || vEl === avatarComp.el || !vEl.object3D || !vEl.object3D.visible) continue;
+          const vAvatar = vEl.components && vEl.components['aw-avatar'];
+          if (vAvatar && vAvatar._bones && vAvatar._bones.head) {
+            vAvatar._bones.head.getWorldPosition(tmpCamPos);
+          } else {
+            vEl.object3D.getWorldPosition(tmpCamPos);
+            tmpCamPos.y += 1.5;
+          }
+          const dx = tmpCamPos.x - eyeOrigin.x;
+          const dy = tmpCamPos.y - eyeOrigin.y;
+          const dz = tmpCamPos.z - eyeOrigin.z;
+          const distSq = dx * dx + dy * dy + dz * dz;
+          if (distSq > 0.09 && distSq < bestVisitorDist) {
+            const invLen = 1 / Math.sqrt(distSq);
+            const dot = (dx * headForwardWorld.x + dy * headForwardWorld.y + dz * headForwardWorld.z) * invLen;
+            if (dot > 0.35) {
+              tmpTargetWorld.copy(tmpCamPos);
+              bestVisitorDist = distSq;
+              foundVisitor = true;
+            }
+          }
+        }
+        if (foundVisitor) return true;
+      }
+
+      return false;
+    }
+
+    function updateLookAt(dt, avatarComp, lookAtFactor) {
+      lookState.lookUp = 0;
+      lookState.lookDown = 0;
+      lookState.lookLeft = 0;
+      lookState.lookRight = 0;
+
+      if (lookState.type === 'none' || !bones || !bones.head || !bind || !bind.rest || !bind.rest.head) {
+        return;
+      }
+
+      lookState.autoTargetScanTimer -= dt;
+      const headBone = bones.head;
+      headBone.updateMatrixWorld(false);
+      tmpEyeOrigin.copy(tmpEyeOffset).applyMatrix4(headBone.matrixWorld);
+      headBone.getWorldQuaternion(tmpHeadWorldQuat);
+      tmpHeadBasisQuat.copy(tmpHeadWorldQuat).multiply(bind.rest.head.invWorldQuat);
+      tmpInvHeadBasisQuat.copy(tmpHeadBasisQuat).invert();
+      tmpForwardWorld.set(0, 0, -1).applyQuaternion(tmpHeadBasisQuat).normalize();
+
+      let hasTarget;
+      let useSaccade = false;
+      if (lookState.explicitTarget) {
+        tmpTargetWorld.copy(lookState.explicitTarget);
+        hasTarget = true;
+      } else {
+        useSaccade = true;
+        hasTarget = pickAutoLookTarget(avatarComp, tmpEyeOrigin, tmpForwardWorld);
+      }
+
+      let desiredYawDeg = 0;
+      let desiredPitchDeg = 0;
+      if (hasTarget) {
+        tmpToTarget.subVectors(tmpTargetWorld, tmpEyeOrigin);
+        if (tmpToTarget.lengthSq() > 1e-6) {
+          tmpToTarget.applyQuaternion(tmpInvHeadBasisQuat);
+          const fz = -tmpToTarget.z;
+          const rx = tmpToTarget.x;
+          const uy = tmpToTarget.y;
+          if (fz > 0.05) {
+            desiredYawDeg = Math.atan2(rx, fz) * (180 / Math.PI);
+            desiredPitchDeg = Math.atan2(uy, Math.hypot(rx, fz)) * (180 / Math.PI);
+          }
+        }
+      }
+
+      if (useSaccade) {
+        lookState.saccadeTimer -= dt;
+        if (lookState.saccadeTimer <= 0) {
+          lookState.saccadeTimer = 1.2 + Math.random() * 2.3;
+          lookState.saccadeYawDeg = (Math.random() - 0.5) * 5.0;
+          lookState.saccadePitchDeg = (Math.random() - 0.5) * 3.0;
+        }
+        desiredYawDeg += lookState.saccadeYawDeg;
+        desiredPitchDeg += lookState.saccadePitchDeg;
+      }
+
+      desiredYawDeg = Math.max(-75, Math.min(75, desiredYawDeg));
+      desiredPitchDeg = Math.max(-55, Math.min(55, desiredPitchDeg));
+
+      const damp = 1 - Math.exp(-(lookState.explicitTarget ? 18 : 10) * dt);
+      lookState.currentYawDeg += (desiredYawDeg - lookState.currentYawDeg) * damp;
+      lookState.currentPitchDeg += (desiredPitchDeg - lookState.currentPitchDeg) * damp;
+
+      const yawDeg = lookState.currentYawDeg;
+      const pitchDeg = lookState.currentPitchDeg;
+      const cfg = lookState.config;
+
+      if (lookState.type === 'expression') {
+        if (yawDeg > 0) {
+          lookState.lookRight = clamp01(mapLookAtRange(yawDeg, cfg.rangeMapHorizontalOuter)) * lookAtFactor;
+        } else if (yawDeg < 0) {
+          lookState.lookLeft = clamp01(mapLookAtRange(-yawDeg, cfg.rangeMapHorizontalOuter)) * lookAtFactor;
+        }
+        if (pitchDeg > 0) {
+          lookState.lookUp = clamp01(mapLookAtRange(pitchDeg, cfg.rangeMapVerticalUp)) * lookAtFactor;
+        } else if (pitchDeg < 0) {
+          lookState.lookDown = clamp01(mapLookAtRange(-pitchDeg, cfg.rangeMapVerticalDown)) * lookAtFactor;
+        }
+        return;
+      }
+
+      if (lookState.type === 'bone' && avatarComp && avatarComp._wrapper) {
+        tmpInvWrapper.copy(avatarComp._wrapper.matrixWorld).invert();
+        tmpMat.multiplyMatrices(tmpInvWrapper, headBone.matrixWorld);
+        tmpMat.decompose(tmpPos, tmpHeadWrapperQuat, tmpScl);
+        tmpHeadDelta.copy(tmpHeadWrapperQuat).multiply(bind.rest.head.invWorldQuat);
+
+        const degToRad = Math.PI / 180;
+        const pitchSign = pitchDeg >= 0 ? 1 : -1;
+        const pitchRm = pitchDeg >= 0 ? cfg.rangeMapVerticalUp : cfg.rangeMapVerticalDown;
+        const pitchOutRad = pitchSign * mapLookAtRange(pitchDeg, pitchRm) * lookAtFactor * degToRad;
+
+        if (bind.rest.leftEye) {
+          const leftRm = yawDeg >= 0 ? cfg.rangeMapHorizontalInner : cfg.rangeMapHorizontalOuter;
+          const leftYawOutRad = (yawDeg >= 0 ? 1 : -1) * mapLookAtRange(yawDeg, leftRm) * lookAtFactor * degToRad;
+          tmpEyeEuler.set(pitchOutRad, -leftYawOutRad, 0, 'YXZ');
+          tmpEyeQuat.setFromEuler(tmpEyeEuler);
+          tmpDeltaQuat.copy(tmpHeadDelta).multiply(tmpEyeQuat);
+          avatarComp._setBoneWorldDelta('leftEye', tmpDeltaQuat);
+        }
+
+        if (bind.rest.rightEye) {
+          const rightRm = yawDeg >= 0 ? cfg.rangeMapHorizontalOuter : cfg.rangeMapHorizontalInner;
+          const rightYawOutRad = (yawDeg >= 0 ? 1 : -1) * mapLookAtRange(yawDeg, rightRm) * lookAtFactor * degToRad;
+          tmpEyeEuler.set(pitchOutRad, -rightYawOutRad, 0, 'YXZ');
+          tmpEyeQuat.setFromEuler(tmpEyeEuler);
+          tmpDeltaQuat.copy(tmpHeadDelta).multiply(tmpEyeQuat);
+          avatarComp._setBoneWorldDelta('rightEye', tmpDeltaQuat);
+        }
+      }
+    }
+
+    function accumulateMtoonVec(st, u, key, tv, w, hasAlpha) {
+      if (!st.baseMtoonVec[key] || !u || !u[key]) return;
+      const base = st.baseMtoonVec[key];
+      if (!st.curMtoonVec[key]) st.curMtoonVec[key] = base.slice();
+      st.curMtoonVec[key][0] += (tv[0] - base[0]) * w;
+      st.curMtoonVec[key][1] += (tv[1] - base[1]) * w;
+      st.curMtoonVec[key][2] += (tv[2] - base[2]) * w;
+      if (hasAlpha && base.length >= 4) {
+        st.curMtoonVec[key][3] += (tv[3] - base[3]) * w;
+      }
+      st.dirty = true;
+    }
+
+    function applyMaterialColorBind(st, type, tv, w) {
+      const mat = st.mat;
+      const u = mat.uniforms || null;
+      if (type === 'color') {
+        if (st.baseColor && mat.color) {
+          if (!st.curColor) st.curColor = [st.baseColor[0], st.baseColor[1], st.baseColor[2]];
+          st.curColor[0] += (tv[0] - st.baseColor[0]) * w;
+          st.curColor[1] += (tv[1] - st.baseColor[1]) * w;
+          st.curColor[2] += (tv[2] - st.baseColor[2]) * w;
+          if (st.curOpacity === null) st.curOpacity = st.baseOpacity;
+          st.curOpacity += (tv[3] - st.baseOpacity) * w;
+          st.dirty = true;
+        }
+        if (st.baseUniforms.litFactor && u && u.litFactor) {
+          const base = st.baseUniforms.litFactor;
+          if (!st.curUniforms.litFactor) st.curUniforms.litFactor = [base[0], base[1], base[2]];
+          st.curUniforms.litFactor[0] += (tv[0] - base[0]) * w;
+          st.curUniforms.litFactor[1] += (tv[1] - base[1]) * w;
+          st.curUniforms.litFactor[2] += (tv[2] - base[2]) * w;
+          st.dirty = true;
+        }
+        accumulateMtoonVec(st, u, 'uBaseColorFactor', tv, w, true);
+      } else if (type === 'emissionColor') {
+        if (st.baseEmissive && mat.emissive) {
+          if (!st.curEmissive) st.curEmissive = [st.baseEmissive[0], st.baseEmissive[1], st.baseEmissive[2]];
+          st.curEmissive[0] += (tv[0] - st.baseEmissive[0]) * w;
+          st.curEmissive[1] += (tv[1] - st.baseEmissive[1]) * w;
+          st.curEmissive[2] += (tv[2] - st.baseEmissive[2]) * w;
+          st.dirty = true;
+        }
+        if (st.baseUniforms.emissiveFactor && u && u.emissiveFactor) {
+          const base = st.baseUniforms.emissiveFactor;
+          if (!st.curUniforms.emissiveFactor) st.curUniforms.emissiveFactor = [base[0], base[1], base[2]];
+          st.curUniforms.emissiveFactor[0] += (tv[0] - base[0]) * w;
+          st.curUniforms.emissiveFactor[1] += (tv[1] - base[1]) * w;
+          st.curUniforms.emissiveFactor[2] += (tv[2] - base[2]) * w;
+          st.dirty = true;
+        }
+        accumulateMtoonVec(st, u, 'uEmissiveFactor', tv, w, false);
+      } else {
+        const uniformName = type === 'shadeColor'
+          ? 'shadeColorFactor'
+          : type === 'matcapColor'
+            ? 'matcapFactor'
+            : type === 'rimColor'
+              ? 'parametricRimColorFactor'
+              : 'outlineColorFactor';
+        const mtoonVecName = type === 'shadeColor'
+          ? 'uShadeColorFactor'
+          : type === 'matcapColor'
+            ? 'uMatcapFactor'
+            : type === 'rimColor'
+              ? 'uParametricRimColorFactor'
+              : 'uOutlineColorFactor';
+        if (st.baseUniforms[uniformName] && u && u[uniformName]) {
+          const base = st.baseUniforms[uniformName];
+          if (!st.curUniforms[uniformName]) st.curUniforms[uniformName] = [base[0], base[1], base[2]];
+          st.curUniforms[uniformName][0] += (tv[0] - base[0]) * w;
+          st.curUniforms[uniformName][1] += (tv[1] - base[1]) * w;
+          st.curUniforms[uniformName][2] += (tv[2] - base[2]) * w;
+          st.dirty = true;
+        }
+        accumulateMtoonVec(st, u, mtoonVecName, tv, w, false);
+      }
+    }
+
+    function commitMaterialAndTextureStates() {
+      materialStates.forEach(function (st) {
+        if (!st.dirty) return;
+        const mat = st.mat;
+        if (st.curColor && mat.color) {
+          mat.color.setRGB(clamp01(st.curColor[0]), clamp01(st.curColor[1]), clamp01(st.curColor[2]));
+        } else if (st.baseColor && mat.color) {
+          mat.color.setRGB(st.baseColor[0], st.baseColor[1], st.baseColor[2]);
+        }
+        if (typeof mat.opacity === 'number') {
+          mat.opacity = st.curOpacity !== null ? clamp01(st.curOpacity) : st.baseOpacity;
+        }
+        if (st.curEmissive && mat.emissive) {
+          mat.emissive.setRGB(Math.max(0, st.curEmissive[0]), Math.max(0, st.curEmissive[1]), Math.max(0, st.curEmissive[2]));
+        } else if (st.baseEmissive && mat.emissive) {
+          mat.emissive.setRGB(st.baseEmissive[0], st.baseEmissive[1], st.baseEmissive[2]);
+        }
+        const u = mat.uniforms || null;
+        if (u) {
+          const uKeys = Object.keys(st.baseUniforms);
+          for (let i = 0; i < uKeys.length; i++) {
+            const uk = uKeys[i];
+            if (!u[uk] || !u[uk].value) continue;
+            const val = st.curUniforms[uk] || st.baseUniforms[uk];
+            u[uk].value.setRGB(Math.max(0, val[0]), Math.max(0, val[1]), Math.max(0, val[2]));
+          }
+          const mKeys = Object.keys(st.baseMtoonVec);
+          for (let m = 0; m < mKeys.length; m++) {
+            const mk = mKeys[m];
+            if (!u[mk] || !u[mk].value) continue;
+            const mv = st.curMtoonVec[mk] || st.baseMtoonVec[mk];
+            if (mv.length >= 4 && typeof u[mk].value.set === 'function') {
+              u[mk].value.set(clamp01(mv[0]), clamp01(mv[1]), clamp01(mv[2]), clamp01(mv[3]));
+            } else if (typeof u[mk].value.set === 'function') {
+              u[mk].value.set(Math.max(0, mv[0]), Math.max(0, mv[1]), Math.max(0, mv[2]));
+            }
+          }
+        }
+        const hasOverride = Boolean(
+          st.curColor ||
+          st.curEmissive ||
+          st.curOpacity !== null ||
+          Object.keys(st.curUniforms).length > 0 ||
+          Object.keys(st.curMtoonVec).length > 0
+        );
+        st.curColor = null;
+        st.curOpacity = null;
+        st.curEmissive = null;
+        st.curUniforms = {};
+        st.curMtoonVec = {};
+        st.dirty = hasOverride;
+      });
+
+      textureStates.forEach(function (st) {
+        if (!st.dirty) return;
+        if (st.isMToonUv) {
+          if (st.mat && st.mat.uniforms && st.mat.uniforms.uUvTransform && st.mat.uniforms.uUvTransform.value) {
+            st.mat.uniforms.uUvTransform.value.setUvTransform(st.curOffsetX, st.curOffsetY, st.curRepeatX, st.curRepeatY, st.baseRotation, 0, 0);
+          }
+          if (st.outlineMat && st.outlineMat.uniforms && st.outlineMat.uniforms.uUvTransform && st.outlineMat.uniforms.uUvTransform.value) {
+            st.outlineMat.uniforms.uUvTransform.value.setUvTransform(st.curOffsetX, st.curOffsetY, st.curRepeatX, st.curRepeatY, st.baseRotation, 0, 0);
+          }
+        } else if (st.tex) {
+          if (st.tex.offset) st.tex.offset.set(st.curOffsetX, st.curOffsetY);
+          if (st.tex.repeat) st.tex.repeat.set(st.curRepeatX, st.curRepeatY);
+        }
+        const stillModified = (
+          Math.abs(st.curOffsetX - st.baseOffsetX) > 1e-5 ||
+          Math.abs(st.curOffsetY - st.baseOffsetY) > 1e-5 ||
+          Math.abs(st.curRepeatX - st.baseRepeatX) > 1e-5 ||
+          Math.abs(st.curRepeatY - st.baseRepeatY) > 1e-5
+        );
+        st.dirty = stillModified;
+      });
+    }
+
+    const runtime = {
+      count: allNames.length,
+      presetNames,
+      customNames,
+      allNames,
+      lookAtType,
+
+      setExpression: function (name, weight) {
+        if (!name || typeof name !== 'string' || name === 'neutral') {
+          this.clearExpressions();
+          return true;
+        }
+        const w = weight === undefined ? 1 : clamp01(Number(weight) || 0);
+        if (w <= 0) {
+          delete manualTargets[name];
+          if (activeExpressionName === name) activeExpressionName = null;
+          resolveActiveExpressionName();
+          return true;
+        }
+        manualTargets[name] = w;
+        if (manualCurrent[name] === undefined) manualCurrent[name] = 0;
+        activeExpressionName = name;
+        return Boolean(expressions[name]);
+      },
+
+      clearExpressions: function () {
+        const keys = Object.keys(manualTargets);
+        for (let i = 0; i < keys.length; i++) {
+          delete manualTargets[keys[i]];
+        }
+        activeExpressionName = null;
+      },
+
+      setVisemes: function (map) {
+        if (!map || typeof map !== 'object') {
+          visemes.aa = 0;
+          visemes.ih = 0;
+          visemes.ou = 0;
+          visemes.ee = 0;
+          visemes.oh = 0;
+          return;
+        }
+        visemes.aa = clamp01(Number(map.aa) || 0);
+        visemes.ih = clamp01(Number(map.ih) || 0);
+        visemes.ou = clamp01(Number(map.ou) || 0);
+        visemes.ee = clamp01(Number(map.ee) || 0);
+        visemes.oh = clamp01(Number(map.oh) || 0);
+      },
+
+      setLookTarget: function (target) {
+        if (!target) {
+          lookState.explicitTarget = null;
+          return;
+        }
+        if (Array.isArray(target) && target.length >= 3) {
+          const x = Number(target[0]);
+          const y = Number(target[1]);
+          const z = Number(target[2]);
+          if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+            if (!lookState.explicitTarget) lookState.explicitTarget = new THREE.Vector3();
+            lookState.explicitTarget.set(x, y, z);
+          }
+          return;
+        }
+        if (typeof target === 'object') {
+          const x = Number(target.x);
+          const y = Number(target.y);
+          const z = Number(target.z);
+          if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+            if (!lookState.explicitTarget) lookState.explicitTarget = new THREE.Vector3();
+            lookState.explicitTarget.set(x, y, z);
+          }
+        }
+      },
+
+      getActiveExpression: function () {
+        return resolveActiveExpressionName();
+      },
+
+      getActiveWeight: function () {
+        const name = resolveActiveExpressionName();
+        return name ? (manualTargets[name] || 0) : 0;
+      },
+
+      getState: function () {
+        const manualCopy = {};
+        const mKeys = Object.keys(manualTargets);
+        for (let i = 0; i < mKeys.length; i++) {
+          manualCopy[mKeys[i]] = manualTargets[mKeys[i]];
+        }
+        const weightsCopy = {};
+        const wKeys = Object.keys(effectiveWeights);
+        for (let j = 0; j < wKeys.length; j++) {
+          if (effectiveWeights[wKeys[j]] > 0) {
+            weightsCopy[wKeys[j]] = effectiveWeights[wKeys[j]];
+          }
+        }
+        return {
+          activeExpression: resolveActiveExpressionName(),
+          activeWeight: this.getActiveWeight(),
+          manual: manualCopy,
+          visemes: { aa: visemes.aa, ih: visemes.ih, ou: visemes.ou, ee: visemes.ee, oh: visemes.oh },
+          blink: blinkState.weight,
+          lookAt: {
+            type: lookState.type,
+            yaw: lookState.currentYawDeg,
+            pitch: lookState.currentPitchDeg,
+            target: lookState.explicitTarget
+              ? { x: lookState.explicitTarget.x, y: lookState.explicitTarget.y, z: lookState.explicitTarget.z }
+              : null
+          },
+          weights: weightsCopy
+        };
+      },
+
+      update: function (dt, avatarComp) {
+        stepBlink(dt);
+
+        const smooth = 1 - Math.exp(-16 * dt);
+        const curKeys = Object.keys(manualCurrent);
+        for (let i = 0; i < curKeys.length; i++) {
+          const k = curKeys[i];
+          const target = manualTargets[k] || 0;
+          const next = manualCurrent[k] + (target - manualCurrent[k]) * smooth;
+          if (Math.abs(target - next) < 0.001) {
+            if (target === 0) delete manualCurrent[k];
+            else manualCurrent[k] = target;
+          } else {
+            manualCurrent[k] = next;
+          }
+        }
+        const tKeys = Object.keys(manualTargets);
+        for (let j = 0; j < tKeys.length; j++) {
+          const tk = tKeys[j];
+          if (manualCurrent[tk] === undefined) {
+            const firstStep = manualTargets[tk] * smooth;
+            manualCurrent[tk] = Math.abs(manualTargets[tk] - firstStep) < 0.001 ? manualTargets[tk] : firstStep;
+          }
+        }
+
+        let blinkFactor = 1;
+        let mouthFactor = 1;
+        let lookAtFactor = 1;
+
+        for (let a = 0; a < allNames.length; a++) {
+          const nm = allNames[a];
+          effectiveWeights[nm] = 0;
+          if (BLINK_EXPRESSION_SET[nm] || MOUTH_EXPRESSION_SET[nm] || LOOKAT_EXPRESSION_SET[nm]) continue;
+          const def = expressions[nm];
+          const rawW = manualCurrent[nm] || 0;
+          if (rawW <= 0) continue;
+          const eff = def.isBinary ? (rawW >= 0.5 ? 1 : 0) : clamp01(rawW);
+          effectiveWeights[nm] = eff;
+          if (eff > 0) {
+            if (def.overrideBlink === 'block') blinkFactor = 0;
+            else if (def.overrideBlink === 'blend') blinkFactor *= clamp01(1 - eff);
+            if (def.overrideMouth === 'block') mouthFactor = 0;
+            else if (def.overrideMouth === 'blend') mouthFactor *= clamp01(1 - eff);
+            if (def.overrideLookAt === 'block') lookAtFactor = 0;
+            else if (def.overrideLookAt === 'blend') lookAtFactor *= clamp01(1 - eff);
+          }
+        }
+
+        updateLookAt(dt, avatarComp, lookAtFactor);
+
+        const autoBlinkEff = blinkState.weight * blinkFactor;
+        if (expressions.blink) {
+          const rawB = Math.max(autoBlinkEff, (manualCurrent.blink || 0) * blinkFactor);
+          effectiveWeights.blink = expressions.blink.isBinary ? (rawB >= 0.5 ? 1 : 0) : clamp01(rawB);
+        } else {
+          if (expressions.blinkLeft) {
+            const rawBL = Math.max(autoBlinkEff, (manualCurrent.blinkLeft || 0) * blinkFactor);
+            effectiveWeights.blinkLeft = expressions.blinkLeft.isBinary ? (rawBL >= 0.5 ? 1 : 0) : clamp01(rawBL);
+          }
+          if (expressions.blinkRight) {
+            const rawBR = Math.max(autoBlinkEff, (manualCurrent.blinkRight || 0) * blinkFactor);
+            effectiveWeights.blinkRight = expressions.blinkRight.isBinary ? (rawBR >= 0.5 ? 1 : 0) : clamp01(rawBR);
+          }
+        }
+        if (expressions.blink && expressions.blinkLeft && manualCurrent.blinkLeft) {
+          const rawBL2 = manualCurrent.blinkLeft * blinkFactor;
+          effectiveWeights.blinkLeft = expressions.blinkLeft.isBinary ? (rawBL2 >= 0.5 ? 1 : 0) : clamp01(rawBL2);
+        }
+        if (expressions.blink && expressions.blinkRight && manualCurrent.blinkRight) {
+          const rawBR2 = manualCurrent.blinkRight * blinkFactor;
+          effectiveWeights.blinkRight = expressions.blinkRight.isBinary ? (rawBR2 >= 0.5 ? 1 : 0) : clamp01(rawBR2);
+        }
+
+        const visemeKeys = ['aa', 'ih', 'ou', 'ee', 'oh'];
+        for (let vi = 0; vi < visemeKeys.length; vi++) {
+          const vk = visemeKeys[vi];
+          const vDef = expressions[vk];
+          if (!vDef) continue;
+          const rawV = Math.max(visemes[vk], manualCurrent[vk] || 0) * mouthFactor;
+          effectiveWeights[vk] = vDef.isBinary ? (rawV >= 0.5 ? 1 : 0) : clamp01(rawV);
+        }
+
+        const lookKeys = ['lookUp', 'lookDown', 'lookLeft', 'lookRight'];
+        for (let li = 0; li < lookKeys.length; li++) {
+          const lk = lookKeys[li];
+          const lDef = expressions[lk];
+          if (!lDef) continue;
+          const rawL = Math.max(lookState[lk], (manualCurrent[lk] || 0) * lookAtFactor);
+          effectiveWeights[lk] = lDef.isBinary ? (rawL >= 0.5 ? 1 : 0) : clamp01(rawL);
+        }
+
+        for (let si = 0; si < morphSlots.length; si++) {
+          morphSlots[si].accum = morphSlots[si].base;
+        }
+        textureStates.forEach(function (tst) {
+          tst.curOffsetX = tst.baseOffsetX;
+          tst.curOffsetY = tst.baseOffsetY;
+          tst.curRepeatX = tst.baseRepeatX;
+          tst.curRepeatY = tst.baseRepeatY;
+        });
+
+        for (let ei = 0; ei < allNames.length; ei++) {
+          const eName = allNames[ei];
+          const w = effectiveWeights[eName];
+          if (!w || w <= 0) continue;
+          const def = expressions[eName];
+          for (let mi = 0; mi < def.morphs.length; mi++) {
+            const mb = def.morphs[mi];
+            morphSlots[mb.slotIdx].accum += w * mb.weight;
+          }
+          for (let ci = 0; ci < def.colors.length; ci++) {
+            const cb = def.colors[ci];
+            applyMaterialColorBind(cb.state, cb.type, cb.targetValue, w);
+          }
+          for (let ti = 0; ti < def.textures.length; ti++) {
+            const tb = def.textures[ti];
+            const tst = tb.state;
+            tst.curOffsetX += tb.offset[0] * w;
+            tst.curOffsetY += tb.offset[1] * w;
+            tst.curRepeatX *= 1 + (tb.scale[0] - 1) * w;
+            tst.curRepeatY *= 1 + (tb.scale[1] - 1) * w;
+            tst.dirty = true;
+          }
+        }
+
+        for (let ms = 0; ms < morphSlots.length; ms++) {
+          const slot = morphSlots[ms];
+          slot.mesh.morphTargetInfluences[slot.index] = clamp01(slot.accum);
+        }
+
+        commitMaterialAndTextureStates();
+      }
+    };
+
+    return runtime;
   }
 
   function validateHumanoidRig(boneMap) {
@@ -2533,6 +3945,8 @@
     const bones = {};
     const nodeMap = {};
     const meshNodeMap = {};
+    const materialMap = {};
+    const materialNameMap = {};
 
     const associations = gltf && gltf.parser && gltf.parser.associations;
     if (associations && typeof associations.forEach === 'function') {
@@ -2544,6 +3958,10 @@
         if (typeof assoc.meshes === 'number') {
           if (!meshNodeMap[assoc.meshes]) meshNodeMap[assoc.meshes] = [];
           meshNodeMap[assoc.meshes].push(obj);
+        }
+        if (typeof assoc.materials === 'number') {
+          if (!materialMap[assoc.materials]) materialMap[assoc.materials] = [];
+          if (materialMap[assoc.materials].indexOf(obj) === -1) materialMap[assoc.materials].push(obj);
         }
       });
     }
@@ -2583,7 +4001,21 @@
       });
     }
 
-    return { bones, nodeMap, meshNodeMap };
+    if (sceneRoot) {
+      sceneRoot.traverse(function (obj) {
+        if (!obj.isMesh || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (let m = 0; m < mats.length; m++) {
+          const mat = mats[m];
+          if (mat && mat.name) {
+            if (!materialNameMap[mat.name]) materialNameMap[mat.name] = [];
+            if (materialNameMap[mat.name].indexOf(mat) === -1) materialNameMap[mat.name].push(mat);
+          }
+        }
+      });
+    }
+
+    return { bones, nodeMap, meshNodeMap, materialMap, materialNameMap };
   }
 
   function setupFirstPersonVisibility(THREE, modelRoot, bones, firstPersonMeta, nodeMap, meshNodeMap, thirdPersonLayer, firstPersonOnlyLayer, hideHead) {
@@ -2625,6 +4057,7 @@
     const headMeshes = [];
     const fpOnlyMeshes = [];
     const spawnedClones = [];
+    const splitClones = new Map();
 
     for (let m = 0; m < meshes.length; m++) {
       const mesh = meshes[m];
@@ -2708,8 +4141,12 @@
               }
               headMesh.layers.set(tpLayer);
               if (mesh.parent) mesh.parent.add(headMesh);
+              if (typeof headMesh.updateMorphTargets === 'function') {
+                headMesh.updateMorphTargets();
+              }
               headMeshes.push(headMesh);
               spawnedClones.push(headMesh);
+              splitClones.set(mesh, headMesh);
             }
           }
         }
@@ -2719,7 +4156,8 @@
     return {
       headMeshes,
       fpOnlyMeshes,
-      spawnedClones
+      spawnedClones,
+      splitClones
     };
   }
 
@@ -3204,6 +4642,9 @@
           this._constraints = [];
           this._springBones = null;
           this._mtoon = null;
+          this._expressions = null;
+          this._pendingExpression = null;
+          this._pendingLookTarget = null;
           this._format = 'none';
           this._isFallback = false;
           this._scale = 1;
@@ -3346,6 +4787,7 @@
             unregisterMToonAvatar(this.el.sceneEl, this);
             this._mtoon = null;
           }
+          this._expressions = null;
           this._hasBodyYaw = false;
         },
 
@@ -3455,7 +4897,28 @@
 
           if (this._mtoon) {
             attachMToonOutlinesToModel(THREE, this._modelRoot, this._mtoon, this._fpState);
+            remapMaterialMapsForMToon(resolved.materialMap, resolved.materialNameMap, this._mtoon);
             registerMToonAvatar(this.el.sceneEl, this);
+          }
+
+          this._expressions = buildRuntimeExpressions(
+            THREE,
+            parseExpressionsFromGltfJson(json),
+            parseLookAtFromGltfJson(json),
+            this._bones,
+            this._bind,
+            resolved.nodeMap,
+            resolved.meshNodeMap,
+            resolved.materialMap,
+            resolved.materialNameMap,
+            this._fpState ? this._fpState.splitClones : null,
+            this._mtoon ? this._mtoon.outlineBySurface : null
+          );
+          if (this._pendingExpression) {
+            this._expressions.setExpression(this._pendingExpression.name, this._pendingExpression.weight);
+          }
+          if (this._pendingLookTarget) {
+            this._expressions.setLookTarget(this._pendingLookTarget);
           }
 
           this._applyScale();
@@ -3468,6 +4931,8 @@
             springJointCount: this._springBones ? this._springBones.joints.length : 0,
             mtoonMaterialCount: this._mtoon ? this._mtoon.materials.length : 0,
             mtoonOutlineCount: this._mtoon ? this._mtoon.outlineMeshes.length : 0,
+            expressionCount: this._expressions ? this._expressions.count : 0,
+            lookAtType: this._expressions ? this._expressions.lookAtType : 'none',
             eyeHeight: this._bind.eyeHeight,
             scale: this._scale
           }, true);
@@ -3551,6 +5016,71 @@
           if (this._springBones) this._springBones.reset();
         },
 
+        setExpression: function (name, weight) {
+          if (!name || typeof name !== 'string' || name === 'neutral') {
+            return this.clearExpressions();
+          }
+          const w = weight === undefined ? 1 : clamp01(Number(weight) || 0);
+          if (w <= 0) {
+            if (this._pendingExpression && this._pendingExpression.name === name) {
+              this._pendingExpression = null;
+            }
+          } else {
+            this._pendingExpression = { name, weight: w };
+          }
+          const ok = this._expressions ? this._expressions.setExpression(name, w) : false;
+          this.el.emit('aw-avatar-expression-change', {
+            activeExpression: this._expressions ? this._expressions.getActiveExpression() : (this._pendingExpression ? this._pendingExpression.name : null),
+            activeWeight: this._expressions ? this._expressions.getActiveWeight() : (this._pendingExpression ? this._pendingExpression.weight : 0)
+          }, true);
+          return ok;
+        },
+
+        clearExpressions: function () {
+          this._pendingExpression = null;
+          if (this._expressions) this._expressions.clearExpressions();
+          this.el.emit('aw-avatar-expression-change', {
+            activeExpression: null,
+            activeWeight: 0
+          }, true);
+          return true;
+        },
+
+        getExpressions: function () {
+          if (!this._expressions) {
+            return { preset: [], custom: [], all: [] };
+          }
+          return {
+            preset: this._expressions.presetNames.slice(),
+            custom: this._expressions.customNames.slice(),
+            all: this._expressions.allNames.slice()
+          };
+        },
+
+        setVisemes: function (visemeMap) {
+          if (this._expressions) this._expressions.setVisemes(visemeMap);
+        },
+
+        setLookTarget: function (vec3OrNull) {
+          this._pendingLookTarget = vec3OrNull || null;
+          if (this._expressions) this._expressions.setLookTarget(vec3OrNull);
+        },
+
+        getExpressionState: function () {
+          if (!this._expressions) {
+            return {
+              activeExpression: this._pendingExpression ? this._pendingExpression.name : null,
+              activeWeight: this._pendingExpression ? this._pendingExpression.weight : 0,
+              manual: {},
+              visemes: { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 },
+              blink: 0,
+              lookAt: { type: 'none', yaw: 0, pitch: 0, target: null },
+              weights: {}
+            };
+          }
+          return this._expressions.getState();
+        },
+
         getState: function () {
           return {
             format: this._format,
@@ -3563,7 +5093,10 @@
             springJointCount: this._springBones ? this._springBones.joints.length : 0,
             springActiveJointCount: this._springBones ? this._springBones.activeJointCount : 0,
             mtoonMaterialCount: this._mtoon ? this._mtoon.materials.length : 0,
-            mtoonOutlineCount: this._mtoon ? this._mtoon.outlineMeshes.length : 0
+            mtoonOutlineCount: this._mtoon ? this._mtoon.outlineMeshes.length : 0,
+            expressionCount: this._expressions ? this._expressions.count : 0,
+            lookAtType: this._expressions ? this._expressions.lookAtType : 'none',
+            activeExpression: this._expressions ? this._expressions.getActiveExpression() : null
           };
         },
 
@@ -3841,6 +5374,11 @@
           if (this._constraints && this._constraints.length > 0) {
             this._wrapper.updateMatrixWorld(true);
             applyRuntimeConstraints(THREE, this._constraints);
+          }
+
+          if (this._expressions) {
+            this._wrapper.updateMatrixWorld(true);
+            this._expressions.update(dt, this);
           }
 
           if (this._springBones) {
@@ -4665,10 +6203,13 @@
     FIRST_PERSON_ONLY_LAYER_DEFAULT,
     CANONICAL_BONES,
     matchBoneAlias,
+    EXPRESSION_PRESETS,
     parseHumanoidFromGltfJson,
     parseNodeConstraintsFromGltfJson,
     parseSpringBonesFromGltfJson,
     parseMToonFromGltfJson,
+    parseExpressionsFromGltfJson,
+    parseLookAtFromGltfJson,
     validateHumanoidRig,
     detectFacingYaw,
     computeAutoScale,

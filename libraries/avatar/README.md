@@ -4,7 +4,7 @@ Standalone local humanoid embodiment and stereo-safe planar mirror for [A-Frame 
 
 - **Classic browser script:** `libraries/avatar/avatar.js` (no bundler, no vendor dependencies, no other globals beyond `AFRAME` / `THREE`).
 - **Zero networking:** loading an avatar never joins a room or makes presence/identity requests.
-- **Asset support:** plain humanoid glTF/GLB (e.g. Eris v6, Quaternius/Three.js `RobotExpressive.glb` via `Abdomen`/`Torso`/`Palm` bone aliases), VRM 1.0 (`VRMC_vrm` + `VRMC_node_constraint` + `VRMC_springBone` + `VRMC_springBone_extended_collider`), VRM 0.x (`VRM` + `secondaryAnimation`), and a floating robot head for missing or non-humanoid assets.
+- **Asset support:** plain humanoid glTF/GLB (e.g. Eris v6, Quaternius/Three.js `RobotExpressive.glb` via `Abdomen`/`Torso`/`Palm` bone aliases), VRM 1.0 (`VRMC_vrm` + `VRMC_node_constraint` + `VRMC_springBone` + `VRMC_springBone_extended_collider`), VRM 0.x (`VRM` + `secondaryAnimation`), all 30 VRM humanoid finger bones (with VRM 0.x thumb remapping, Mixamo, Unreal, Rigify, and Unity/Japanese aliases), non-humanoid glTF animations (`THREE.AnimationMixer` filtered to exclude humanoid/spring/constraint bones), lazy compression decoders (`KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_texture_basisu`/KTX2), toggleable props/accessories, and a floating robot head for missing or non-humanoid assets.
 
 ## Minimal example
 
@@ -65,16 +65,23 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 - `getAvatarRoot()` — returns the avatar root `THREE.Group` wrapper (or `null`).
 - `setMirrorHidden(hidden)` — temporarily hides/restores the avatar wrapper during another component's reflection pass (such as `aw-avatar-stand`) without clobbering normal visibility.
 - `resetSpringBones()` — snaps all spring-bone joints back to their bind orientation with zero velocity.
-- `getState()` — returns `{ format, isFallback, scale, eyeHeight, trackedLeft, trackedRight, bones, springJointCount, springActiveJointCount }`.
+- `setHandGesture(side, gesture)` — smoothly curls left, right, or `both` hands to a named preset (`neutral`, `open`, `fist`, `point`, `peace`, `thumbsUp`, `rockOn`) along bind-pose palm-inward axes (overridden automatically by WebXR `XRHand` or controller gamepad input when active).
+- `setFingerCurls(side, { thumb, index, middle, ring, little })` — sets explicit per-finger curls (`0..1`) with smooth interpolation.
+- `getFingerBoneCount()` / `getHandState()` — returns the bound finger bone count (`0..30`) and live per-hand gesture, input source (`xr-hand` | `gamepad` | `gesture`), and curl values.
+- `getToggles()` / `setToggle(id, visible)` / `getToggleBitmask()` / `applyToggleBitmask(mask)` — inspects and toggles discovered non-humanoid accessories (`Toggle_*`, `Prop_*`, `Accessory_*`, or separate non-primary meshes, up to 16) without disturbing first-person layer rules.
+- `getState()` — returns `{ format, isFallback, scale, eyeHeight, trackedLeft, trackedRight, bones, fingerBoneCount, animationTrackCount, toggleCount, springJointCount, springActiveJointCount }`.
 
 **Shared module API** (`window.AWorldsAvatar`):
 - `isMirrorRendering()` / `setMirrorRendering(active)` — shared re-entrancy guard used by `aw-mirror` and `aw-avatar-stand` so mirrors never recursively render inside each other.
 - `mirrors.setBudget(sceneEl, { maxResolution, maxLiveTotal, maxLiveMirrors, maxLiveStands, maxDistance, focusOnly })` — scene mirror budget; `aw-graphics` sets it from the active tier. `mirrors.getStats(sceneEl)` reports live counts and the primary target size.
-- `springBones.setBudget(sceneEl, { enabled, maxAvatars, maxJointsPerAvatar, stepHz, maxDistance })` — scene spring-bone physics budget; `aw-graphics` scales avatar count, joint cap, distance culling and simulation rate from the active tier (local avatar always takes top priority). `springBones.getStats(sceneEl)` reports active avatars and joints.
+- `springBones.setBudget(sceneEl, { enabled, maxAvatars, maxJointsPerAvatar, stepHz, maxDistance, handColliders })` — scene spring-bone physics budget and interactive hand-collider toggle (every active local/remote avatar registers world-space hand spheres scaled by root scale that collide with nearby spring joints within ~1.5 m). `springBones.getStats(sceneEl)` reports active avatars, joints, and `activeHandColliders`.
+- `inspectGltfCompressionExtensions(buffer)` — inspects GLB/glTF headers for `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, and `KHR_texture_basisu` so decoders are configured lazily only when declared.
 
 **Events** (DOM bubbling from `#rig`):
-- `aw-avatar-loaded` — `{ src, format: 'gltf'|'vrm0'|'vrm1'|'robot', isFallback, boneCount, springJointCount, eyeHeight, scale }`
+- `aw-avatar-loaded` — `{ src, format: 'gltf'|'vrm0'|'vrm1'|'robot', isFallback, boneCount, fingerBoneCount, springJointCount, animationTrackCount, toggleCount, eyeHeight, scale }`
 - `aw-avatar-fallback` — `{ src, reason }` (emitted before activating the robot fallback on load error or non-humanoid asset)
+- `aw-avatar-gesture` — `{ side, gesture, curls }` (emitted when explicit hand gestures or curls change)
+- `aw-avatar-toggle` — `{ id, visible, bitmask }` (emitted when an accessory prop toggle changes)
 
 ### `aw-mirror` (attach to any positioned `<a-entity>`)
 

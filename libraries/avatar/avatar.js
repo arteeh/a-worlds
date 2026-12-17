@@ -28,16 +28,92 @@
     mirrorRenderingActive = !!active;
   }
 
+  const FINGER_BONES = [
+    'leftThumbMetacarpal', 'leftThumbProximal', 'leftThumbDistal',
+    'leftIndexProximal', 'leftIndexIntermediate', 'leftIndexDistal',
+    'leftMiddleProximal', 'leftMiddleIntermediate', 'leftMiddleDistal',
+    'leftRingProximal', 'leftRingIntermediate', 'leftRingDistal',
+    'leftLittleProximal', 'leftLittleIntermediate', 'leftLittleDistal',
+    'rightThumbMetacarpal', 'rightThumbProximal', 'rightThumbDistal',
+    'rightIndexProximal', 'rightIndexIntermediate', 'rightIndexDistal',
+    'rightMiddleProximal', 'rightMiddleIntermediate', 'rightMiddleDistal',
+    'rightRingProximal', 'rightRingIntermediate', 'rightRingDistal',
+    'rightLittleProximal', 'rightLittleIntermediate', 'rightLittleDistal'
+  ];
+
+  const FINGER_NAMES = ['thumb', 'index', 'middle', 'ring', 'little'];
+
+  const FINGER_CHAIN_DEFS = {
+    thumb: [
+      { suffix: 'ThumbMetacarpal', maxAngle: 0.55 },
+      { suffix: 'ThumbProximal', maxAngle: 0.85 },
+      { suffix: 'ThumbDistal', maxAngle: 1.0 }
+    ],
+    index: [
+      { suffix: 'IndexProximal', maxAngle: 1.25 },
+      { suffix: 'IndexIntermediate', maxAngle: 1.45 },
+      { suffix: 'IndexDistal', maxAngle: 1.05 }
+    ],
+    middle: [
+      { suffix: 'MiddleProximal', maxAngle: 1.25 },
+      { suffix: 'MiddleIntermediate', maxAngle: 1.45 },
+      { suffix: 'MiddleDistal', maxAngle: 1.05 }
+    ],
+    ring: [
+      { suffix: 'RingProximal', maxAngle: 1.25 },
+      { suffix: 'RingIntermediate', maxAngle: 1.45 },
+      { suffix: 'RingDistal', maxAngle: 1.05 }
+    ],
+    little: [
+      { suffix: 'LittleProximal', maxAngle: 1.25 },
+      { suffix: 'LittleIntermediate', maxAngle: 1.45 },
+      { suffix: 'LittleDistal', maxAngle: 1.05 }
+    ]
+  };
+
+  const HAND_GESTURES = Object.freeze({
+    neutral: Object.freeze({ thumb: 0.15, index: 0.15, middle: 0.2, ring: 0.25, little: 0.3 }),
+    open: Object.freeze({ thumb: 0, index: 0, middle: 0, ring: 0, little: 0 }),
+    fist: Object.freeze({ thumb: 0.92, index: 1, middle: 1, ring: 1, little: 1 }),
+    point: Object.freeze({ thumb: 0.75, index: 0, middle: 0.98, ring: 1, little: 1 }),
+    peace: Object.freeze({ thumb: 0.85, index: 0, middle: 0, ring: 1, little: 1 }),
+    thumbsUp: Object.freeze({ thumb: 0, index: 1, middle: 1, ring: 1, little: 1 }),
+    rockOn: Object.freeze({ thumb: 0.75, index: 0, middle: 1, ring: 1, little: 0 })
+  });
+
+  const HAND_GESTURE_LOOKUP = {
+    neutral: 'neutral',
+    open: 'open',
+    fist: 'fist',
+    point: 'point',
+    peace: 'peace',
+    thumbsup: 'thumbsUp',
+    rockon: 'rockOn'
+  };
+
+  const VRM0_THUMB_REMAP = {
+    leftThumbProximal: 'leftThumbMetacarpal',
+    leftThumbIntermediate: 'leftThumbProximal',
+    rightThumbProximal: 'rightThumbMetacarpal',
+    rightThumbIntermediate: 'rightThumbProximal'
+  };
+
+  const XR_HAND_FINGER_JOINTS = {
+    thumb: ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'],
+    index: ['index-finger-metacarpal', 'index-finger-phalanx-proximal', 'index-finger-phalanx-intermediate', 'index-finger-phalanx-distal', 'index-finger-tip'],
+    middle: ['middle-finger-metacarpal', 'middle-finger-phalanx-proximal', 'middle-finger-phalanx-intermediate', 'middle-finger-phalanx-distal', 'middle-finger-tip'],
+    ring: ['ring-finger-metacarpal', 'ring-finger-phalanx-proximal', 'ring-finger-phalanx-intermediate', 'ring-finger-phalanx-distal', 'ring-finger-tip'],
+    little: ['pinky-finger-metacarpal', 'pinky-finger-phalanx-proximal', 'pinky-finger-phalanx-intermediate', 'pinky-finger-phalanx-distal', 'pinky-finger-tip']
+  };
+
   const CANONICAL_BONES = [
     'hips', 'spine', 'chest', 'upperChest', 'neck', 'head',
     'leftEye', 'rightEye',
     'leftShoulder', 'leftUpperArm', 'leftLowerArm', 'leftHand',
     'rightShoulder', 'rightUpperArm', 'rightLowerArm', 'rightHand',
     'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'leftToes',
-    'rightUpperLeg', 'rightLowerLeg', 'rightFoot', 'rightToes',
-    'leftMiddleProximal', 'rightMiddleProximal',
-    'leftIndexProximal', 'rightIndexProximal'
-  ];
+    'rightUpperLeg', 'rightLowerLeg', 'rightFoot', 'rightToes'
+  ].concat(FINGER_BONES);
 
   const CENTER_BONE_ALIASES = {
     hips: 'hips',
@@ -98,12 +174,169 @@
     toe: 'Toes',
     toebase: 'Toes',
     ball: 'Toes',
-    middleproximal: 'MiddleProximal',
-    middle1: 'MiddleProximal',
-    handmiddle1: 'MiddleProximal',
+    thumbmetacarpal: 'ThumbMetacarpal',
+    thumb1: 'ThumbMetacarpal',
+    thumb01: 'ThumbMetacarpal',
+    handthumb1: 'ThumbMetacarpal',
+    handthumb01: 'ThumbMetacarpal',
+    fthumb1: 'ThumbMetacarpal',
+    fthumb01: 'ThumbMetacarpal',
+    thumbfinger1: 'ThumbMetacarpal',
+    thumbfinger01: 'ThumbMetacarpal',
+    thumbproximal: 'ThumbProximal',
+    thumbintermediate: 'ThumbProximal',
+    thumb2: 'ThumbProximal',
+    thumb02: 'ThumbProximal',
+    handthumb2: 'ThumbProximal',
+    handthumb02: 'ThumbProximal',
+    fthumb2: 'ThumbProximal',
+    fthumb02: 'ThumbProximal',
+    thumbfinger2: 'ThumbProximal',
+    thumbfinger02: 'ThumbProximal',
+    thumbdistal: 'ThumbDistal',
+    thumb3: 'ThumbDistal',
+    thumb03: 'ThumbDistal',
+    handthumb3: 'ThumbDistal',
+    handthumb03: 'ThumbDistal',
+    fthumb3: 'ThumbDistal',
+    fthumb03: 'ThumbDistal',
+    thumbfinger3: 'ThumbDistal',
+    thumbfinger03: 'ThumbDistal',
     indexproximal: 'IndexProximal',
     index1: 'IndexProximal',
-    handindex1: 'IndexProximal'
+    index01: 'IndexProximal',
+    handindex1: 'IndexProximal',
+    handindex01: 'IndexProximal',
+    findex1: 'IndexProximal',
+    findex01: 'IndexProximal',
+    indexfinger1: 'IndexProximal',
+    indexfinger01: 'IndexProximal',
+    indexintermediate: 'IndexIntermediate',
+    index2: 'IndexIntermediate',
+    index02: 'IndexIntermediate',
+    handindex2: 'IndexIntermediate',
+    handindex02: 'IndexIntermediate',
+    findex2: 'IndexIntermediate',
+    findex02: 'IndexIntermediate',
+    indexfinger2: 'IndexIntermediate',
+    indexfinger02: 'IndexIntermediate',
+    indexdistal: 'IndexDistal',
+    index3: 'IndexDistal',
+    index03: 'IndexDistal',
+    handindex3: 'IndexDistal',
+    handindex03: 'IndexDistal',
+    findex3: 'IndexDistal',
+    findex03: 'IndexDistal',
+    indexfinger3: 'IndexDistal',
+    indexfinger03: 'IndexDistal',
+    middleproximal: 'MiddleProximal',
+    middle1: 'MiddleProximal',
+    middle01: 'MiddleProximal',
+    handmiddle1: 'MiddleProximal',
+    handmiddle01: 'MiddleProximal',
+    fmiddle1: 'MiddleProximal',
+    fmiddle01: 'MiddleProximal',
+    middlefinger1: 'MiddleProximal',
+    middlefinger01: 'MiddleProximal',
+    middleintermediate: 'MiddleIntermediate',
+    middle2: 'MiddleIntermediate',
+    middle02: 'MiddleIntermediate',
+    handmiddle2: 'MiddleIntermediate',
+    handmiddle02: 'MiddleIntermediate',
+    fmiddle2: 'MiddleIntermediate',
+    fmiddle02: 'MiddleIntermediate',
+    middlefinger2: 'MiddleIntermediate',
+    middlefinger02: 'MiddleIntermediate',
+    middledistal: 'MiddleDistal',
+    middle3: 'MiddleDistal',
+    middle03: 'MiddleDistal',
+    handmiddle3: 'MiddleDistal',
+    handmiddle03: 'MiddleDistal',
+    fmiddle3: 'MiddleDistal',
+    fmiddle03: 'MiddleDistal',
+    middlefinger3: 'MiddleDistal',
+    middlefinger03: 'MiddleDistal',
+    ringproximal: 'RingProximal',
+    ring1: 'RingProximal',
+    ring01: 'RingProximal',
+    handring1: 'RingProximal',
+    handring01: 'RingProximal',
+    fring1: 'RingProximal',
+    fring01: 'RingProximal',
+    ringfinger1: 'RingProximal',
+    ringfinger01: 'RingProximal',
+    ringintermediate: 'RingIntermediate',
+    ring2: 'RingIntermediate',
+    ring02: 'RingIntermediate',
+    handring2: 'RingIntermediate',
+    handring02: 'RingIntermediate',
+    fring2: 'RingIntermediate',
+    fring02: 'RingIntermediate',
+    ringfinger2: 'RingIntermediate',
+    ringfinger02: 'RingIntermediate',
+    ringdistal: 'RingDistal',
+    ring3: 'RingDistal',
+    ring03: 'RingDistal',
+    handring3: 'RingDistal',
+    handring03: 'RingDistal',
+    fring3: 'RingDistal',
+    fring03: 'RingDistal',
+    ringfinger3: 'RingDistal',
+    ringfinger03: 'RingDistal',
+    littleproximal: 'LittleProximal',
+    little1: 'LittleProximal',
+    little01: 'LittleProximal',
+    handlittle1: 'LittleProximal',
+    handlittle01: 'LittleProximal',
+    flittle1: 'LittleProximal',
+    flittle01: 'LittleProximal',
+    littlefinger1: 'LittleProximal',
+    littlefinger01: 'LittleProximal',
+    pinkyproximal: 'LittleProximal',
+    pinky1: 'LittleProximal',
+    pinky01: 'LittleProximal',
+    handpinky1: 'LittleProximal',
+    handpinky01: 'LittleProximal',
+    fpinky1: 'LittleProximal',
+    fpinky01: 'LittleProximal',
+    pinkyfinger1: 'LittleProximal',
+    pinkyfinger01: 'LittleProximal',
+    littleintermediate: 'LittleIntermediate',
+    little2: 'LittleIntermediate',
+    little02: 'LittleIntermediate',
+    handlittle2: 'LittleIntermediate',
+    handlittle02: 'LittleIntermediate',
+    flittle2: 'LittleIntermediate',
+    flittle02: 'LittleIntermediate',
+    littlefinger2: 'LittleIntermediate',
+    littlefinger02: 'LittleIntermediate',
+    pinkyintermediate: 'LittleIntermediate',
+    pinky2: 'LittleIntermediate',
+    pinky02: 'LittleIntermediate',
+    handpinky2: 'LittleIntermediate',
+    handpinky02: 'LittleIntermediate',
+    fpinky2: 'LittleIntermediate',
+    fpinky02: 'LittleIntermediate',
+    pinkyfinger2: 'LittleIntermediate',
+    pinkyfinger02: 'LittleIntermediate',
+    littledistal: 'LittleDistal',
+    little3: 'LittleDistal',
+    little03: 'LittleDistal',
+    handlittle3: 'LittleDistal',
+    handlittle03: 'LittleDistal',
+    flittle3: 'LittleDistal',
+    flittle03: 'LittleDistal',
+    littlefinger3: 'LittleDistal',
+    littlefinger03: 'LittleDistal',
+    pinkydistal: 'LittleDistal',
+    pinky3: 'LittleDistal',
+    pinky03: 'LittleDistal',
+    handpinky3: 'LittleDistal',
+    handpinky03: 'LittleDistal',
+    fpinky3: 'LittleDistal',
+    fpinky03: 'LittleDistal',
+    pinkyfinger3: 'LittleDistal',
+    pinkyfinger03: 'LittleDistal'
   };
 
   function matchBoneAlias(rawName) {
@@ -147,7 +380,7 @@
       }
     }
 
-    const cleaned = rest.replace(/\.\d+$/, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const cleaned = rest.replace(/\.\d{3,}$/, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
     if (!cleaned) return null;
 
     if (/(end|nub|twist|roll|helper|ik|target|pole|ctrl)$/.test(cleaned)) {
@@ -231,7 +464,8 @@
       for (let j = 0; j < hb0.length; j++) {
         const b0 = hb0[j];
         if (b0 && b0.bone && typeof b0.node === 'number') {
-          boneNodeIndices[b0.bone] = b0.node;
+          const mappedKey = VRM0_THUMB_REMAP[b0.bone] || b0.bone;
+          boneNodeIndices[mappedKey] = b0.node;
         }
       }
       const fp0 = vrm0.firstPerson || {};
@@ -266,14 +500,37 @@
       }
     }
 
+    const legacyThumbSeen = { left: false, right: false };
+    function assignNodeBone(rawName, nodeIdx) {
+      const matched = matchBoneAlias(rawName);
+      if (!matched) return;
+      if (matched === 'leftThumbProximal' || matched === 'rightThumbProximal') {
+        const side = matched === 'leftThumbProximal' ? 'left' : 'right';
+        const metaKey = side + 'ThumbMetacarpal';
+        const isLegacyIntermediate = /thumb[\s_.-]*intermediate/i.test(rawName);
+        if (isLegacyIntermediate) {
+          legacyThumbSeen[side] = true;
+          if (boneNodeIndices[matched] !== undefined && boneNodeIndices[metaKey] === undefined) {
+            boneNodeIndices[metaKey] = boneNodeIndices[matched];
+          }
+          boneNodeIndices[matched] = nodeIdx;
+          return;
+        }
+        if (legacyThumbSeen[side] && boneNodeIndices[metaKey] === undefined) {
+          boneNodeIndices[metaKey] = nodeIdx;
+          return;
+        }
+      }
+      if (boneNodeIndices[matched] === undefined) {
+        boneNodeIndices[matched] = nodeIdx;
+      }
+    }
+
     for (let p = 0; p < skinJointOrder.length; p++) {
       const jIdx = skinJointOrder[p];
       const jNode = nodes[jIdx];
       if (!jNode || !jNode.name) continue;
-      const matched = matchBoneAlias(jNode.name);
-      if (matched && boneNodeIndices[matched] === undefined) {
-        boneNodeIndices[matched] = jIdx;
-      }
+      assignNodeBone(jNode.name, jIdx);
     }
 
     for (let n = 0; n < nodes.length; n++) {
@@ -282,10 +539,7 @@
       if (!node || !node.name) continue;
       if (node.skin !== undefined) continue;
       if (skinJointOrder.length > 0 && node.mesh !== undefined) continue;
-      const m = matchBoneAlias(node.name);
-      if (m && boneNodeIndices[m] === undefined) {
-        boneNodeIndices[m] = n;
-      }
+      assignNodeBone(node.name, n);
     }
 
     return { format, boneNodeIndices, firstPerson: null, meta: null };
@@ -861,7 +1115,7 @@
         this.needsReset = false;
       },
 
-      step: function (dtSeconds, maxJoints, stepHz) {
+      step: function (dtSeconds, maxJoints, stepHz, dynamicSpheres) {
         if (!(dtSeconds > 0)) return 0;
         if (wrapper) wrapper.updateMatrixWorld(true);
         const rootScale = wrapper ? matrixWorldUniformScale(wrapper.matrixWorld) : 1;
@@ -1002,6 +1256,29 @@
                   tmpNextTail.normalize().multiplyScalar(worldBoneLength).add(tmpPosA);
                 } else {
                   tmpNextTail.copy(tmpPosA).addScaledVector(tmpAxis, worldBoneLength);
+                }
+              }
+            }
+
+            if (dynamicSpheres && dynamicSpheres.length > 0) {
+              for (let dsIdx = 0; dsIdx < dynamicSpheres.length; dsIdx++) {
+                const ds = dynamicSpheres[dsIdx];
+                tmpColDelta.subVectors(tmpNextTail, ds.pos);
+                const dLen = tmpColDelta.length();
+                const dDist = dLen - worldHitRadius - ds.radius;
+                if (dDist < 0) {
+                  if (dLen > 1e-8) {
+                    tmpColDelta.multiplyScalar(1 / dLen);
+                  } else {
+                    tmpColDelta.set(0, 1, 0);
+                  }
+                  tmpNextTail.addScaledVector(tmpColDelta, -dDist);
+                  tmpNextTail.sub(tmpPosA);
+                  if (tmpNextTail.lengthSq() > 1e-12) {
+                    tmpNextTail.normalize().multiplyScalar(worldBoneLength).add(tmpPosA);
+                  } else {
+                    tmpNextTail.copy(tmpPosA).addScaledVector(tmpAxis, worldBoneLength);
+                  }
                 }
               }
             }
@@ -3985,10 +4262,32 @@
           }
         }
       });
+      const legacyThumbSeen = { left: false, right: false };
+      function assignResolvedBone(obj) {
+        if (!obj || !obj.name) return;
+        const m = matchBoneAlias(obj.name);
+        if (!m) return;
+        if (m === 'leftThumbProximal' || m === 'rightThumbProximal') {
+          const side = m === 'leftThumbProximal' ? 'left' : 'right';
+          const metaKey = side + 'ThumbMetacarpal';
+          const isLegacyIntermediate = /thumb[\s_.-]*intermediate/i.test(obj.name);
+          if (isLegacyIntermediate) {
+            legacyThumbSeen[side] = true;
+            if (bones[m] && !bones[metaKey]) {
+              bones[metaKey] = bones[m];
+            }
+            bones[m] = obj;
+            return;
+          }
+          if (legacyThumbSeen[side] && !bones[metaKey]) {
+            bones[metaKey] = obj;
+            return;
+          }
+        }
+        if (!bones[m]) bones[m] = obj;
+      }
       for (let sb = 0; sb < skeletonBones.length; sb++) {
-        const bone = skeletonBones[sb];
-        const m = matchBoneAlias(bone.name);
-        if (m && !bones[m]) bones[m] = bone;
+        assignResolvedBone(skeletonBones[sb]);
       }
       sceneRoot.traverse(function (obj) {
         if (!obj.name || obj.isSkinnedMesh) return;
@@ -3996,8 +4295,7 @@
           if (obj.isMesh) return;
           if (obj.children && obj.children.some(function (ch) { return ch.isSkinnedMesh; })) return;
         }
-        const m2 = matchBoneAlias(obj.name);
-        if (m2 && !bones[m2]) bones[m2] = obj;
+        assignResolvedBone(obj);
       });
     }
 
@@ -4058,6 +4356,7 @@
     const fpOnlyMeshes = [];
     const spawnedClones = [];
     const splitClones = new Map();
+    const cloneSourceMap = splitClones;
 
     for (let m = 0; m < meshes.length; m++) {
       const mesh = meshes[m];
@@ -4157,7 +4456,8 @@
       headMeshes,
       fpOnlyMeshes,
       spawnedClones,
-      splitClones
+      splitClones,
+      cloneSourceMap
     };
   }
 
@@ -4270,6 +4570,133 @@
       right: measureHandAxes('right')
     };
 
+    function measureHandFingers(side) {
+      const sideSign = side === 'left' ? -1 : 1;
+      const handKey = side + 'Hand';
+      const handRest = rest[handKey];
+      const handFwd = handAxes[side].forward.clone();
+
+      let ulnarToRadial = null;
+      const idxKey = side + 'IndexProximal';
+      const midKey = side + 'MiddleProximal';
+      const ringKey = side + 'RingProximal';
+      const litKey = side + 'LittleProximal';
+      const thumbKey = side + 'ThumbMetacarpal';
+      const radialRest = rest[idxKey] || rest[thumbKey] || rest[midKey];
+      const ulnarRest = rest[litKey] || rest[ringKey] || rest[midKey];
+      if (radialRest && ulnarRest && radialRest !== ulnarRest) {
+        const diff = new THREE.Vector3().subVectors(radialRest.worldPos, ulnarRest.worldPos);
+        diff.addScaledVector(handFwd, -diff.dot(handFwd));
+        if (diff.lengthSq() > 1e-8) {
+          ulnarToRadial = diff.normalize();
+        }
+      }
+      if (!ulnarToRadial) {
+        ulnarToRadial = new THREE.Vector3(0, 0, -1);
+        ulnarToRadial.addScaledVector(handFwd, -ulnarToRadial.dot(handFwd));
+        if (ulnarToRadial.lengthSq() > 1e-8) ulnarToRadial.normalize();
+        else ulnarToRadial.set(sideSign, 0, 0);
+      }
+
+      const palmInward = new THREE.Vector3();
+      if (side === 'left') {
+        palmInward.crossVectors(handFwd, ulnarToRadial);
+      } else {
+        palmInward.crossVectors(ulnarToRadial, handFwd);
+      }
+      if (palmInward.lengthSq() > 1e-8) {
+        palmInward.normalize();
+      } else {
+        palmInward.set(0, -1, 0);
+        palmInward.addScaledVector(handFwd, -palmInward.dot(handFwd));
+        if (palmInward.lengthSq() > 1e-8) palmInward.normalize();
+        else palmInward.set(0, 0, -1);
+      }
+
+      const thumbTargetDir = ulnarToRadial.clone().multiplyScalar(-0.75).addScaledVector(palmInward, 0.65);
+      if (thumbTargetDir.lengthSq() > 1e-8) thumbTargetDir.normalize();
+      else thumbTargetDir.copy(palmInward);
+
+      const palmOffsetLocal = new THREE.Vector3();
+      if (handRest) {
+        const midProx = rest[midKey] || rest[idxKey];
+        if (midProx) {
+          const halfVec = new THREE.Vector3().subVectors(midProx.worldPos, handRest.worldPos).multiplyScalar(0.6);
+          palmOffsetLocal.copy(halfVec).applyQuaternion(handRest.invWorldQuat);
+        } else {
+          palmOffsetLocal.copy(handFwd).multiplyScalar(0.045).applyQuaternion(handRest.invWorldQuat);
+        }
+      }
+
+      const chains = {};
+      let boneCount = 0;
+      for (let f = 0; f < FINGER_NAMES.length; f++) {
+        const fname = FINGER_NAMES[f];
+        const defs = FINGER_CHAIN_DEFS[fname];
+        const entries = [];
+        let prevWorldDir = null;
+        for (let d = 0; d < defs.length; d++) {
+          const bKey = side + defs[d].suffix;
+          const bRest = rest[bKey];
+          if (!bRest) continue;
+          let boneDir = null;
+          if (d + 1 < defs.length) {
+            const nextRest = rest[side + defs[d + 1].suffix];
+            if (nextRest) {
+              const v = new THREE.Vector3().subVectors(nextRest.worldPos, bRest.worldPos);
+              if (v.lengthSq() > 1e-8) boneDir = v.normalize();
+            }
+          }
+          if (!boneDir && bRest.bone.children && bRest.bone.children.length > 0) {
+            const childWorld = new THREE.Vector3().setFromMatrixPosition(bRest.bone.children[0].matrixWorld);
+            childWorld.applyMatrix4(invWrapper);
+            const v2 = childWorld.sub(bRest.worldPos);
+            if (v2.lengthSq() > 1e-8) boneDir = v2.normalize();
+          }
+          if (!boneDir) {
+            boneDir = prevWorldDir ? prevWorldDir.clone() : handFwd.clone();
+          }
+          prevWorldDir = boneDir;
+
+          const inwardTarget = fname === 'thumb' ? thumbTargetDir : palmInward;
+          const worldAxis = new THREE.Vector3().crossVectors(boneDir, inwardTarget);
+          if (worldAxis.lengthSq() < 1e-8) {
+            worldAxis.crossVectors(handFwd, inwardTarget);
+          }
+          if (worldAxis.lengthSq() < 1e-8) {
+            worldAxis.copy(ulnarToRadial).multiplyScalar(side === 'left' ? -1 : 1);
+          } else {
+            worldAxis.normalize();
+          }
+
+          const localCurlAxis = worldAxis.clone().applyQuaternion(bRest.invWorldQuat).normalize();
+          entries.push({
+            key: bKey,
+            bone: bRest.bone,
+            restLocalQuat: bRest.localQuat.clone(),
+            localCurlAxis,
+            worldCurlAxis: worldAxis,
+            maxAngle: defs[d].maxAngle
+          });
+          boneCount++;
+        }
+        chains[fname] = entries;
+      }
+
+      return {
+        palmInward,
+        ulnarToRadial,
+        palmOffsetLocal,
+        chains,
+        boneCount
+      };
+    }
+
+    const fingers = {
+      left: measureHandFingers('left'),
+      right: measureHandFingers('right')
+    };
+
     const headY = rest.head ? rest.head.worldPos.y : 1.46;
     const topY = isFinite(box.max.y) ? (box.max.y - floorY) : (headY + 0.18);
     const headSpan = Math.max(0.12, topY - headY);
@@ -4324,8 +4751,198 @@
       footStanceX: Math.max(0.08, footStanceX),
       rest,
       segments,
-      handAxes
+      handAxes,
+      fingers,
+      fingerBoneCount: fingers.left.boneCount + fingers.right.boneCount
     };
+  }
+
+  function inspectGltfCompressionExtensions(input) {
+    const result = { draco: false, meshopt: false, ktx2: false, extensions: [] };
+    if (!input) return result;
+    let bytes;
+    if (input instanceof Uint8Array) {
+      bytes = input;
+    } else if (input instanceof ArrayBuffer) {
+      bytes = new Uint8Array(input);
+    } else if (ArrayBuffer.isView(input)) {
+      bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    } else {
+      return result;
+    }
+    if (bytes.byteLength < 2) return result;
+    let json = null;
+    try {
+      const dec = new TextDecoder('utf-8');
+      if (bytes.byteLength >= 20 && bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) {
+        const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const chunkLen = dv.getUint32(12, true);
+        const chunkType = dv.getUint32(16, true);
+        if (chunkType === 0x4e4f534a && 20 + chunkLen <= bytes.byteLength) {
+          json = JSON.parse(dec.decode(bytes.subarray(20, 20 + chunkLen)));
+        }
+      } else {
+        let firstNonWs = 0;
+        while (firstNonWs < Math.min(bytes.byteLength, 32) && bytes[firstNonWs] <= 32) firstNonWs++;
+        if (bytes[firstNonWs] === 0x7b) {
+          json = JSON.parse(dec.decode(bytes));
+        }
+      }
+    } catch (_err) {
+      return result;
+    }
+    if (!json || typeof json !== 'object') return result;
+    const seen = {};
+    const lists = [json.extensionsUsed, json.extensionsRequired];
+    for (let i = 0; i < lists.length; i++) {
+      const arr = lists[i];
+      if (!Array.isArray(arr)) continue;
+      for (let j = 0; j < arr.length; j++) {
+        if (typeof arr[j] === 'string' && !seen[arr[j]]) {
+          seen[arr[j]] = true;
+          result.extensions.push(arr[j]);
+        }
+      }
+    }
+    result.draco = !!seen.KHR_draco_mesh_compression;
+    result.meshopt = !!seen.EXT_meshopt_compression;
+    result.ktx2 = !!seen.KHR_texture_basisu;
+    return result;
+  }
+
+  const EXPLICIT_TOGGLE_RE = /^(toggle|prop|accessory)[_\-\s]+(.+)$/i;
+  const PRIMARY_MESH_RE = /(?:^|[_\-\s.])(body|skin|torso|base|face|head|eye|eyes|eyelash|eyelashes|eyebrow|eyebrows|brow|brows|mouth|teeth|tongue|hair|bangs|scalp|cornea|iris|sclera|avatar|wear|cloth|clothes|outfit|dress|shirt|pants|skirt|shoes|socks|glove|gloves)(?:$|[_\-\s.\d])/i;
+
+  function formatToggleLabel(rawName) {
+    if (!rawName || typeof rawName !== 'string') return 'Accessory';
+    const stripped = rawName.replace(/^(toggle|prop|accessory)[_\-\s]+/i, '');
+    const spaced = stripped
+      .replace(/[_-]+/g, ' ')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return spaced || rawName.trim();
+  }
+
+  function discoverAvatarToggles(modelRoot, bones, fpState, mtoonRuntime) {
+    if (!modelRoot) return [];
+    const mappedBones = new Set();
+    if (bones && typeof bones === 'object') {
+      const bk = Object.keys(bones);
+      for (let i = 0; i < bk.length; i++) {
+        if (bones[bk[i]]) mappedBones.add(bones[bk[i]]);
+      }
+    }
+    const spawnedSet = new Set(fpState && Array.isArray(fpState.spawnedClones) ? fpState.spawnedClones : []);
+    const cloneSourceMap = fpState && fpState.cloneSourceMap ? fpState.cloneSourceMap : null;
+    const outlineByMesh = mtoonRuntime && mtoonRuntime.outlineByMesh ? mtoonRuntime.outlineByMesh : null;
+
+    function isMToonOutlineObj(o) {
+      return Boolean(o && o.userData && o.userData.awMToonOutline);
+    }
+
+    function containsHumanoidBone(node) {
+      let found = false;
+      node.traverse(function (o) {
+        if (mappedBones.has(o)) found = true;
+      });
+      return found;
+    }
+
+    function collectLinkedClones(node) {
+      const clones = [];
+      if (!cloneSourceMap) return clones;
+      node.traverse(function (o) {
+        const cl = cloneSourceMap.get(o);
+        if (cl) clones.push(cl);
+      });
+      return clones;
+    }
+
+    function collectLinkedOutlines(node, clones) {
+      const outlines = [];
+      if (!outlineByMesh) return outlines;
+      function addFor(o) {
+        const om = outlineByMesh.get(o);
+        if (om && outlines.indexOf(om) === -1) outlines.push(om);
+      }
+      node.traverse(addFor);
+      for (let ci = 0; ci < clones.length; ci++) {
+        addFor(clones[ci]);
+      }
+      return outlines;
+    }
+
+    const allMeshes = [];
+    modelRoot.traverse(function (o) {
+      if (o.isMesh && !spawnedSet.has(o) && !isMToonOutlineObj(o)) allMeshes.push(o);
+    });
+
+    const usedIds = {};
+    function makeUniqueId(base) {
+      let id = base || 'Toggle';
+      if (!usedIds[id]) {
+        usedIds[id] = 1;
+        return id;
+      }
+      let n = 2;
+      while (usedIds[id + '_' + n]) n++;
+      id = id + '_' + n;
+      usedIds[id] = 1;
+      return id;
+    }
+
+    const entries = [];
+    const coveredNodes = new Set();
+
+    function markCovered(node) {
+      node.traverse(function (o) { coveredNodes.add(o); });
+    }
+
+    modelRoot.traverse(function (obj) {
+      if (obj === modelRoot || spawnedSet.has(obj) || isMToonOutlineObj(obj) || coveredNodes.has(obj)) return;
+      if (!obj.name || !EXPLICIT_TOGGLE_RE.test(obj.name)) return;
+      if (containsHumanoidBone(obj)) return;
+      let hasRenderable = false;
+      obj.traverse(function (ch) {
+        if (ch.isMesh && !spawnedSet.has(ch) && !isMToonOutlineObj(ch)) hasRenderable = true;
+      });
+      if (!hasRenderable) return;
+      if (entries.length >= 16) return;
+      const linkedClones = collectLinkedClones(obj);
+      entries.push({
+        id: makeUniqueId(obj.name.trim()),
+        label: formatToggleLabel(obj.name),
+        node: obj,
+        clones: linkedClones,
+        outlines: collectLinkedOutlines(obj, linkedClones),
+        visible: obj.visible !== false
+      });
+      markCovered(obj);
+    });
+
+    if (allMeshes.length > 1 && entries.length < 16) {
+      for (let m = 0; m < allMeshes.length; m++) {
+        if (entries.length >= 16) break;
+        const mesh = allMeshes[m];
+        if (coveredNodes.has(mesh)) continue;
+        const rawName = (mesh.name || '').trim();
+        if (!rawName || PRIMARY_MESH_RE.test(rawName)) continue;
+        if (containsHumanoidBone(mesh)) continue;
+        const meshClones = collectLinkedClones(mesh);
+        entries.push({
+          id: makeUniqueId(rawName),
+          label: formatToggleLabel(rawName),
+          node: mesh,
+          clones: meshClones,
+          outlines: collectLinkedOutlines(mesh, meshClones),
+          visible: mesh.visible !== false
+        });
+        markCovered(mesh);
+      }
+    }
+
+    return entries;
   }
 
   function registerComponents(AF, THREE) {
@@ -4344,6 +4961,84 @@
     const _fwdAxis = new THREE.Vector3(0, 0, -1);
     const _rightAxis = new THREE.Vector3(1, 0, 0);
 
+    const DRACO_DECODER_PATH = 'https://cdn.jsdelivr.net/npm/three@0.184.0/examples/jsm/libs/draco/gltf/';
+    const KTX2_TRANSCODER_PATH = 'https://cdn.jsdelivr.net/npm/three@0.184.0/examples/jsm/libs/basis/';
+    const MESHOPT_DECODER_URL = 'https://cdn.jsdelivr.net/npm/meshoptimizer@0.22.0/meshopt_decoder.js';
+    const MESHOPT_DECODER_SRI = 'sha384-8/5Wd41XTwfxh0YUoXTP6pxOoJ3aAY0FGLn2Q5ydAGcE/3eVYw68jYqJW4k6vizi';
+
+    let sharedDracoLoader = null;
+    const sharedKtx2Loaders = new WeakMap();
+    let meshoptLoadPromise = null;
+
+    function getSharedDracoLoader() {
+      if (sharedDracoLoader) return sharedDracoLoader;
+      if (typeof THREE.DRACOLoader !== 'function') return null;
+      const dl = new THREE.DRACOLoader();
+      dl.setDecoderPath(DRACO_DECODER_PATH);
+      sharedDracoLoader = dl;
+      return dl;
+    }
+
+    function getSharedKtx2Loader(sceneEl) {
+      if (typeof THREE.KTX2Loader !== 'function') return null;
+      const renderer = sceneEl && sceneEl.renderer ? sceneEl.renderer : null;
+      if (renderer) {
+        const cached = sharedKtx2Loaders.get(renderer);
+        if (cached) return cached;
+      }
+      const kl = new THREE.KTX2Loader();
+      kl.setTranscoderPath(KTX2_TRANSCODER_PATH);
+      if (renderer) {
+        try {
+          kl.detectSupport(renderer);
+        } catch (_err) {
+        }
+        sharedKtx2Loaders.set(renderer, kl);
+      }
+      return kl;
+    }
+
+    function ensureMeshoptDecoder() {
+      const g = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : {});
+      const existing = THREE.MeshoptDecoder || g.MeshoptDecoder;
+      if (existing) {
+        return existing.ready ? existing.ready.then(function () { return existing; }) : Promise.resolve(existing);
+      }
+      if (meshoptLoadPromise) return meshoptLoadPromise;
+      if (typeof document === 'undefined' || !document.head) {
+        return Promise.reject(new Error('MeshoptDecoder unavailable in non-DOM environment'));
+      }
+      meshoptLoadPromise = new Promise(function (resolve, reject) {
+        const script = document.createElement('script');
+        script.src = MESHOPT_DECODER_URL;
+        script.integrity = MESHOPT_DECODER_SRI;
+        script.crossOrigin = 'anonymous';
+        script.async = true;
+        script.onload = function () {
+          const dec = THREE.MeshoptDecoder || g.MeshoptDecoder;
+          if (!dec) {
+            meshoptLoadPromise = null;
+            reject(new Error('MeshoptDecoder script did not expose MeshoptDecoder'));
+            return;
+          }
+          if (dec.ready && typeof dec.ready.then === 'function') {
+            dec.ready.then(function () { resolve(dec); }, function (err) {
+              meshoptLoadPromise = null;
+              reject(err);
+            });
+          } else {
+            resolve(dec);
+          }
+        };
+        script.onerror = function () {
+          meshoptLoadPromise = null;
+          reject(new Error('Failed to fetch MeshoptDecoder script'));
+        };
+        document.head.appendChild(script);
+      });
+      return meshoptLoadPromise;
+    }
+
     function createVrmAwareLoader() {
       const loader = new THREE.GLTFLoader();
       const vrmExts = ['VRM', 'VRMC_vrm', 'VRMC_materials_mtoon', 'VRMC_springBone', 'VRMC_springBone_extended_collider', 'VRMC_node_constraint'];
@@ -4353,6 +5048,47 @@
         })(vrmExts[i]);
       }
       return loader;
+    }
+
+    function createConfiguredLoader(sceneEl, compFlags) {
+      const loader = createVrmAwareLoader();
+      if (!compFlags) return Promise.resolve(loader);
+      const tasks = [];
+
+      if (compFlags.draco) {
+        const dl = getSharedDracoLoader();
+        if (dl && typeof loader.setDRACOLoader === 'function') {
+          loader.setDRACOLoader(dl);
+        } else if (typeof console !== 'undefined' && console.warn) {
+          console.warn('[aw-avatar] KHR_draco_mesh_compression requested but DRACOLoader is unavailable.');
+        }
+      }
+
+      if (compFlags.ktx2) {
+        const kl = getSharedKtx2Loader(sceneEl);
+        if (kl && typeof loader.setKTX2Loader === 'function') {
+          loader.setKTX2Loader(kl);
+        } else if (typeof console !== 'undefined' && console.warn) {
+          console.warn('[aw-avatar] KHR_texture_basisu requested but KTX2Loader is unavailable.');
+        }
+      }
+
+      if (compFlags.meshopt) {
+        tasks.push(
+          ensureMeshoptDecoder().then(function (dec) {
+            if (dec && typeof loader.setMeshoptDecoder === 'function') {
+              loader.setMeshoptDecoder(dec);
+            }
+          }).catch(function (err) {
+            if (typeof console !== 'undefined' && console.warn) {
+              console.warn('[aw-avatar] Failed to load MeshoptDecoder:', err && err.message ? err.message : err);
+            }
+          })
+        );
+      }
+
+      if (tasks.length === 0) return Promise.resolve(loader);
+      return Promise.all(tasks).then(function () { return loader; });
     }
 
     function parseSelectorProp(val) {
@@ -4374,11 +5110,15 @@
       maxAvatars: 16,
       maxJointsPerAvatar: 160,
       stepHz: 90,
-      maxDistance: 22
+      maxDistance: 22,
+      handColliders: true
     };
+    const HAND_COLLIDER_RADIUS_BASE = 0.065;
+    const HAND_COLLIDER_RANGE = 1.5;
     const springScenes = new WeakMap();
     const springCamPos = new THREE.Vector3();
     const springAvatarPos = new THREE.Vector3();
+    const springHandTmp = new THREE.Vector3();
 
     function getSpringSceneState(sceneEl) {
       if (!sceneEl) return null;
@@ -4388,12 +5128,89 @@
           budget: Object.assign({}, DEFAULT_SPRING_BUDGET),
           avatars: new Set(),
           activeSet: new Set(),
+          handColliders: new Map(),
           lastScheduleTime: -1,
           activeJoints: 0
         };
         springScenes.set(sceneEl, st);
       }
       return st;
+    }
+
+    function updateAvatarHandColliders(sceneEl, avatarComp) {
+      const st = getSpringSceneState(sceneEl);
+      if (!st || !avatarComp) return;
+      if (avatarComp._standProxy || avatarComp._mirrorHidden || !avatarComp._wrapper || !avatarComp.el.object3D || !avatarComp.el.object3D.visible) {
+        st.handColliders.delete(avatarComp);
+        return;
+      }
+      let rec = st.handColliders.get(avatarComp);
+      if (!rec) {
+        rec = {
+          left: { active: false, pos: new THREE.Vector3(), radius: HAND_COLLIDER_RADIUS_BASE },
+          right: { active: false, pos: new THREE.Vector3(), radius: HAND_COLLIDER_RADIUS_BASE }
+        };
+        st.handColliders.set(avatarComp, rec);
+      }
+      const scale = Math.max(0.25, Math.min(2.5, avatarComp._scale || 1));
+      const radius = HAND_COLLIDER_RADIUS_BASE * scale;
+      const sides = ['left', 'right'];
+      for (let i = 0; i < sides.length; i++) {
+        const side = sides[i];
+        const slot = rec[side];
+        slot.radius = radius;
+        const handBone = avatarComp._bones && avatarComp._bones[side + 'Hand'];
+        const ctrlEl = side === 'left' ? avatarComp._leftEl : avatarComp._rightEl;
+        const tracked = side === 'left' ? avatarComp._trackedLeft : avatarComp._trackedRight;
+        if (handBone) {
+          handBone.updateMatrixWorld(false);
+          const fingerInfo = avatarComp._bind && avatarComp._bind.fingers && avatarComp._bind.fingers[side];
+          if (fingerInfo && fingerInfo.palmOffsetLocal && fingerInfo.palmOffsetLocal.lengthSq() > 1e-8) {
+            slot.pos.copy(fingerInfo.palmOffsetLocal).applyMatrix4(handBone.matrixWorld);
+          } else {
+            slot.pos.setFromMatrixPosition(handBone.matrixWorld);
+          }
+          slot.active = true;
+        } else if (tracked && ctrlEl && ctrlEl.object3D) {
+          ctrlEl.object3D.updateMatrixWorld(false);
+          slot.pos.setFromMatrixPosition(ctrlEl.object3D.matrixWorld);
+          slot.active = true;
+        } else {
+          slot.active = false;
+        }
+      }
+    }
+
+    function unregisterAvatarHandColliders(sceneEl, avatarComp) {
+      const st = getSpringSceneState(sceneEl);
+      if (st && avatarComp) st.handColliders.delete(avatarComp);
+    }
+
+    function gatherNearbyHandColliders(st, avatarComp, outList) {
+      outList.length = 0;
+      if (!st || !st.budget.handColliders || st.handColliders.size === 0) return outList;
+      let centerRef = null;
+      if (avatarComp._bones && avatarComp._bones.head) {
+        avatarComp._bones.head.updateMatrixWorld(false);
+        centerRef = springHandTmp.setFromMatrixPosition(avatarComp._bones.head.matrixWorld);
+      } else if (avatarComp._wrapper) {
+        centerRef = springHandTmp.setFromMatrixPosition(avatarComp._wrapper.matrixWorld);
+      }
+      const maxRange = HAND_COLLIDER_RANGE + (avatarComp._scale || 1) * 0.6;
+      const maxRangeSq = maxRange * maxRange;
+      st.handColliders.forEach(function (rec) {
+        if (rec.left.active) {
+          if (!centerRef || rec.left.pos.distanceToSquared(centerRef) <= maxRangeSq) {
+            outList.push(rec.left);
+          }
+        }
+        if (rec.right.active) {
+          if (!centerRef || rec.right.pos.distanceToSquared(centerRef) <= maxRangeSq) {
+            outList.push(rec.right);
+          }
+        }
+      });
+      return outList;
     }
 
     function registerSpringAvatar(sceneEl, avatarComp) {
@@ -4472,6 +5289,9 @@
       if (typeof opts.maxDistance === 'number' && Number.isFinite(opts.maxDistance)) {
         st.budget.maxDistance = Math.max(2, Math.min(100, opts.maxDistance));
       }
+      if (typeof opts.handColliders === 'boolean') {
+        st.budget.handColliders = opts.handColliders;
+      }
       st.lastScheduleTime = -1;
     };
 
@@ -4487,7 +5307,8 @@
           registeredAvatars: 0,
           activeAvatars: 0,
           activeJoints: 0,
-          totalJoints: 0
+          totalJoints: 0,
+          activeHandColliders: 0
         });
       }
       let totalJoints = 0;
@@ -4501,16 +5322,25 @@
           activeJoints += av._springBones.activeJointCount;
         }
       });
+      let activeHandColliders = 0;
+      if (st.budget.handColliders) {
+        st.handColliders.forEach(function (rec) {
+          if (rec.left.active) activeHandColliders++;
+          if (rec.right.active) activeHandColliders++;
+        });
+      }
       return {
         enabled: st.budget.enabled,
         maxAvatars: st.budget.maxAvatars,
         maxJointsPerAvatar: st.budget.maxJointsPerAvatar,
         stepHz: st.budget.stepHz,
         maxDistance: st.budget.maxDistance,
+        handColliders: st.budget.handColliders,
         registeredAvatars: st.avatars.size,
         activeAvatars,
         activeJoints,
-        totalJoints
+        totalJoints,
+        activeHandColliders
       };
     };
 
@@ -4539,7 +5369,7 @@
       const showOutlines = budget ? budget.outlinesEnabled !== false : true;
       const list = av._mtoon.outlineMeshes;
       for (let i = 0; i < list.length; i++) {
-        list[i].visible = showOutlines;
+        list[i].visible = showOutlines && !(list[i].userData && list[i].userData.awToggleHidden);
       }
     }
 
@@ -4645,6 +5475,24 @@
           this._expressions = null;
           this._pendingExpression = null;
           this._pendingLookTarget = null;
+          this._animMixer = null;
+          this._animationTrackCount = 0;
+          this._toggles = [];
+          this._nearbyHandColliders = [];
+          this._handState = {
+            left: {
+              gesture: 'neutral',
+              source: 'gesture',
+              target: Object.assign({}, HAND_GESTURES.neutral),
+              current: Object.assign({}, HAND_GESTURES.neutral)
+            },
+            right: {
+              gesture: 'neutral',
+              source: 'gesture',
+              target: Object.assign({}, HAND_GESTURES.neutral),
+              current: Object.assign({}, HAND_GESTURES.neutral)
+            }
+          };
           this._format = 'none';
           this._isFallback = false;
           this._scale = 1;
@@ -4770,6 +5618,14 @@
         },
 
         _clearCurrentModel: function () {
+          if (this._animMixer) {
+            this._animMixer.stopAllAction();
+            if (this._modelRoot) this._animMixer.uncacheRoot(this._modelRoot);
+            this._animMixer = null;
+          }
+          this._animationTrackCount = 0;
+          this._toggles = [];
+          unregisterAvatarHandColliders(this.el.sceneEl, this);
           if (this._modelRoot) {
             if (this._modelRoot.parent) this._modelRoot.parent.remove(this._modelRoot);
             disposeObject3D(this._modelRoot);
@@ -4801,34 +5657,51 @@
             return;
           }
 
-          this._loader.load(
-            url,
-            function onLoad(gltf) {
+          function handleLoaded(gltf) {
+            if (gen !== self._loadGen) {
+              if (gltf && gltf.scene) disposeObject3D(gltf.scene);
+              return;
+            }
+            const json = (gltf && gltf.parser && gltf.parser.json) ? gltf.parser.json : null;
+            const parsedMToon = parseMToonFromGltfJson(json);
+            if (parsedMToon.count === 0) {
+              self._onGltfLoaded(url, gltf, parsedMToon, null);
+              return;
+            }
+            loadMToonTextures(THREE, gltf, parsedMToon).then(function (resolvedTextures) {
               if (gen !== self._loadGen) {
                 if (gltf && gltf.scene) disposeObject3D(gltf.scene);
                 return;
               }
-              const json = (gltf && gltf.parser && gltf.parser.json) ? gltf.parser.json : null;
-              const parsedMToon = parseMToonFromGltfJson(json);
-              if (parsedMToon.count === 0) {
-                self._onGltfLoaded(url, gltf, parsedMToon, null);
-                return;
-              }
-              loadMToonTextures(THREE, gltf, parsedMToon).then(function (resolvedTextures) {
-                if (gen !== self._loadGen) {
-                  if (gltf && gltf.scene) disposeObject3D(gltf.scene);
-                  return;
-                }
-                self._onGltfLoaded(url, gltf, parsedMToon, resolvedTextures);
-              });
-            },
-            undefined,
-            function onError(err) {
+              self._onGltfLoaded(url, gltf, parsedMToon, resolvedTextures);
+            });
+          }
+
+          function handleError(err) {
+            if (gen !== self._loadGen) return;
+            const reason = (err && err.message) ? err.message : 'load-error';
+            self._activateRobot(url, true, reason);
+          }
+
+          if (typeof fetch !== 'function') {
+            this._loader.load(url, handleLoaded, undefined, handleError);
+            return;
+          }
+
+          fetch(url).then(function (resp) {
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.arrayBuffer();
+          }).then(function (buffer) {
+            if (gen !== self._loadGen) return;
+            const comp = inspectGltfCompressionExtensions(buffer);
+            return createConfiguredLoader(self.el.sceneEl, comp).then(function (loader) {
               if (gen !== self._loadGen) return;
-              const reason = (err && err.message) ? err.message : 'load-error';
-              self._activateRobot(url, true, reason);
-            }
-          );
+              const resourcePath = THREE.LoaderUtils && typeof THREE.LoaderUtils.extractUrlBase === 'function'
+                ? THREE.LoaderUtils.extractUrlBase(url)
+                : '';
+              loader.parse(buffer, resourcePath, handleLoaded, handleError);
+            });
+          }).catch(handleError);
         },
 
         _onGltfLoaded: function (src, gltf, preParsedMToon, resolvedMToonTextures) {
@@ -4921,6 +5794,9 @@
             this._expressions.setLookTarget(this._pendingLookTarget);
           }
 
+          this._setupNonHumanoidAnimations(gltf);
+          this._toggles = discoverAvatarToggles(this._modelRoot, this._bones, this._fpState, this._mtoon);
+
           this._applyScale();
 
           this.el.emit('aw-avatar-loaded', {
@@ -4928,11 +5804,14 @@
             format: this._format,
             isFallback: false,
             boneCount: Object.keys(this._bones).length,
+            fingerBoneCount: this._bind.fingerBoneCount || 0,
             springJointCount: this._springBones ? this._springBones.joints.length : 0,
             mtoonMaterialCount: this._mtoon ? this._mtoon.materials.length : 0,
             mtoonOutlineCount: this._mtoon ? this._mtoon.outlineMeshes.length : 0,
             expressionCount: this._expressions ? this._expressions.count : 0,
             lookAtType: this._expressions ? this._expressions.lookAtType : 'none',
+            animationTrackCount: this._animationTrackCount,
+            toggleCount: this._toggles.length,
             eyeHeight: this._bind.eyeHeight,
             scale: this._scale
           }, true);
@@ -5081,6 +5960,217 @@
           return this._expressions.getState();
         },
 
+        _setupNonHumanoidAnimations: function (gltf) {
+          this._animMixer = null;
+          this._animationTrackCount = 0;
+          if (!gltf || !Array.isArray(gltf.animations) || gltf.animations.length === 0) return;
+          if (typeof THREE.AnimationMixer !== 'function' || !THREE.PropertyBinding) return;
+
+          const forbiddenNodes = new Set();
+          forbiddenNodes.add(this._modelRoot);
+          if (this._bones) {
+            const bKeys = Object.keys(this._bones);
+            for (let i = 0; i < bKeys.length; i++) {
+              const b = this._bones[bKeys[i]];
+              if (b) forbiddenNodes.add(b);
+            }
+            if (this._bones.hips) {
+              let anc = this._bones.hips.parent;
+              while (anc && anc !== this._modelRoot) {
+                forbiddenNodes.add(anc);
+                anc = anc.parent;
+              }
+            }
+          }
+          if (this._springBones && Array.isArray(this._springBones.joints)) {
+            for (let s = 0; s < this._springBones.joints.length; s++) {
+              const jt = this._springBones.joints[s];
+              if (jt && jt.bone) forbiddenNodes.add(jt.bone);
+            }
+          }
+          if (this._constraints) {
+            for (let c = 0; c < this._constraints.length; c++) {
+              if (this._constraints[c] && this._constraints[c].dst) {
+                forbiddenNodes.add(this._constraints[c].dst);
+              }
+            }
+          }
+
+          let mixer = null;
+          let trackTotal = 0;
+          for (let a = 0; a < gltf.animations.length; a++) {
+            const clip = gltf.animations[a];
+            if (!clip || !Array.isArray(clip.tracks) || clip.tracks.length === 0) continue;
+            const keptTracks = [];
+            for (let t = 0; t < clip.tracks.length; t++) {
+              const track = clip.tracks[t];
+              if (!track || typeof track.name !== 'string') continue;
+              let targetNode;
+              try {
+                const parsedTrack = THREE.PropertyBinding.parseTrackName(track.name);
+                targetNode = parsedTrack && parsedTrack.nodeName
+                  ? THREE.PropertyBinding.findNode(this._modelRoot, parsedTrack.nodeName)
+                  : this._modelRoot;
+              } catch (_err) {
+                targetNode = null;
+              }
+              if (!targetNode || forbiddenNodes.has(targetNode)) continue;
+              keptTracks.push(track);
+            }
+            if (keptTracks.length > 0) {
+              if (!mixer) mixer = new THREE.AnimationMixer(this._modelRoot);
+              const filteredClip = new THREE.AnimationClip(clip.name || ('anim_' + a), clip.duration, keptTracks);
+              mixer.clipAction(filteredClip).play();
+              trackTotal += keptTracks.length;
+            }
+          }
+          this._animMixer = mixer;
+          this._animationTrackCount = trackTotal;
+        },
+
+        setHandGesture: function (side, gesture) {
+          if (typeof gesture !== 'string') return false;
+          const canonical = HAND_GESTURE_LOOKUP[gesture.trim().toLowerCase()];
+          if (!canonical) return false;
+          const preset = HAND_GESTURES[canonical];
+          const sides = side === 'both' ? ['left', 'right'] : (side === 'left' || side === 'right' ? [side] : []);
+          if (sides.length === 0) return false;
+          for (let i = 0; i < sides.length; i++) {
+            const s = sides[i];
+            const st = this._handState[s];
+            st.gesture = canonical;
+            st.source = 'gesture';
+            for (let f = 0; f < FINGER_NAMES.length; f++) {
+              const fn = FINGER_NAMES[f];
+              st.target[fn] = preset[fn];
+            }
+            this.el.emit('aw-avatar-gesture', {
+              side: s,
+              gesture: canonical,
+              curls: Object.assign({}, st.target)
+            }, true);
+          }
+          return true;
+        },
+
+        setFingerCurls: function (side, curls) {
+          if (!curls || typeof curls !== 'object') return false;
+          const sides = side === 'both' ? ['left', 'right'] : (side === 'left' || side === 'right' ? [side] : []);
+          if (sides.length === 0) return false;
+          for (let i = 0; i < sides.length; i++) {
+            const s = sides[i];
+            const st = this._handState[s];
+            let changed = false;
+            for (let f = 0; f < FINGER_NAMES.length; f++) {
+              const fn = FINGER_NAMES[f];
+              if (typeof curls[fn] === 'number' && Number.isFinite(curls[fn])) {
+                const clamped = Math.max(0, Math.min(1, curls[fn]));
+                if (Math.abs(clamped - st.target[fn]) > 0.005) changed = true;
+                st.target[fn] = clamped;
+              }
+            }
+            if (changed || st.gesture !== 'custom') {
+              st.gesture = 'custom';
+              st.source = 'gesture';
+              if (changed) {
+                this.el.emit('aw-avatar-gesture', {
+                  side: s,
+                  gesture: 'custom',
+                  curls: Object.assign({}, st.target)
+                }, true);
+              }
+            }
+          }
+          return true;
+        },
+
+        getFingerBoneCount: function () {
+          return (this._bind && typeof this._bind.fingerBoneCount === 'number') ? this._bind.fingerBoneCount : 0;
+        },
+
+        getHandState: function () {
+          return {
+            left: {
+              gesture: this._handState.left.gesture,
+              source: this._handState.left.source,
+              curls: Object.assign({}, this._handState.left.current)
+            },
+            right: {
+              gesture: this._handState.right.gesture,
+              source: this._handState.right.source,
+              curls: Object.assign({}, this._handState.right.current)
+            }
+          };
+        },
+
+        getToggles: function () {
+          const out = [];
+          for (let i = 0; i < this._toggles.length; i++) {
+            const t = this._toggles[i];
+            out.push({ id: t.id, label: t.label, visible: t.visible });
+          }
+          return out;
+        },
+
+        getToggleBitmask: function () {
+          let mask = 0;
+          const count = Math.min(16, this._toggles.length);
+          for (let i = 0; i < count; i++) {
+            if (this._toggles[i].visible) mask |= (1 << i);
+          }
+          return mask;
+        },
+
+        _syncToggleVisibility: function (t, vis) {
+          t.visible = vis;
+          t.node.visible = vis;
+          for (let c = 0; c < t.clones.length; c++) {
+            t.clones[c].visible = vis;
+          }
+          if (Array.isArray(t.outlines) && t.outlines.length > 0) {
+            const mtState = getMToonSceneState(this.el.sceneEl);
+            const showOutlines = !mtState || mtState.budget.outlinesEnabled !== false;
+            for (let oi = 0; oi < t.outlines.length; oi++) {
+              t.outlines[oi].userData.awToggleHidden = !vis;
+              t.outlines[oi].visible = vis && showOutlines;
+            }
+          }
+        },
+
+        setToggle: function (id, visible) {
+          if (typeof id !== 'string') return false;
+          const vis = !!visible;
+          for (let i = 0; i < this._toggles.length; i++) {
+            const t = this._toggles[i];
+            if (t.id === id) {
+              const changed = t.visible !== vis;
+              this._syncToggleVisibility(t, vis);
+              if (changed) {
+                this.el.emit('aw-avatar-toggle', {
+                  id: t.id,
+                  visible: vis,
+                  bitmask: this.getToggleBitmask()
+                }, true);
+              }
+              return true;
+            }
+          }
+          return false;
+        },
+
+        applyToggleBitmask: function (bitmask) {
+          if (typeof bitmask !== 'number' || !Number.isInteger(bitmask) || bitmask < 0 || bitmask > 65535) return false;
+          const count = Math.min(16, this._toggles.length);
+          for (let i = 0; i < count; i++) {
+            const vis = Boolean((bitmask >> i) & 1);
+            const t = this._toggles[i];
+            if (t.visible !== vis) {
+              this._syncToggleVisibility(t, vis);
+            }
+          }
+          return true;
+        },
+
         getState: function () {
           return {
             format: this._format,
@@ -5090,6 +6180,9 @@
             trackedLeft: this._trackedLeft,
             trackedRight: this._trackedRight,
             bones: this._bones ? Object.keys(this._bones) : [],
+            fingerBoneCount: this.getFingerBoneCount(),
+            animationTrackCount: this._animationTrackCount,
+            toggleCount: this._toggles.length,
             springJointCount: this._springBones ? this._springBones.joints.length : 0,
             springActiveJointCount: this._springBones ? this._springBones.activeJointCount : 0,
             mtoonMaterialCount: this._mtoon ? this._mtoon.materials.length : 0,
@@ -5236,6 +6329,13 @@
           if (this._format === 'robot') {
             this._wrapper.position.copy(headPos);
             this._wrapper.quaternion.copy(headQuat);
+            const lp = _v4;
+            const lq = _q1;
+            const hasL = this._getLocalPose(this._leftEl, lp, lq);
+            this._trackedLeft = hasL && this._isControllerTracked(this._leftEl, lp);
+            const hasR = this._getLocalPose(this._rightEl, lp, lq);
+            this._trackedRight = hasR && this._isControllerTracked(this._rightEl, lp);
+            updateAvatarHandColliders(this.el.sceneEl, this);
             return;
           }
 
@@ -5368,11 +6468,20 @@
           this._updateArm('left', -1, this._leftEl, chestFwd, chestRight, chestUp, breath, dt);
           this._updateArm('right', 1, this._rightEl, chestFwd, chestRight, chestUp, breath, dt);
 
+          this._updateFingers('left', this._leftEl, dt);
+          this._updateFingers('right', this._rightEl, dt);
+
           this._updateLeg('left', -1, _fwdAxis, _rightAxis);
           this._updateLeg('right', 1, _fwdAxis, _rightAxis);
 
+          if (this._animMixer) {
+            this._animMixer.update(dt);
+          }
+
+          this._wrapper.updateMatrixWorld(true);
+          updateAvatarHandColliders(this.el.sceneEl, this);
+
           if (this._constraints && this._constraints.length > 0) {
-            this._wrapper.updateMatrixWorld(true);
             applyRuntimeConstraints(THREE, this._constraints);
           }
 
@@ -5393,7 +6502,8 @@
               const allowed = !spState || spState.activeSet.has(this);
               if (allowed && budget.enabled && budget.maxJointsPerAvatar > 0) {
                 if (timeDelta > 250) this._springBones.needsReset = true;
-                this._springBones.step(dt, budget.maxJointsPerAvatar, budget.stepHz);
+                const handCols = gatherNearbyHandColliders(spState, this, this._nearbyHandColliders);
+                this._springBones.step(dt, budget.maxJointsPerAvatar, budget.stepHz, handCols);
               } else {
                 if (this._springBones.wasActive) this._springBones.reset();
                 this._springBones.wasActive = false;
@@ -5476,6 +6586,133 @@
             } else if (lowerDelta) {
 
               this._setBoneWorldDelta(handKey, lowerDelta);
+            }
+          }
+        },
+
+        _findXrInputSource: function (sideName, ctrlEl) {
+          if (ctrlEl && ctrlEl.components) {
+            const tc = ctrlEl.components['tracked-controls'] || ctrlEl.components['tracked-controls-webxr'];
+            if (tc && tc.controller) return tc.controller;
+          }
+          const xr = this.el.sceneEl && this.el.sceneEl.renderer && this.el.sceneEl.renderer.xr;
+          const session = xr && typeof xr.getSession === 'function' ? xr.getSession() : null;
+          if (session && session.inputSources) {
+            for (let i = 0; i < session.inputSources.length; i++) {
+              const src = session.inputSources[i];
+              if (src && src.handedness === sideName) return src;
+            }
+          }
+          return null;
+        },
+
+        _sampleXrHandCurls: function (inputSource, outCurls) {
+          if (!inputSource || !inputSource.hand) return false;
+          const xr = this.el.sceneEl && this.el.sceneEl.renderer && this.el.sceneEl.renderer.xr;
+          const frame = xr && typeof xr.getFrame === 'function' ? xr.getFrame() : null;
+          const refSpace = xr && typeof xr.getReferenceSpace === 'function' ? xr.getReferenceSpace() : null;
+          if (!frame || !refSpace || typeof frame.getJointPose !== 'function') return false;
+
+          let anyValid = false;
+          const segA = new THREE.Vector3();
+          const segB = new THREE.Vector3();
+          for (let f = 0; f < FINGER_NAMES.length; f++) {
+            const fname = FINGER_NAMES[f];
+            const jNames = XR_HAND_FINGER_JOINTS[fname];
+            const pts = [];
+            for (let j = 0; j < jNames.length; j++) {
+              const space = typeof inputSource.hand.get === 'function' ? inputSource.hand.get(jNames[j]) : inputSource.hand[jNames[j]];
+              if (!space) continue;
+              const pose = frame.getJointPose(space, refSpace);
+              if (pose && pose.transform && pose.transform.position) {
+                const p = pose.transform.position;
+                pts.push(new THREE.Vector3(p.x, p.y, p.z));
+              }
+            }
+            if (pts.length >= 3) {
+              let bendSum = 0;
+              for (let k = 0; k < pts.length - 2; k++) {
+                segA.subVectors(pts[k + 1], pts[k]);
+                segB.subVectors(pts[k + 2], pts[k + 1]);
+                if (segA.lengthSq() > 1e-10 && segB.lengthSq() > 1e-10) {
+                  segA.normalize();
+                  segB.normalize();
+                  bendSum += Math.acos(Math.max(-1, Math.min(1, segA.dot(segB))));
+                }
+              }
+              const maxBend = fname === 'thumb' ? 1.3 : 2.4;
+              outCurls[fname] = Math.max(0, Math.min(1, bendSum / maxBend));
+              anyValid = true;
+            }
+          }
+          return anyValid;
+        },
+
+        _sampleGamepadCurls: function (inputSource, outCurls) {
+          const gp = inputSource && inputSource.gamepad;
+          if (!gp || !gp.buttons || gp.buttons.length === 0) return false;
+          const btns = gp.buttons;
+          const trig = btns[0];
+          const grip = btns[1];
+          const indexVal = trig ? Math.max(Number(trig.value) || 0, trig.pressed ? 1 : (trig.touched ? 0.25 : 0)) : 0;
+          const gripVal = grip ? Math.max(Number(grip.value) || 0, grip.pressed ? 1 : (grip.touched ? 0.25 : 0)) : 0;
+          let thumbVal = 0.05;
+          for (let b = 3; b <= 5; b++) {
+            const bt = btns[b];
+            if (!bt) continue;
+            if (bt.pressed) {
+              thumbVal = Math.max(thumbVal, 0.85);
+            } else if (bt.touched) {
+              thumbVal = Math.max(thumbVal, 0.45);
+            }
+          }
+          outCurls.thumb = Math.max(0, Math.min(1, thumbVal));
+          outCurls.index = Math.max(0, Math.min(1, indexVal));
+          outCurls.middle = Math.max(0, Math.min(1, gripVal));
+          outCurls.ring = Math.max(0, Math.min(1, gripVal));
+          outCurls.little = Math.max(0, Math.min(1, gripVal));
+          return true;
+        },
+
+        _updateFingers: function (sideName, ctrlEl, dt) {
+          const st = this._handState[sideName];
+          const desired = {
+            thumb: st.target.thumb,
+            index: st.target.index,
+            middle: st.target.middle,
+            ring: st.target.ring,
+            little: st.target.little
+          };
+          let source = 'gesture';
+          if (!this._standProxy) {
+            const inputSource = this._findXrInputSource(sideName, ctrlEl);
+            if (inputSource && this._sampleXrHandCurls(inputSource, desired)) {
+              source = 'xr-hand';
+            } else if (inputSource && this._sampleGamepadCurls(inputSource, desired)) {
+              source = 'gamepad';
+            }
+          }
+          st.source = source;
+
+          const alpha = 1 - Math.exp(-16 * dt);
+          for (let f = 0; f < FINGER_NAMES.length; f++) {
+            const fn = FINGER_NAMES[f];
+            st.current[fn] += (desired[fn] - st.current[fn]) * alpha;
+          }
+
+          const fingerRig = this._bind && this._bind.fingers && this._bind.fingers[sideName];
+          if (!fingerRig || fingerRig.boneCount === 0) return;
+
+          for (let fi = 0; fi < FINGER_NAMES.length; fi++) {
+            const fname = FINGER_NAMES[fi];
+            const chain = fingerRig.chains[fname];
+            if (!chain || chain.length === 0) continue;
+            const curl = st.current[fname];
+            for (let c = 0; c < chain.length; c++) {
+              const entry = chain[c];
+              const angle = curl * entry.maxAngle;
+              _q1.setFromAxisAngle(entry.localCurlAxis, angle);
+              entry.bone.quaternion.copy(entry.restLocalQuat).multiply(_q1);
             }
           }
         },
@@ -6202,6 +7439,8 @@
     THIRD_PERSON_LAYER_DEFAULT,
     FIRST_PERSON_ONLY_LAYER_DEFAULT,
     CANONICAL_BONES,
+    FINGER_BONES,
+    HAND_GESTURES,
     matchBoneAlias,
     EXPRESSION_PRESETS,
     parseHumanoidFromGltfJson,
@@ -6210,6 +7449,8 @@
     parseMToonFromGltfJson,
     parseExpressionsFromGltfJson,
     parseLookAtFromGltfJson,
+    inspectGltfCompressionExtensions,
+    discoverAvatarToggles,
     validateHumanoidRig,
     detectFacingYaw,
     computeAutoScale,

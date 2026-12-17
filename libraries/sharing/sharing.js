@@ -45,8 +45,15 @@
     VRMC_node_constraint: true,
     VRMC_springBone: true,
     VRMC_springBone_extended_collider: true,
-    VRMC_materials_mtoon: true
+    VRMC_materials_mtoon: true,
+    KHR_draco_mesh_compression: true,
+    EXT_meshopt_compression: true,
+    KHR_texture_basisu: true
   });
+
+  const KTX2_MAGIC = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
+  const MESHOPT_MODES = { ATTRIBUTES: true, TRIANGLES: true, INDICES: true };
+  const MESHOPT_FILTERS = { NONE: true, OCTAHEDRAL: true, QUATERNION: true, EXPONENTIAL: true };
 
   const COMPONENT_BYTES = {
     5120: 1,
@@ -554,6 +561,27 @@
     return out;
   }
 
+  function isKtx2Magic(bytes) {
+    if (!bytes || bytes.length < 12) return false;
+    for (let i = 0; i < 12; i++) {
+      if (bytes[i] !== KTX2_MAGIC[i]) return false;
+    }
+    return true;
+  }
+
+  function inspectKtx2(bytes) {
+    if (!isKtx2Magic(bytes) || bytes.length < 80) {
+      return { ok: false, reason: 'Truncated or invalid KTX2 image header' };
+    }
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = dv.getUint32(20, true);
+    const height = dv.getUint32(24, true);
+    if (width < 1 || height < 1) {
+      return { ok: false, reason: 'Invalid KTX2 dimensions' };
+    }
+    return { ok: true, mimeType: 'image/ktx2', width, height };
+  }
+
   function inspectImageBytes(bytes) {
     if (!bytes || bytes.length < 12) return { ok: false, reason: 'Embedded image too small' };
     if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
@@ -565,7 +593,10 @@
     if (readAscii(bytes, 0, 4) === 'RIFF' && readAscii(bytes, 8, 4) === 'WEBP') {
       return inspectWebp(bytes);
     }
-    return { ok: false, reason: 'Unsupported embedded image format (only PNG, JPEG, WebP allowed)' };
+    if (isKtx2Magic(bytes)) {
+      return inspectKtx2(bytes);
+    }
+    return { ok: false, reason: 'Unsupported embedded image format (only PNG, JPEG, WebP, KTX2 allowed)' };
   }
 
   function stripImageMetadata(bytes, mimeType) {
@@ -712,19 +743,39 @@
     if (topExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: topExtErr };
 
     const buffers = json.buffers || [];
-    if (!Array.isArray(buffers) || buffers.length > 1) {
-      return { ok: false, code: 'UNSUPPORTED', reason: 'Shared GLB may contain at most one embedded buffer' };
+    if (!Array.isArray(buffers)) {
+      return { ok: false, code: 'MALFORMED', reason: 'Malformed buffers' };
     }
     let declaredBinLen = 0;
-    if (buffers.length === 1) {
-      const b0 = buffers[0];
-      if (!b0 || typeof b0 !== 'object' || b0.uri !== undefined || !isSafeInt(b0.byteLength)) {
+    const fallbackBufferSet = {};
+    for (let bi = 0; bi < buffers.length; bi++) {
+      const buf = buffers[bi];
+      if (!buf || typeof buf !== 'object' || buf.uri !== undefined || !isSafeInt(buf.byteLength)) {
         return { ok: false, code: 'MALFORMED', reason: 'Invalid embedded buffer descriptor' };
       }
-      if (b0.byteLength > bin.byteLength) {
-        return { ok: false, code: 'MALFORMED', reason: 'Buffer byteLength exceeds BIN chunk' };
+      const bExtErr = checkExtensionsObject(buf.extensions);
+      if (bExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: bExtErr };
+      const isMeshoptFallback = Boolean(
+        buf.extensions &&
+        buf.extensions.EXT_meshopt_compression &&
+        buf.extensions.EXT_meshopt_compression.fallback === true
+      );
+      if (bi === 0) {
+        if (isMeshoptFallback) {
+          return { ok: false, code: 'MALFORMED', reason: 'Buffer 0 cannot be a meshopt fallback buffer in GLB' };
+        }
+        if (buf.byteLength > bin.byteLength) {
+          return { ok: false, code: 'MALFORMED', reason: 'Buffer byteLength exceeds BIN chunk' };
+        }
+        declaredBinLen = buf.byteLength;
+      } else if (isMeshoptFallback) {
+        if (buf.byteLength > 256 * 1024 * 1024) {
+          return { ok: false, code: 'MALFORMED', reason: 'Meshopt fallback buffer exceeds limit' };
+        }
+        fallbackBufferSet[bi] = true;
+      } else {
+        return { ok: false, code: 'UNSUPPORTED', reason: 'Shared GLB may contain at most one embedded buffer' };
       }
-      declaredBinLen = b0.byteLength;
     }
 
     const bufferViews = json.bufferViews || [];
@@ -734,13 +785,45 @@
       if (!bv || typeof bv !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid bufferView' };
       const bvExtErr = checkExtensionsObject(bv.extensions);
       if (bvExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: bvExtErr };
-      if (bv.buffer !== 0 || buffers.length !== 1) {
-        return { ok: false, code: 'MALFORMED', reason: 'bufferView references missing buffer' };
-      }
       const bvOff = bv.byteOffset === undefined ? 0 : bv.byteOffset;
       const bvLen = bv.byteLength;
-      if (!isSafeInt(bvOff) || !isSafeInt(bvLen) || bvOff + bvLen > declaredBinLen) {
-        return { ok: false, code: 'MALFORMED', reason: 'bufferView out of bounds' };
+      const mo = bv.extensions && bv.extensions.EXT_meshopt_compression;
+      if (mo !== undefined) {
+        if (!mo || typeof mo !== 'object' || Array.isArray(mo)) {
+          return { ok: false, code: 'MALFORMED', reason: 'Invalid EXT_meshopt_compression descriptor' };
+        }
+        if (mo.buffer !== 0 || buffers.length < 1) {
+          return { ok: false, code: 'MALFORMED', reason: 'EXT_meshopt_compression must reference embedded buffer 0' };
+        }
+        const moOff = mo.byteOffset === undefined ? 0 : mo.byteOffset;
+        if (!isSafeInt(moOff) || !isSafeInt(mo.byteLength) || moOff + mo.byteLength > declaredBinLen) {
+          return { ok: false, code: 'MALFORMED', reason: 'EXT_meshopt_compression byte range out of bounds' };
+        }
+        if (!isSafeInt(mo.byteStride) || mo.byteStride < 1 || mo.byteStride > 256) {
+          return { ok: false, code: 'MALFORMED', reason: 'Invalid EXT_meshopt_compression byteStride' };
+        }
+        if (!isSafeInt(mo.count) || !MESHOPT_MODES[mo.mode]) {
+          return { ok: false, code: 'MALFORMED', reason: 'Invalid EXT_meshopt_compression count or mode' };
+        }
+        if (mo.filter !== undefined && !MESHOPT_FILTERS[mo.filter]) {
+          return { ok: false, code: 'MALFORMED', reason: 'Invalid EXT_meshopt_compression filter' };
+        }
+        if (!isSafeInt(bv.buffer) || bv.buffer >= buffers.length) {
+          return { ok: false, code: 'MALFORMED', reason: 'bufferView references missing buffer' };
+        }
+        if (!isSafeInt(bvOff) || !isSafeInt(bvLen) || bvLen > 256 * 1024 * 1024) {
+          return { ok: false, code: 'MALFORMED', reason: 'bufferView out of bounds' };
+        }
+        if (fallbackBufferSet[bv.buffer] && bvOff + bvLen > buffers[bv.buffer].byteLength) {
+          return { ok: false, code: 'MALFORMED', reason: 'bufferView exceeds fallback buffer bounds' };
+        }
+      } else {
+        if (bv.buffer !== 0 || buffers.length < 1) {
+          return { ok: false, code: 'MALFORMED', reason: 'bufferView references missing buffer' };
+        }
+        if (!isSafeInt(bvOff) || !isSafeInt(bvLen) || bvOff + bvLen > declaredBinLen) {
+          return { ok: false, code: 'MALFORMED', reason: 'bufferView out of bounds' };
+        }
       }
       if (bv.byteStride !== undefined) {
         if (!isSafeInt(bv.byteStride) || bv.byteStride < 4 || bv.byteStride > 252 || (bv.byteStride % 4) !== 0) {
@@ -826,6 +909,28 @@
         }
         const pExtErr = checkExtensionsObject(prim.extensions);
         if (pExtErr) return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: pExtErr };
+        if (prim.extensions && prim.extensions.KHR_draco_mesh_compression !== undefined) {
+          const draco = prim.extensions.KHR_draco_mesh_compression;
+          if (!draco || typeof draco !== 'object' || Array.isArray(draco)) {
+            return { ok: false, code: 'MALFORMED', reason: 'Invalid KHR_draco_mesh_compression descriptor' };
+          }
+          if (!isSafeInt(draco.bufferView) || draco.bufferView >= bufferViews.length) {
+            return { ok: false, code: 'MALFORMED', reason: 'Draco bufferView out of range' };
+          }
+          const dracoBv = bufferViews[draco.bufferView];
+          if (dracoBv.buffer !== 0 || (dracoBv.extensions && dracoBv.extensions.EXT_meshopt_compression)) {
+            return { ok: false, code: 'MALFORMED', reason: 'Draco bufferView must reside directly in embedded buffer' };
+          }
+          if (!draco.attributes || typeof draco.attributes !== 'object' || Array.isArray(draco.attributes)) {
+            return { ok: false, code: 'MALFORMED', reason: 'Invalid Draco attributes map' };
+          }
+          const dKeys = Object.keys(draco.attributes);
+          for (let dk = 0; dk < dKeys.length; dk++) {
+            if (!isSafeInt(draco.attributes[dKeys[dk]])) {
+              return { ok: false, code: 'MALFORMED', reason: 'Invalid Draco attribute ID' };
+            }
+          }
+        }
         totalPrimitives++;
         const mode = prim.mode === undefined ? 4 : prim.mode;
         if (!isSafeInt(mode) || mode > 6) {
@@ -1068,6 +1173,9 @@
         return { ok: false, code: 'MALFORMED', reason: 'Image bufferView out of range' };
       }
       const imgBv = bufferViews[img.bufferView];
+      if (imgBv.buffer !== 0 || (imgBv.extensions && imgBv.extensions.EXT_meshopt_compression)) {
+        return { ok: false, code: 'MALFORMED', reason: 'Image bufferView must reside directly in embedded buffer' };
+      }
       const imgOff = imgBv.byteOffset === undefined ? 0 : imgBv.byteOffset;
       const imgSlice = bin.subarray(imgOff, imgOff + imgBv.byteLength);
       const info = inspectImageBytes(imgSlice);
@@ -1096,6 +1204,12 @@
       }
       if (tx.sampler !== undefined && (!isSafeInt(tx.sampler) || tx.sampler >= samplers.length)) {
         return { ok: false, code: 'MALFORMED', reason: 'Invalid texture sampler index' };
+      }
+      if (tx.extensions && tx.extensions.KHR_texture_basisu !== undefined) {
+        const basisu = tx.extensions.KHR_texture_basisu;
+        if (!basisu || typeof basisu !== 'object' || Array.isArray(basisu) || !isSafeInt(basisu.source) || basisu.source >= images.length) {
+          return { ok: false, code: 'MALFORMED', reason: 'Invalid KHR_texture_basisu source image index' };
+        }
       }
     }
 
@@ -1965,6 +2079,9 @@
       const tx = origTextures[Number(k)];
       if (tx) {
         if (isSafeInt(tx.source)) usedImages[tx.source] = true;
+        if (tx.extensions && tx.extensions.KHR_texture_basisu && isSafeInt(tx.extensions.KHR_texture_basisu.source)) {
+          usedImages[tx.extensions.KHR_texture_basisu.source] = true;
+        }
         if (isSafeInt(tx.sampler)) usedSamplers[tx.sampler] = true;
       }
     });
@@ -2042,6 +2159,13 @@
       const tClone = Object.assign({}, origTextures[txi]);
       if (tClone.source !== undefined) tClone.source = imgMap[tClone.source];
       if (tClone.sampler !== undefined) tClone.sampler = smpMap[tClone.sampler];
+      if (tClone.extensions && tClone.extensions.KHR_texture_basisu) {
+        tClone.extensions = Object.assign({}, tClone.extensions, {
+          KHR_texture_basisu: Object.assign({}, tClone.extensions.KHR_texture_basisu, {
+            source: imgMap[tClone.extensions.KHR_texture_basisu.source]
+          })
+        });
+      }
       texMap[txi] = newTextures.length;
       newTextures.push(tClone);
     }
@@ -2070,26 +2194,64 @@
     const bvMap = {};
     const binParts = [];
     let cursor = 0;
+    let fallbackCursor = 0;
 
-    function appendAligned(slice, target, byteStride) {
+    function appendAlignedBytes(slice) {
       const pad = (4 - (cursor % 4)) % 4;
       if (pad > 0) {
         binParts.push(new Uint8Array(pad));
         cursor += pad;
       }
-      const entry = { buffer: 0, byteOffset: cursor, byteLength: slice.byteLength };
+      const startOffset = cursor;
+      binParts.push(slice);
+      cursor += slice.byteLength;
+      return startOffset;
+    }
+
+    function appendAligned(slice, target, byteStride) {
+      const startOffset = appendAlignedBytes(slice);
+      const entry = { buffer: 0, byteOffset: startOffset, byteLength: slice.byteLength };
       if (byteStride !== undefined) entry.byteStride = byteStride;
       if (target !== undefined) entry.target = target;
       const idx = newBvs.length;
       newBvs.push(entry);
-      binParts.push(slice);
-      cursor += slice.byteLength;
       return idx;
     }
 
     function ensureAccessorBv(oldBvIdx) {
       if (bvMap[oldBvIdx] !== undefined) return bvMap[oldBvIdx];
       const oldBv = origBvs[oldBvIdx];
+      const mo = oldBv.extensions && oldBv.extensions.EXT_meshopt_compression;
+      if (mo) {
+        const moOff = mo.byteOffset === undefined ? 0 : mo.byteOffset;
+        const compSlice = origBin.subarray(moOff, moOff + mo.byteLength);
+        const compStart = appendAlignedBytes(compSlice);
+        const fbPad = (4 - (fallbackCursor % 4)) % 4;
+        fallbackCursor += fbPad;
+        const fbOff = fallbackCursor;
+        fallbackCursor += oldBv.byteLength;
+        const moOut = {
+          buffer: 0,
+          byteOffset: compStart,
+          byteLength: mo.byteLength,
+          byteStride: mo.byteStride,
+          count: mo.count,
+          mode: mo.mode
+        };
+        if (mo.filter !== undefined) moOut.filter = mo.filter;
+        const entry = {
+          buffer: 1,
+          byteOffset: fbOff,
+          byteLength: oldBv.byteLength,
+          extensions: { EXT_meshopt_compression: moOut }
+        };
+        if (oldBv.byteStride !== undefined) entry.byteStride = oldBv.byteStride;
+        if (oldBv.target !== undefined) entry.target = oldBv.target;
+        const newIdx = newBvs.length;
+        newBvs.push(entry);
+        bvMap[oldBvIdx] = newIdx;
+        return newIdx;
+      }
       const off = oldBv.byteOffset === undefined ? 0 : oldBv.byteOffset;
       const slice = origBin.subarray(off, off + oldBv.byteLength);
       const newIdx = appendAligned(slice, oldBv.target, oldBv.byteStride);
@@ -2105,6 +2267,14 @@
         a.sparse.values.bufferView = ensureAccessorBv(a.sparse.values.bufferView);
       }
     }
+    (clean.meshes || []).forEach(function (mesh) {
+      (mesh.primitives || []).forEach(function (prim) {
+        if (prim.extensions && prim.extensions.KHR_draco_mesh_compression) {
+          const draco = prim.extensions.KHR_draco_mesh_compression;
+          draco.bufferView = ensureAccessorBv(draco.bufferView);
+        }
+      });
+    });
     for (let ni2 = 0; ni2 < newImages.length; ni2++) {
       newImages[ni2].bufferView = appendAligned(strippedImagePayloads[ni2], undefined, undefined);
     }
@@ -2120,7 +2290,14 @@
         binParts.push(new Uint8Array(tailPad));
         cursor += tailPad;
       }
-      clean.buffers = [{ byteLength: cursor }];
+      if (fallbackCursor > 0) {
+        clean.buffers = [
+          { byteLength: cursor },
+          { byteLength: fallbackCursor, extensions: { EXT_meshopt_compression: { fallback: true } } }
+        ];
+      } else {
+        clean.buffers = [{ byteLength: cursor }];
+      }
     } else {
       delete clean.bufferViews;
       delete clean.buffers;

@@ -79,3 +79,14 @@ window.addEventListener('aw-graphics-quality-change', (event) => {
 5. **Instancing & Contact AO:** Batch repeated architectural props and grounding contact shadows into `THREE.InstancedMesh` to keep draw calls well under ~150–200 per eye.
 6. **Avoid Screen-Space Stereo Mismatch:** Avoid screen-space reflections (SSR) or screen-space GI (SSGI) in VR; prefer PMREM IBL, baked/contact AO, and additive Fresnel-faded volumetric light cones.
 7. **Preserving Unlit / Stylized Worlds:** When a world's art style is baked into `KHR_materials_unlit` geometry, use `preserveUnlit: true; toneMapping: none` so baked colors remain untouched while still improving anisotropy, antialiasing, and dynamic avatar IBL.
+
+## SpringBone physics tiers
+
+`aw-graphics` scales VRM 1.0 (`VRMC_springBone` + `VRMC_springBone_extended_collider`) and VRM 0.x (`secondaryAnimation`) simulation budgets via `AWorldsAvatar.springBones.setBudget`:
+
+| Tier | Max active avatars | Max joints / avatar | Step rate | Distance cull |
+| --- | ---: | ---: | ---: | ---: |
+| `low` | 1 (local only) | 48 | 60 Hz | 8 m |
+| `medium` | 6 | 96 | 60 Hz | 14 m |
+| `high` | 16 | 160 | 90 Hz | 22 m |
+| `ultra` | 40 | 256 | 120 Hz | 36 m |

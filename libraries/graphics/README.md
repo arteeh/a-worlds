@@ -33,3 +33,14 @@ Set `aw-graphics="quality: auto; preserveUnlit: true; toneMapping: none"` for wo
 - `ctrl.onChange((preset, ctrl) => ...)` — subscribes to live quality tier changes (also emits `aw-graphics-change` on `<a-scene>`).
 - `AWorldsGraphics.createNormalMapFromCanvas(canvas, strength, repeat)` — generates a tangent-space Sobel normal map from any procedural height canvas.
 - `AWorldsGraphics.createInstanceBatcher()` / `AWorldsGraphics.createContactShadowBatch(opts)` — batches repeated static geometry and grounding contact shadows into minimal `THREE.InstancedMesh` draw calls.
+
+## SpringBone physics tiers
+
+`aw-graphics` scales VRM 1.0 (`VRMC_springBone` + `VRMC_springBone_extended_collider`) and VRM 0.x (`secondaryAnimation`) simulation budgets via `AWorldsAvatar.springBones.setBudget`:
+
+| Tier | Max active avatars | Max joints / avatar | Step rate | Distance cull |
+| --- | ---: | ---: | ---: | ---: |
+| `low` | 1 (local only) | 48 | 60 Hz | 8 m |
+| `medium` | 6 | 96 | 60 Hz | 14 m |
+| `high` | 16 | 160 | 90 Hz | 22 m |
+| `ultra` | 40 | 256 | 120 Hz | 36 m |

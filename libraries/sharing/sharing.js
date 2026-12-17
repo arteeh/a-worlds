@@ -44,6 +44,7 @@
     VRM: true,
     VRMC_node_constraint: true,
     VRMC_springBone: true,
+    VRMC_springBone_extended_collider: true,
     VRMC_materials_mtoon: true
   });
 
@@ -1273,6 +1274,20 @@
         if (typeof v0.specVersion === 'string') cleanV0.specVersion = v0.specVersion;
         if (v0.humanoid) cleanV0.humanoid = v0.humanoid;
         if (v0.firstPerson) cleanV0.firstPerson = v0.firstPerson;
+        if (v0.secondaryAnimation && typeof v0.secondaryAnimation === 'object') {
+          const sa = v0.secondaryAnimation;
+          const cleanSa = {};
+          if (Array.isArray(sa.colliderGroups)) cleanSa.colliderGroups = sa.colliderGroups;
+          if (Array.isArray(sa.boneGroups)) {
+            for (let bgi = 0; bgi < sa.boneGroups.length; bgi++) {
+              if (sa.boneGroups[bgi] && typeof sa.boneGroups[bgi] === 'object') {
+                delete sa.boneGroups[bgi].comment;
+              }
+            }
+            cleanSa.boneGroups = sa.boneGroups;
+          }
+          cleanV0.secondaryAnimation = cleanSa;
+        }
         clean.extensions.VRM = cleanV0;
       }
       if (clean.extensions.VRMC_springBone && typeof clean.extensions.VRMC_springBone === 'object') {

@@ -16,6 +16,7 @@
   const THIRD_PERSON_LAYER_DEFAULT = 10;
   const FIRST_PERSON_ONLY_LAYER_DEFAULT = 11;
   const mirrors = {};
+  const springBones = {};
   let mirrorRenderingActive = false;
 
   function isMirrorRendering() {
@@ -407,6 +408,639 @@
         dst.updateMatrixWorld(false);
       }
     }
+  }
+
+
+  function parseVec3Array(arr, fx, fy, fz) {
+    if (Array.isArray(arr) && arr.length >= 3) {
+      const x = Number(arr[0]);
+      const y = Number(arr[1]);
+      const z = Number(arr[2]);
+      return [
+        Number.isFinite(x) ? x : fx,
+        Number.isFinite(y) ? y : fy,
+        Number.isFinite(z) ? z : fz
+      ];
+    }
+    if (arr && typeof arr === 'object') {
+      const x = Number(arr.x);
+      const y = Number(arr.y);
+      const z = Number(arr.z);
+      return [
+        Number.isFinite(x) ? x : fx,
+        Number.isFinite(y) ? y : fy,
+        Number.isFinite(z) ? z : fz
+      ];
+    }
+    return [fx, fy, fz];
+  }
+
+  function parseSpringColliderShape(shapeObj) {
+    if (!shapeObj || typeof shapeObj !== 'object') return null;
+    if (shapeObj.plane && typeof shapeObj.plane === 'object') {
+      const pl = shapeObj.plane;
+      return {
+        type: 'plane',
+        offset: parseVec3Array(pl.offset, 0, 0, 0),
+        normal: parseVec3Array(pl.normal, 0, 0, 1),
+        radius: 0,
+        inside: false
+      };
+    }
+    if (shapeObj.capsule && typeof shapeObj.capsule === 'object') {
+      const cap = shapeObj.capsule;
+      return {
+        type: 'capsule',
+        offset: parseVec3Array(cap.offset, 0, 0, 0),
+        tail: parseVec3Array(cap.tail, 0, 0, 0),
+        radius: Math.max(0, Number(cap.radius) || 0),
+        inside: !!cap.inside
+      };
+    }
+    if (shapeObj.sphere && typeof shapeObj.sphere === 'object') {
+      const sp = shapeObj.sphere;
+      return {
+        type: 'sphere',
+        offset: parseVec3Array(sp.offset, 0, 0, 0),
+        radius: Math.max(0, Number(sp.radius) || 0),
+        inside: !!sp.inside
+      };
+    }
+    return null;
+  }
+
+  function parseSpringBonesFromGltfJson(json) {
+    if (!json || typeof json !== 'object' || !json.extensions) return null;
+    const exts = json.extensions;
+
+    if (exts.VRMC_springBone && typeof exts.VRMC_springBone === 'object') {
+      const sb = exts.VRMC_springBone;
+      const rawColliders = Array.isArray(sb.colliders) ? sb.colliders : [];
+      const colliders = [];
+      for (let i = 0; i < rawColliders.length; i++) {
+        const c = rawColliders[i];
+        if (!c || typeof c.node !== 'number') {
+          colliders.push(null);
+          continue;
+        }
+        const extShape = c.extensions && c.extensions.VRMC_springBone_extended_collider
+          ? c.extensions.VRMC_springBone_extended_collider.shape
+          : null;
+        const parsedShape = parseSpringColliderShape(extShape) || parseSpringColliderShape(c.shape);
+        if (!parsedShape) {
+          colliders.push(null);
+          continue;
+        }
+        colliders.push({
+          node: c.node,
+          type: parsedShape.type,
+          offset: parsedShape.offset,
+          tail: parsedShape.tail || null,
+          normal: parsedShape.normal || null,
+          radius: parsedShape.radius,
+          inside: parsedShape.inside
+        });
+      }
+
+      const rawGroups = Array.isArray(sb.colliderGroups) ? sb.colliderGroups : [];
+      const colliderGroups = [];
+      for (let g = 0; g < rawGroups.length; g++) {
+        const grp = rawGroups[g];
+        const ids = grp && Array.isArray(grp.colliders)
+          ? grp.colliders.filter(function (idx) { return typeof idx === 'number'; })
+          : [];
+        colliderGroups.push(ids);
+      }
+
+      const rawSprings = Array.isArray(sb.springs) ? sb.springs : [];
+      const springs = [];
+      for (let s = 0; s < rawSprings.length; s++) {
+        const sp = rawSprings[s];
+        if (!sp || !Array.isArray(sp.joints) || sp.joints.length < 2) continue;
+        const joints = [];
+        for (let j = 0; j < sp.joints.length; j++) {
+          const jt = sp.joints[j];
+          if (!jt || typeof jt.node !== 'number') continue;
+          const gdir = parseVec3Array(jt.gravityDir, 0, -1, 0);
+          const glen = Math.hypot(gdir[0], gdir[1], gdir[2]);
+          if (glen > 1e-6) {
+            gdir[0] /= glen;
+            gdir[1] /= glen;
+            gdir[2] /= glen;
+          } else {
+            gdir[0] = 0;
+            gdir[1] = -1;
+            gdir[2] = 0;
+          }
+          joints.push({
+            node: jt.node,
+            hitRadius: Math.max(0, Number(jt.hitRadius) || 0),
+            stiffness: typeof jt.stiffness === 'number' && Number.isFinite(jt.stiffness) ? Math.max(0, jt.stiffness) : 1,
+            gravityPower: typeof jt.gravityPower === 'number' && Number.isFinite(jt.gravityPower) ? Math.max(0, jt.gravityPower) : 0,
+            gravityDir: gdir,
+            dragForce: typeof jt.dragForce === 'number' && Number.isFinite(jt.dragForce) ? Math.max(0, Math.min(1, jt.dragForce)) : 0.5
+          });
+        }
+        if (joints.length < 2) continue;
+        springs.push({
+          center: typeof sp.center === 'number' ? sp.center : null,
+          colliderGroups: Array.isArray(sp.colliderGroups)
+            ? sp.colliderGroups.filter(function (idx) { return typeof idx === 'number'; })
+            : [],
+          joints
+        });
+      }
+
+      if (springs.length === 0) return null;
+      return { format: 'vrm1', colliders, colliderGroups, springs };
+    }
+
+    if (exts.VRM && exts.VRM.secondaryAnimation && typeof exts.VRM.secondaryAnimation === 'object') {
+      const sa = exts.VRM.secondaryAnimation;
+      const rawGroups = Array.isArray(sa.colliderGroups) ? sa.colliderGroups : [];
+      const colliders = [];
+      const colliderGroups = [];
+      for (let g = 0; g < rawGroups.length; g++) {
+        const grp = rawGroups[g];
+        const ids = [];
+        if (grp && typeof grp.node === 'number' && Array.isArray(grp.colliders)) {
+          for (let ci = 0; ci < grp.colliders.length; ci++) {
+            const c = grp.colliders[ci];
+            if (!c) continue;
+            const off = parseVec3Array(c.offset, 0, 0, 0);
+            const idx = colliders.length;
+            colliders.push({
+              node: grp.node,
+              type: 'sphere',
+              offset: [off[0], off[1], -off[2]],
+              tail: null,
+              normal: null,
+              radius: Math.max(0, Number(c.radius) || 0),
+              inside: false
+            });
+            ids.push(idx);
+          }
+        }
+        colliderGroups.push(ids);
+      }
+
+      const rawBoneGroups = Array.isArray(sa.boneGroups) ? sa.boneGroups : [];
+      const boneGroups = [];
+      for (let b = 0; b < rawBoneGroups.length; b++) {
+        const bg = rawBoneGroups[b];
+        if (!bg || !Array.isArray(bg.bones) || bg.bones.length === 0) continue;
+        const roots = bg.bones.filter(function (idx) { return typeof idx === 'number'; });
+        if (roots.length === 0) continue;
+        const gdir = parseVec3Array(bg.gravityDir, 0, -1, 0);
+        const glen = Math.hypot(gdir[0], gdir[1], gdir[2]);
+        if (glen > 1e-6) {
+          gdir[0] /= glen;
+          gdir[1] /= glen;
+          gdir[2] /= glen;
+        } else {
+          gdir[0] = 0;
+          gdir[1] = -1;
+          gdir[2] = 0;
+        }
+        const rawStiff = typeof bg.stiffiness === 'number' ? bg.stiffiness : bg.stiffness;
+        boneGroups.push({
+          center: typeof bg.center === 'number' && bg.center >= 0 ? bg.center : null,
+          bones: roots,
+          colliderGroups: Array.isArray(bg.colliderGroups)
+            ? bg.colliderGroups.filter(function (idx) { return typeof idx === 'number'; })
+            : [],
+          hitRadius: Math.max(0, Number(bg.hitRadius) || 0),
+          stiffness: typeof rawStiff === 'number' && Number.isFinite(rawStiff) ? Math.max(0, rawStiff) : 1,
+          gravityPower: typeof bg.gravityPower === 'number' && Number.isFinite(bg.gravityPower) ? Math.max(0, bg.gravityPower) : 0,
+          gravityDir: gdir,
+          dragForce: typeof bg.dragForce === 'number' && Number.isFinite(bg.dragForce) ? Math.max(0, Math.min(1, bg.dragForce)) : 0.4
+        });
+      }
+
+      if (boneGroups.length === 0) return null;
+      return { format: 'vrm0', colliders, colliderGroups, boneGroups };
+    }
+
+    return null;
+  }
+
+  function objectAncestorDepth(obj) {
+    let depth = 0;
+    let cur = obj ? obj.parent : null;
+    while (cur) {
+      depth++;
+      cur = cur.parent;
+    }
+    return depth;
+  }
+
+  function matrixWorldUniformScale(mat) {
+    const e = mat.elements;
+    const s = Math.hypot(e[0], e[1], e[2]);
+    return s > 1e-6 ? s : 1;
+  }
+
+  function buildRuntimeSpringBones(THREE, parsed, nodeMap, wrapper) {
+    if (!parsed || !nodeMap) return null;
+
+    const runtimeColliders = [];
+    for (let i = 0; i < parsed.colliders.length; i++) {
+      const def = parsed.colliders[i];
+      if (!def || !nodeMap[def.node]) {
+        runtimeColliders.push(null);
+        continue;
+      }
+      const normalVec = def.normal
+        ? new THREE.Vector3(def.normal[0], def.normal[1], def.normal[2])
+        : new THREE.Vector3(0, 0, 1);
+      if (normalVec.lengthSq() > 1e-8) normalVec.normalize();
+      else normalVec.set(0, 0, 1);
+      runtimeColliders.push({
+        node: nodeMap[def.node],
+        type: def.type,
+        offset: new THREE.Vector3(def.offset[0], def.offset[1], def.offset[2]),
+        tail: def.tail ? new THREE.Vector3(def.tail[0], def.tail[1], def.tail[2]) : null,
+        normal: normalVec,
+        radius: def.radius,
+        inside: !!def.inside
+      });
+    }
+
+    function resolveColliderList(groupIndices) {
+      const list = [];
+      const seen = new Set();
+      for (let g = 0; g < groupIndices.length; g++) {
+        const idx = groupIndices[g];
+        const grp = parsed.colliderGroups[idx];
+        if (!Array.isArray(grp)) continue;
+        for (let ci = 0; ci < grp.length; ci++) {
+          const col = runtimeColliders[grp[ci]];
+          if (col && !seen.has(col)) {
+            seen.add(col);
+            list.push(col);
+          }
+        }
+      }
+      return list;
+    }
+
+    const joints = [];
+    const seenBones = new Set();
+
+    function pushJoint(bone, child, settings, centerNode, colliders) {
+      if (!bone || seenBones.has(bone)) return;
+      seenBones.add(bone);
+      joints.push({
+        bone,
+        child: child || null,
+        center: centerNode || null,
+        hitRadius: settings.hitRadius,
+        stiffness: settings.stiffness,
+        gravityPower: settings.gravityPower,
+        gravityDir: new THREE.Vector3(settings.gravityDir[0], settings.gravityDir[1], settings.gravityDir[2]),
+        dragForce: settings.dragForce,
+        colliders,
+        depth: objectAncestorDepth(bone),
+        initialLocalMatrix: new THREE.Matrix4(),
+        initialLocalRotation: new THREE.Quaternion(),
+        initialLocalChildPosition: new THREE.Vector3(),
+        boneAxis: new THREE.Vector3(0, -1, 0),
+        currentTail: new THREE.Vector3(),
+        prevTail: new THREE.Vector3(),
+        initialized: false
+      });
+    }
+
+    if (parsed.format === 'vrm1') {
+      for (let s = 0; s < parsed.springs.length; s++) {
+        const sp = parsed.springs[s];
+        const centerNode = sp.center != null ? (nodeMap[sp.center] || null) : null;
+        const cols = resolveColliderList(sp.colliderGroups);
+        for (let j = 0; j < sp.joints.length - 1; j++) {
+          const headDef = sp.joints[j];
+          const tailDef = sp.joints[j + 1];
+          const bone = nodeMap[headDef.node];
+          const child = nodeMap[tailDef.node];
+          if (!bone || !child) continue;
+          pushJoint(bone, child, headDef, centerNode, cols);
+        }
+      }
+    } else if (parsed.format === 'vrm0') {
+      for (let b = 0; b < parsed.boneGroups.length; b++) {
+        const bg = parsed.boneGroups[b];
+        const centerNode = bg.center != null ? (nodeMap[bg.center] || null) : null;
+        const cols = resolveColliderList(bg.colliderGroups);
+        for (let r = 0; r < bg.bones.length; r++) {
+          const rootObj = nodeMap[bg.bones[r]];
+          if (!rootObj) continue;
+          rootObj.traverse(function (obj) {
+            const childObj = obj.children && obj.children.length > 0 ? obj.children[0] : null;
+            pushJoint(obj, childObj, bg, centerNode, cols);
+          });
+        }
+      }
+    }
+
+    if (joints.length === 0) return null;
+
+    joints.sort(function (a, b) { return a.depth - b.depth; });
+
+    const leafChildren = [];
+    const jointBoneSet = new Set();
+    for (let i = 0; i < joints.length; i++) jointBoneSet.add(joints[i].bone);
+    for (let i = 0; i < joints.length; i++) {
+      const chList = joints[i].bone.children;
+      for (let c = 0; c < chList.length; c++) {
+        if (!jointBoneSet.has(chList[c])) leafChildren.push(chList[c]);
+      }
+    }
+
+    const tmpMatA = new THREE.Matrix4();
+    const tmpMatB = new THREE.Matrix4();
+    const tmpMatInv = new THREE.Matrix4();
+    const tmpIdentity = new THREE.Matrix4();
+    const tmpPosA = new THREE.Vector3();
+    const tmpPosB = new THREE.Vector3();
+    const tmpAxis = new THREE.Vector3();
+    const tmpNextTail = new THREE.Vector3();
+    const tmpInertia = new THREE.Vector3();
+    const tmpColHead = new THREE.Vector3();
+    const tmpColTail = new THREE.Vector3();
+    const tmpColSeg = new THREE.Vector3();
+    const tmpColDelta = new THREE.Vector3();
+    const tmpColNormal = new THREE.Vector3();
+    const tmpRootPos = new THREE.Vector3();
+    const centerInvMap = new Map();
+
+    function getCenterInverse(centerNode) {
+      if (!centerNode) return tmpIdentity;
+      let inv = centerInvMap.get(centerNode);
+      if (!inv) {
+        inv = new THREE.Matrix4();
+        centerInvMap.set(centerNode, inv);
+      }
+      inv.copy(centerNode.matrixWorld).invert();
+      return inv;
+    }
+
+    function refreshCenterInverses() {
+      centerInvMap.forEach(function (inv, centerNode) {
+        inv.copy(centerNode.matrixWorld).invert();
+      });
+    }
+
+    function captureInitState() {
+      if (wrapper) wrapper.updateMatrixWorld(true);
+      for (let i = 0; i < joints.length; i++) {
+        const jt = joints[i];
+        jt.bone.updateMatrix();
+        jt.initialLocalMatrix.copy(jt.bone.matrix);
+        jt.initialLocalRotation.copy(jt.bone.quaternion);
+        if (jt.child) {
+          tmpPosA.setFromMatrixPosition(jt.child.matrixWorld);
+          tmpMatInv.copy(jt.bone.matrixWorld).invert();
+          jt.initialLocalChildPosition.copy(tmpPosA).applyMatrix4(tmpMatInv);
+        } else {
+          if (jt.bone.position.lengthSq() > 1e-8) {
+            jt.initialLocalChildPosition.copy(jt.bone.position).normalize().multiplyScalar(0.07);
+          } else {
+            jt.initialLocalChildPosition.set(0, -0.07, 0);
+          }
+        }
+        if (jt.initialLocalChildPosition.lengthSq() > 1e-10) {
+          jt.boneAxis.copy(jt.initialLocalChildPosition).normalize();
+        } else {
+          jt.boneAxis.set(0, -1, 0);
+        }
+        tmpPosA.copy(jt.initialLocalChildPosition).applyMatrix4(jt.bone.matrixWorld);
+        if (jt.center) {
+          tmpPosA.applyMatrix4(getCenterInverse(jt.center));
+        }
+        jt.currentTail.copy(tmpPosA);
+        jt.prevTail.copy(tmpPosA);
+        jt.initialized = true;
+      }
+    }
+
+    captureInitState();
+
+    const runtime = {
+      format: parsed.format,
+      joints,
+      colliders: runtimeColliders,
+      needsReset: true,
+      wasActive: false,
+      activeJointCount: 0,
+      hasLastRootPos: false,
+      lastRootPos: new THREE.Vector3(),
+
+      reset: function () {
+        if (wrapper) wrapper.updateMatrixWorld(true);
+        refreshCenterInverses();
+        for (let i = 0; i < joints.length; i++) {
+          const jt = joints[i];
+          jt.bone.quaternion.copy(jt.initialLocalRotation);
+          jt.bone.updateMatrix();
+          const parentMat = jt.bone.parent ? jt.bone.parent.matrixWorld : tmpIdentity;
+          jt.bone.matrixWorld.multiplyMatrices(parentMat, jt.bone.matrix);
+          tmpPosA.copy(jt.initialLocalChildPosition).applyMatrix4(jt.bone.matrixWorld);
+          if (jt.center) {
+            tmpPosA.applyMatrix4(getCenterInverse(jt.center));
+          }
+          jt.currentTail.copy(tmpPosA);
+          jt.prevTail.copy(tmpPosA);
+        }
+        for (let lc = 0; lc < leafChildren.length; lc++) {
+          leafChildren[lc].updateMatrixWorld(true);
+        }
+        if (wrapper) {
+          this.lastRootPos.setFromMatrixPosition(wrapper.matrixWorld);
+          this.hasLastRootPos = true;
+        }
+        this.needsReset = false;
+      },
+
+      step: function (dtSeconds, maxJoints, stepHz) {
+        if (!(dtSeconds > 0)) return 0;
+        if (wrapper) wrapper.updateMatrixWorld(true);
+        const rootScale = wrapper ? matrixWorldUniformScale(wrapper.matrixWorld) : 1;
+        if (wrapper) {
+          tmpRootPos.setFromMatrixPosition(wrapper.matrixWorld);
+          const jumpLimit = Math.max(0.5, 0.85 * rootScale);
+          if (this.needsReset || !this.hasLastRootPos || tmpRootPos.distanceTo(this.lastRootPos) > jumpLimit) {
+            this.reset();
+            this.activeJointCount = 0;
+            return 0;
+          }
+          this.lastRootPos.copy(tmpRootPos);
+        } else if (this.needsReset) {
+          this.reset();
+          this.activeJointCount = 0;
+          return 0;
+        }
+
+        const simCount = Math.min(joints.length, Math.max(0, maxJoints | 0));
+        if (simCount <= 0) {
+          if (this.wasActive) this.reset();
+          this.wasActive = false;
+          this.activeJointCount = 0;
+          return 0;
+        }
+
+        if (simCount < joints.length) {
+          for (let r = simCount; r < joints.length; r++) {
+            const idleJt = joints[r];
+            idleJt.bone.quaternion.copy(idleJt.initialLocalRotation);
+          }
+        }
+
+        const clampedDt = Math.min(0.05, dtSeconds);
+        const hz = Math.max(30, Math.min(180, Number(stepHz) || 60));
+        const substeps = clampedDt <= (1.15 / hz) ? 1 : Math.min(4, Math.ceil(clampedDt * hz));
+        const subDt = clampedDt / substeps;
+        const dragExp = subDt * 60;
+
+        for (let stepIdx = 0; stepIdx < substeps; stepIdx++) {
+          refreshCenterInverses();
+          for (let i = 0; i < simCount; i++) {
+            const jt = joints[i];
+            const bone = jt.bone;
+            const parentMat = bone.parent ? bone.parent.matrixWorld : tmpIdentity;
+
+            tmpMatA.multiplyMatrices(parentMat, jt.initialLocalMatrix);
+            tmpMatInv.copy(tmpMatA).invert();
+            tmpPosA.setFromMatrixPosition(bone.matrixWorld);
+
+            const boneWorldScale = matrixWorldUniformScale(bone.matrixWorld);
+            if (jt.child) {
+              tmpPosB.setFromMatrixPosition(jt.child.matrixWorld);
+            } else {
+              tmpPosB.copy(jt.initialLocalChildPosition).applyMatrix4(bone.matrixWorld);
+            }
+            const worldBoneLength = tmpPosB.distanceTo(tmpPosA);
+            if (!(worldBoneLength > 1e-6)) continue;
+
+            tmpAxis.copy(jt.boneAxis).transformDirection(tmpMatA);
+            const dragFactor = jt.dragForce >= 1 ? 0 : Math.pow(Math.max(0, 1 - jt.dragForce), dragExp);
+
+            tmpInertia.subVectors(jt.currentTail, jt.prevTail).multiplyScalar(dragFactor);
+            tmpNextTail.copy(jt.currentTail).add(tmpInertia);
+            if (jt.center) {
+              tmpNextTail.applyMatrix4(jt.center.matrixWorld);
+            }
+            tmpNextTail.addScaledVector(tmpAxis, jt.stiffness * subDt);
+            tmpNextTail.addScaledVector(jt.gravityDir, jt.gravityPower * subDt);
+
+            tmpNextTail.sub(tmpPosA);
+            if (tmpNextTail.lengthSq() > 1e-12) {
+              tmpNextTail.normalize().multiplyScalar(worldBoneLength).add(tmpPosA);
+            } else {
+              tmpNextTail.copy(tmpPosA).addScaledVector(tmpAxis, worldBoneLength);
+            }
+
+            const worldHitRadius = jt.hitRadius * boneWorldScale;
+            const cols = jt.colliders;
+            for (let c = 0; c < cols.length; c++) {
+              const col = cols[c];
+              const colMat = col.node.matrixWorld;
+              const colScale = matrixWorldUniformScale(colMat);
+              let dist = 0;
+              if (col.type === 'sphere') {
+                tmpColHead.copy(col.offset).applyMatrix4(colMat);
+                const rWorld = col.radius * colScale;
+                tmpColDelta.subVectors(tmpNextTail, tmpColHead);
+                const len = tmpColDelta.length();
+                dist = col.inside ? (rWorld - worldHitRadius - len) : (len - worldHitRadius - rWorld);
+                if (dist < 0) {
+                  if (len > 1e-8) {
+                    tmpColDelta.multiplyScalar(1 / len);
+                    if (col.inside) tmpColDelta.negate();
+                  } else {
+                    tmpColDelta.set(0, 1, 0);
+                  }
+                  tmpNextTail.addScaledVector(tmpColDelta, -dist);
+                }
+              } else if (col.type === 'capsule') {
+                tmpColHead.copy(col.offset).applyMatrix4(colMat);
+                tmpColTail.copy(col.tail).applyMatrix4(colMat);
+                tmpColSeg.subVectors(tmpColTail, tmpColHead);
+                const segLenSq = tmpColSeg.lengthSq();
+                tmpColDelta.subVectors(tmpNextTail, tmpColHead);
+                if (segLenSq > 1e-10) {
+                  const dot = tmpColSeg.dot(tmpColDelta);
+                  if (dot >= segLenSq) {
+                    tmpColDelta.sub(tmpColSeg);
+                  } else if (dot > 0) {
+                    tmpColDelta.addScaledVector(tmpColSeg, -(dot / segLenSq));
+                  }
+                }
+                const rWorld = col.radius * colScale;
+                const len = tmpColDelta.length();
+                dist = col.inside ? (rWorld - worldHitRadius - len) : (len - worldHitRadius - rWorld);
+                if (dist < 0) {
+                  if (len > 1e-8) {
+                    tmpColDelta.multiplyScalar(1 / len);
+                    if (col.inside) tmpColDelta.negate();
+                  } else {
+                    tmpColDelta.set(0, 1, 0);
+                  }
+                  tmpNextTail.addScaledVector(tmpColDelta, -dist);
+                }
+              } else if (col.type === 'plane') {
+                tmpColHead.copy(col.offset).applyMatrix4(colMat);
+                tmpColNormal.copy(col.normal).transformDirection(colMat);
+                tmpColDelta.subVectors(tmpNextTail, tmpColHead);
+                dist = tmpColDelta.dot(tmpColNormal) - worldHitRadius;
+                if (dist < 0) {
+                  tmpNextTail.addScaledVector(tmpColNormal, -dist);
+                }
+              }
+              if (dist < 0) {
+                tmpNextTail.sub(tmpPosA);
+                if (tmpNextTail.lengthSq() > 1e-12) {
+                  tmpNextTail.normalize().multiplyScalar(worldBoneLength).add(tmpPosA);
+                } else {
+                  tmpNextTail.copy(tmpPosA).addScaledVector(tmpAxis, worldBoneLength);
+                }
+              }
+            }
+
+            jt.prevTail.copy(jt.currentTail);
+            if (jt.center) {
+              jt.currentTail.copy(tmpNextTail).applyMatrix4(getCenterInverse(jt.center));
+            } else {
+              jt.currentTail.copy(tmpNextTail);
+            }
+
+            tmpPosB.copy(tmpNextTail).applyMatrix4(tmpMatInv);
+            if (tmpPosB.lengthSq() > 1e-12) {
+              tmpPosB.normalize();
+              bone.quaternion.setFromUnitVectors(jt.boneAxis, tmpPosB).premultiply(jt.initialLocalRotation);
+            }
+            bone.updateMatrix();
+            bone.matrixWorld.multiplyMatrices(parentMat, bone.matrix);
+          }
+
+          for (let lc = 0; lc < leafChildren.length; lc++) {
+            const childObj = leafChildren[lc];
+            if (childObj.parent) {
+              tmpMatB.copy(childObj.parent.matrixWorld);
+              childObj.updateMatrix();
+              childObj.matrixWorld.multiplyMatrices(tmpMatB, childObj.matrix);
+              if (childObj.children && childObj.children.length > 0) {
+                childObj.updateMatrixWorld(true);
+              }
+            }
+          }
+        }
+
+        this.wasActive = true;
+        this.activeJointCount = simCount;
+        return simCount;
+      }
+    };
+
+    return runtime;
   }
 
   function validateHumanoidRig(boneMap) {
@@ -1097,7 +1731,7 @@
 
     function createVrmAwareLoader() {
       const loader = new THREE.GLTFLoader();
-      const vrmExts = ['VRM', 'VRMC_vrm', 'VRMC_materials_mtoon', 'VRMC_springBone', 'VRMC_node_constraint'];
+      const vrmExts = ['VRM', 'VRMC_vrm', 'VRMC_materials_mtoon', 'VRMC_springBone', 'VRMC_springBone_extended_collider', 'VRMC_node_constraint'];
       for (let i = 0; i < vrmExts.length; i++) {
         (function (extName) {
           loader.register(function () { return { name: extName }; });
@@ -1119,6 +1753,152 @@
       return '';
     }
 
+
+    const DEFAULT_SPRING_BUDGET = {
+      enabled: true,
+      maxAvatars: 16,
+      maxJointsPerAvatar: 160,
+      stepHz: 90,
+      maxDistance: 22
+    };
+    const springScenes = new WeakMap();
+    const springCamPos = new THREE.Vector3();
+    const springAvatarPos = new THREE.Vector3();
+
+    function getSpringSceneState(sceneEl) {
+      if (!sceneEl) return null;
+      let st = springScenes.get(sceneEl);
+      if (!st) {
+        st = {
+          budget: Object.assign({}, DEFAULT_SPRING_BUDGET),
+          avatars: new Set(),
+          activeSet: new Set(),
+          lastScheduleTime: -1,
+          activeJoints: 0
+        };
+        springScenes.set(sceneEl, st);
+      }
+      return st;
+    }
+
+    function registerSpringAvatar(sceneEl, avatarComp) {
+      const st = getSpringSceneState(sceneEl);
+      if (st && avatarComp) st.avatars.add(avatarComp);
+    }
+
+    function unregisterSpringAvatar(sceneEl, avatarComp) {
+      const st = getSpringSceneState(sceneEl);
+      if (st && avatarComp) {
+        st.avatars.delete(avatarComp);
+        st.activeSet.delete(avatarComp);
+      }
+    }
+
+    function scheduleSpringAvatars(sceneEl, nowMs) {
+      const st = getSpringSceneState(sceneEl);
+      if (!st) return null;
+      if (st.lastScheduleTime >= 0 && Math.abs(nowMs - st.lastScheduleTime) < 4) {
+        return st;
+      }
+      st.lastScheduleTime = nowMs;
+      st.activeSet.clear();
+
+      const budget = st.budget;
+      if (!budget.enabled || budget.maxAvatars <= 0 || budget.maxJointsPerAvatar <= 0) {
+        st.activeJoints = 0;
+        return st;
+      }
+
+      const cam = sceneEl && sceneEl.camera ? sceneEl.camera : null;
+      const hasCam = !!cam;
+      if (hasCam) {
+        cam.updateMatrixWorld(false);
+        springCamPos.setFromMatrixPosition(cam.matrixWorld);
+      }
+
+      const candidates = [];
+      st.avatars.forEach(function (av) {
+        if (!av || !av._springBones || !av.data || !av.data.springBone) return;
+        const isLocal = !!av.data.firstPersonHide && !av._standProxy;
+        let dist = 0;
+        if (!isLocal && hasCam && av._wrapper) {
+          springAvatarPos.setFromMatrixPosition(av._wrapper.matrixWorld);
+          dist = springAvatarPos.distanceTo(springCamPos);
+          if (dist > budget.maxDistance) return;
+        }
+        candidates.push({ av, priority: isLocal ? -1 : dist });
+      });
+
+      candidates.sort(function (a, b) { return a.priority - b.priority; });
+      const limit = Math.min(candidates.length, budget.maxAvatars);
+      let activeJoints = 0;
+      for (let i = 0; i < limit; i++) {
+        const av = candidates[i].av;
+        st.activeSet.add(av);
+        activeJoints += Math.min(av._springBones.joints.length, budget.maxJointsPerAvatar);
+      }
+      st.activeJoints = activeJoints;
+      return st;
+    }
+
+    springBones.setBudget = function (sceneEl, opts) {
+      const st = getSpringSceneState(sceneEl);
+      if (!st || !opts || typeof opts !== 'object') return;
+      if (typeof opts.enabled === 'boolean') st.budget.enabled = opts.enabled;
+      if (typeof opts.maxAvatars === 'number' && Number.isFinite(opts.maxAvatars)) {
+        st.budget.maxAvatars = Math.max(0, Math.min(64, Math.round(opts.maxAvatars)));
+      }
+      if (typeof opts.maxJointsPerAvatar === 'number' && Number.isFinite(opts.maxJointsPerAvatar)) {
+        st.budget.maxJointsPerAvatar = Math.max(0, Math.min(512, Math.round(opts.maxJointsPerAvatar)));
+      }
+      if (typeof opts.stepHz === 'number' && Number.isFinite(opts.stepHz)) {
+        st.budget.stepHz = Math.max(30, Math.min(180, Math.round(opts.stepHz)));
+      }
+      if (typeof opts.maxDistance === 'number' && Number.isFinite(opts.maxDistance)) {
+        st.budget.maxDistance = Math.max(2, Math.min(100, opts.maxDistance));
+      }
+      st.lastScheduleTime = -1;
+    };
+
+    springBones.getBudget = function (sceneEl) {
+      const st = getSpringSceneState(sceneEl);
+      return st ? Object.assign({}, st.budget) : Object.assign({}, DEFAULT_SPRING_BUDGET);
+    };
+
+    springBones.getStats = function (sceneEl) {
+      const st = getSpringSceneState(sceneEl);
+      if (!st) {
+        return Object.assign({}, DEFAULT_SPRING_BUDGET, {
+          registeredAvatars: 0,
+          activeAvatars: 0,
+          activeJoints: 0,
+          totalJoints: 0
+        });
+      }
+      let totalJoints = 0;
+      let activeJoints = 0;
+      let activeAvatars = 0;
+      st.avatars.forEach(function (av) {
+        if (!av || !av._springBones) return;
+        totalJoints += av._springBones.joints.length;
+        if (av._springBones.wasActive) {
+          activeAvatars++;
+          activeJoints += av._springBones.activeJointCount;
+        }
+      });
+      return {
+        enabled: st.budget.enabled,
+        maxAvatars: st.budget.maxAvatars,
+        maxJointsPerAvatar: st.budget.maxJointsPerAvatar,
+        stepHz: st.budget.stepHz,
+        maxDistance: st.budget.maxDistance,
+        registeredAvatars: st.avatars.size,
+        activeAvatars,
+        activeJoints,
+        totalJoints
+      };
+    };
+
     if (!AF.components['aw-avatar']) {
       AF.registerComponent('aw-avatar', {
         schema: {
@@ -1134,7 +1914,8 @@
           trackHands: { type: 'string', default: 'auto', oneOf: ['auto', 'always', 'never'] },
           idleAnimation: { type: 'boolean', default: true },
           walkCycle: { type: 'boolean', default: true },
-          headOffset: { type: 'vec3', default: { x: 0, y: 0, z: 0.20 } }
+          headOffset: { type: 'vec3', default: { x: 0, y: 0, z: 0.20 } },
+          springBone: { type: 'boolean', default: true }
         },
 
         init: function () {
@@ -1150,6 +1931,7 @@
           this._bind = null;
           this._fpState = null;
           this._constraints = [];
+          this._springBones = null;
           this._format = 'none';
           this._isFallback = false;
           this._scale = 1;
@@ -1284,6 +2066,10 @@
           this._bind = null;
           this._fpState = null;
           this._constraints = [];
+          if (this._springBones) {
+            unregisterSpringAvatar(this.el.sceneEl, this);
+            this._springBones = null;
+          }
           this._hasBodyYaw = false;
         },
 
@@ -1353,6 +2139,10 @@
           this._wrapper.quaternion.identity();
           this._wrapper.add(this._modelRoot);
           this._constraints = buildRuntimeConstraints(THREE, parseNodeConstraintsFromGltfJson(json), resolved.nodeMap);
+          this._springBones = buildRuntimeSpringBones(THREE, parseSpringBonesFromGltfJson(json), resolved.nodeMap, this._wrapper);
+          if (this._springBones) {
+            registerSpringAvatar(this.el.sceneEl, this);
+          }
 
           this._fpState = setupFirstPersonVisibility(
             THREE,
@@ -1373,6 +2163,7 @@
             format: this._format,
             isFallback: false,
             boneCount: Object.keys(this._bones).length,
+            springJointCount: this._springBones ? this._springBones.joints.length : 0,
             eyeHeight: this._bind.eyeHeight,
             scale: this._scale
           }, true);
@@ -1449,6 +2240,11 @@
             this._scale = computeAutoScale(this._bind.eyeHeight, target, 0.25, 2.5);
           }
           this._wrapper.scale.setScalar(this._scale);
+          if (this._springBones) this._springBones.needsReset = true;
+        },
+
+        resetSpringBones: function () {
+          if (this._springBones) this._springBones.reset();
         },
 
         getState: function () {
@@ -1459,7 +2255,9 @@
             eyeHeight: this._bind ? this._bind.eyeHeight * this._scale : 0,
             trackedLeft: this._trackedLeft,
             trackedRight: this._trackedRight,
-            bones: this._bones ? Object.keys(this._bones) : []
+            bones: this._bones ? Object.keys(this._bones) : [],
+            springJointCount: this._springBones ? this._springBones.joints.length : 0,
+            springActiveJointCount: this._springBones ? this._springBones.activeJointCount : 0
           };
         },
 
@@ -1737,6 +2535,28 @@
           if (this._constraints && this._constraints.length > 0) {
             this._wrapper.updateMatrixWorld(true);
             applyRuntimeConstraints(THREE, this._constraints);
+          }
+
+          if (this._springBones) {
+            if (!this.data.springBone) {
+              if (this._springBones.wasActive) this._springBones.reset();
+              this._springBones.wasActive = false;
+              this._springBones.activeJointCount = 0;
+            } else {
+              const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+              const spState = scheduleSpringAvatars(this.el.sceneEl, nowMs);
+              const budget = spState ? spState.budget : DEFAULT_SPRING_BUDGET;
+              const allowed = !spState || spState.activeSet.has(this);
+              if (allowed && budget.enabled && budget.maxJointsPerAvatar > 0) {
+                if (timeDelta > 250) this._springBones.needsReset = true;
+                this._springBones.step(dt, budget.maxJointsPerAvatar, budget.stepHz);
+              } else {
+                if (this._springBones.wasActive) this._springBones.reset();
+                this._springBones.wasActive = false;
+                this._springBones.activeJointCount = 0;
+                this._springBones.needsReset = true;
+              }
+            }
           }
         },
 
@@ -2529,6 +3349,7 @@
     matchBoneAlias,
     parseHumanoidFromGltfJson,
     parseNodeConstraintsFromGltfJson,
+    parseSpringBonesFromGltfJson,
     validateHumanoidRig,
     detectFacingYaw,
     computeAutoScale,
@@ -2539,6 +3360,7 @@
     classifyHeadTriangles,
     buildRobotRig,
     mirrors,
+    springBones,
     isMirrorRendering,
     setMirrorRendering,
     registerComponents

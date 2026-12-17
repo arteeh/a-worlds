@@ -33,7 +33,12 @@
       maxLiveTotal: 1,
       maxLiveStands: 1,
       maxLiveMirrors: 1,
-      mirrorMaxDistance: 10
+      mirrorMaxDistance: 10,
+      springBones: true,
+      springBoneMaxAvatars: 1,
+      springBoneMaxJoints: 48,
+      springBoneStepHz: 60,
+      springBoneMaxDistance: 8
     },
     medium: {
       tier: 'medium',
@@ -57,7 +62,12 @@
       maxLiveTotal: 2,
       maxLiveStands: 2,
       maxLiveMirrors: 2,
-      mirrorMaxDistance: 12
+      mirrorMaxDistance: 12,
+      springBones: true,
+      springBoneMaxAvatars: 6,
+      springBoneMaxJoints: 96,
+      springBoneStepHz: 60,
+      springBoneMaxDistance: 14
     },
     high: {
       tier: 'high',
@@ -81,7 +91,12 @@
       maxLiveTotal: 3,
       maxLiveStands: 3,
       maxLiveMirrors: 3,
-      mirrorMaxDistance: 14
+      mirrorMaxDistance: 14,
+      springBones: true,
+      springBoneMaxAvatars: 16,
+      springBoneMaxJoints: 160,
+      springBoneStepHz: 90,
+      springBoneMaxDistance: 22
     },
     ultra: {
       tier: 'ultra',
@@ -105,7 +120,12 @@
       maxLiveTotal: 4,
       maxLiveStands: 4,
       maxLiveMirrors: 4,
-      mirrorMaxDistance: 16
+      mirrorMaxDistance: 16,
+      springBones: true,
+      springBoneMaxAvatars: 40,
+      springBoneMaxJoints: 256,
+      springBoneStepHz: 120,
+      springBoneMaxDistance: 36
     }
   };
 
@@ -1269,6 +1289,20 @@
       }
     }
 
+    function refreshSpringBones() {
+      if (typeof window === 'undefined' || !window.AWorldsAvatar || !window.AWorldsAvatar.springBones) return;
+      const sb = window.AWorldsAvatar.springBones;
+      if (typeof sb.setBudget === 'function') {
+        sb.setBudget(sceneEl, {
+          enabled: currentPreset.springBones !== false,
+          maxAvatars: currentPreset.springBoneMaxAvatars,
+          maxJointsPerAvatar: currentPreset.springBoneMaxJoints,
+          stepHz: currentPreset.springBoneStepHz,
+          maxDistance: currentPreset.springBoneMaxDistance
+        });
+      }
+    }
+
     function applyAll() {
       if (disposed) return;
       applyRendererSettings();
@@ -1280,6 +1314,7 @@
       applyVolumetricsTier();
       applyParticlesTier();
       refreshMirrors();
+      refreshSpringBones();
     }
 
     function setQuality(tier, opts) {

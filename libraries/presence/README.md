@@ -55,7 +55,7 @@ Vendor scripts (`socket.io-client@4.8.4`, `networked-aframe@0.14.3`, `open-easyr
 ## Protocol, compatibility & safety
 
 - **Legacy compatibility**: Preserves `#visitor-robot-v1`, strict NAF packet validation, and `window.visitorPortal(id)`. Remote legacy helmets remain visible until the peer's first valid `pose` packet arrives on channel 64 (and `aw-avatar` is registered).
-- **Pose sync**: Samples `#rig`, `#camera`, and tracked `#left`/`#right` at up to 12.5 Hz while moving (1 Hz idle keepalive, omitting untracked hands), validating bounds/quaternions and smoothly interpolating remote bodies.
+- **Pose & expression sync**: Samples `#rig`, `#camera`, tracked `#left`/`#right`, and the local `aw-avatar` active manual expression (`ex: [name, weight]`, validated short name `<= 32` chars and integer `0..100`) at up to 12.5 Hz while moving (1 Hz idle keepalive, omitting untracked hands and neutral expressions), validating bounds/quaternions and smoothly interpolating remote bodies and expressions.
 - **User safety filters**: If a peer's remote rig carries `aw-safety-hidden`, `presence.js` never reveals either the remote rig or legacy helmet across incoming NAF/pose updates.
 - **Voice interop**: Leaves `easyrtc.getPeerConnectionByUserId(id)` and `NAF.connection.adapter` intact with `audio: false, video: false`.
 - **Privacy**: Shares only room pose and legacy helmet color automatically; never transmits bookmarks, avatars, identity, or audio without explicit feature consent.

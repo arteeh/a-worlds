@@ -286,6 +286,107 @@
     }
   }
 
+
+  const LIPSYNC_FFT_SIZE = 256;
+  const LIPSYNC_SMOOTHING = 0.45;
+  const LIPSYNC_INTERVAL_MS = 33;
+  const LIPSYNC_NOISE_FLOOR = 0.055;
+  const ZERO_VISEMES = Object.freeze({ aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 });
+
+  function clampUnit(v) {
+    return v < 0 ? 0 : (v > 1 ? 1 : v);
+  }
+
+  function averageBandEnergy(bins, sampleRate, minHz, maxHz) {
+    if (!bins || bins.length === 0) return 0;
+    const nyquist = (sampleRate || 48000) * 0.5;
+    const binHz = nyquist / bins.length;
+    const start = Math.max(1, Math.floor(minHz / binHz));
+    const end = Math.min(bins.length - 1, Math.ceil(maxHz / binHz));
+    if (end < start) return 0;
+    let sum = 0;
+    for (let i = start; i <= end; i++) {
+      sum += bins[i];
+    }
+    return sum / ((end - start + 1) * 255);
+  }
+
+  function computeVisemesFromSpectrum(bins, sampleRate) {
+    const low = averageBandEnergy(bins, sampleRate, 180, 700);
+    const midLow = averageBandEnergy(bins, sampleRate, 700, 1500);
+    const midHigh = averageBandEnergy(bins, sampleRate, 1500, 3200);
+    const high = averageBandEnergy(bins, sampleRate, 3200, 6000);
+    const energy = low * 0.35 + midLow * 0.35 + midHigh * 0.2 + high * 0.1;
+
+    if (energy < LIPSYNC_NOISE_FLOOR) {
+      return { level: 0, aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+    }
+
+    const amp = clampUnit((energy - LIPSYNC_NOISE_FLOOR) / 0.32);
+    let aa = clampUnit(amp * (midLow * 0.75 + low * 0.55) * 1.45);
+    let oh = clampUnit(amp * Math.max(0, low * 1.15 - midHigh * 0.45));
+    let ou = clampUnit(amp * Math.max(0, low * 0.85 - midLow * 0.35 - midHigh * 0.45));
+    let ee = clampUnit(amp * Math.max(0, (midHigh * 0.9 + high * 0.5) * 1.35 - low * 0.2));
+    let ih = clampUnit(amp * Math.max(0, (midHigh * 0.7 + midLow * 0.3) - low * 0.25));
+
+    const peak = Math.max(aa, oh, ou, ee, ih);
+    if (peak < amp * 0.5) {
+      aa = Math.max(aa, clampUnit(amp * 0.75));
+    }
+
+    const total = aa + ih + ou + ee + oh;
+    if (total > 1.15) {
+      const s = 1.15 / total;
+      aa *= s;
+      ih *= s;
+      ou *= s;
+      ee *= s;
+      oh *= s;
+    }
+
+    return { level: amp, aa, ih, ou, ee, oh };
+  }
+
+  function createLipSyncState(analyser, ownedSource) {
+    return {
+      analyser,
+      ownedSource: ownedSource || null,
+      bins: new Uint8Array(analyser.frequencyBinCount),
+      visemes: { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 },
+      level: 0,
+      active: false
+    };
+  }
+
+  function sampleLipSyncState(state, sampleRate, dt) {
+    state.analyser.getByteFrequencyData(state.bins);
+    const target = computeVisemesFromSpectrum(state.bins, sampleRate);
+    state.level = target.level;
+
+    const attack = 1 - Math.exp(-26 * dt);
+    const release = 1 - Math.exp(-18 * dt);
+    const keys = ['aa', 'ih', 'ou', 'ee', 'oh'];
+    let anyActive = false;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const cur = state.visemes[k];
+      const dst = target[k];
+      const rate = dst > cur ? attack : release;
+      let next = cur + (dst - cur) * rate;
+      if (next < 0.005) next = 0;
+      state.visemes[k] = next;
+      if (next > 0) anyActive = true;
+    }
+    return anyActive;
+  }
+
+  function applyVisemesToRig(rigEl, visemes) {
+    const av = rigEl && rigEl.components && rigEl.components['aw-avatar'];
+    if (av && typeof av.setVisemes === 'function') {
+      av.setVisemes(visemes);
+    }
+  }
+
   AFRAME.registerComponent('aw-voice', {
     schema: {
       listen: { type: 'boolean', default: true },
@@ -324,6 +425,10 @@
       this._micGen = 0;
       this._localStream = null;
       this._audioCtx = null;
+      this._localLipSync = null;
+      this._localLipSyncCtx = null;
+      this._localLipSyncDirect = false;
+      this._lastLipSyncAt = 0;
       this._selectedPeerId = null;
       this._menuRegistered = false;
       this._lastFlushAt = 0;
@@ -463,6 +568,7 @@
       if (root.document && root.document.removeEventListener) {
         root.document.removeEventListener('visibilitychange', this._onVisibilityChange);
       }
+      this._detachLocalLipSync();
       this._peers.clear();
     },
 
@@ -475,6 +581,8 @@
         this._lastFlushAt = now;
         this._flushOutboxes();
       }
+
+      this._stepLipSync(now);
 
       if (this._peers.size === 0) return;
 
@@ -716,6 +824,7 @@
           self._pttHeld = false;
           self._syncMicTrackEnabled();
           if (self._listenEnabled) self._ensureAudioContext();
+          self._attachLocalLipSync(stream, null);
           self._syncVoiceConnections();
           self._emitVoiceChange();
           self._refreshMenu(false);
@@ -760,6 +869,7 @@
       this._micEnabled = false;
       this._pttHeld = false;
       this._lastError = '';
+      this._detachLocalLipSync();
       this._stopMediaStream(this._localStream);
       this._localStream = null;
 
@@ -1821,6 +1931,15 @@
         peer.sourceNode = source;
         peer.panner = panner;
         peer.gainNode = gain;
+        if (typeof ctx.createAnalyser === 'function') {
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = LIPSYNC_FFT_SIZE;
+          analyser.smoothingTimeConstant = LIPSYNC_SMOOTHING;
+          source.connect(analyser);
+          peer.lipSync = createLipSyncState(analyser, null);
+          peer.lipSyncCtx = ctx;
+          peer.lipSyncDirect = false;
+        }
       } catch (_e) {}
     },
 
@@ -1886,6 +2005,18 @@
       if (peer.gainNode && typeof peer.gainNode.disconnect === 'function') {
         try { peer.gainNode.disconnect(); } catch (_e) {}
       }
+      if (peer.lipSync) {
+        if (peer.lipSync.ownedSource && typeof peer.lipSync.ownedSource.disconnect === 'function') {
+          try { peer.lipSync.ownedSource.disconnect(); } catch (_e) {}
+        }
+        if (peer.lipSync.analyser && typeof peer.lipSync.analyser.disconnect === 'function') {
+          try { peer.lipSync.analyser.disconnect(); } catch (_e) {}
+        }
+        applyVisemesToRig(peer.rig, ZERO_VISEMES);
+        peer.lipSync = null;
+        peer.lipSyncCtx = null;
+        peer.lipSyncDirect = false;
+      }
       if (peer.audioEl) {
         try {
           if (typeof peer.audioEl.pause === 'function') peer.audioEl.pause();
@@ -1898,6 +2029,168 @@
       peer.audioEl = null;
       peer.audioPlayBlocked = false;
       peer.remoteStream = null;
+    },
+
+
+    _getLocalRig: function () {
+      if (root.document && typeof root.document.getElementById === 'function') {
+        const byId = root.document.getElementById('rig');
+        if (byId) return byId;
+      }
+      if (this.el && typeof this.el.querySelector === 'function') {
+        return this.el.querySelector('#rig') || this.el.querySelector('[aw-avatar]:not([data-aw-stand-proxy])');
+      }
+      return null;
+    },
+
+    _attachLocalLipSync: function (stream, existingCtx) {
+      this._detachLocalLipSync();
+      if (!stream) return false;
+      const ctx = existingCtx || this._ensureAudioContext();
+      if (!ctx || typeof ctx.createMediaStreamSource !== 'function' || typeof ctx.createAnalyser !== 'function') {
+        return false;
+      }
+      try {
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = LIPSYNC_FFT_SIZE;
+        analyser.smoothingTimeConstant = LIPSYNC_SMOOTHING;
+        source.connect(analyser);
+        this._localLipSync = createLipSyncState(analyser, source);
+        this._localLipSyncCtx = ctx;
+        return true;
+      } catch (_e) {
+        return false;
+      }
+    },
+
+    _detachLocalLipSync: function () {
+      if (this._localLipSync) {
+        if (this._localLipSync.ownedSource && typeof this._localLipSync.ownedSource.disconnect === 'function') {
+          try { this._localLipSync.ownedSource.disconnect(); } catch (_e) {}
+        }
+        if (this._localLipSync.analyser && typeof this._localLipSync.analyser.disconnect === 'function') {
+          try { this._localLipSync.analyser.disconnect(); } catch (_e) {}
+        }
+        this._localLipSync = null;
+      }
+      this._localLipSyncCtx = null;
+      this._localLipSyncDirect = false;
+      applyVisemesToRig(this._getLocalRig(), ZERO_VISEMES);
+    },
+
+    attachLocalLipSyncStream: function (stream, audioCtx) {
+      if (!stream) {
+        this._detachLocalLipSync();
+        return false;
+      }
+      const ok = this._attachLocalLipSync(stream, audioCtx || null);
+      this._localLipSyncDirect = ok;
+      return ok;
+    },
+
+    attachPeerLipSyncStream: function (peerId, stream, audioCtx) {
+      if (typeof peerId !== 'string' || !peerId) return false;
+      const peer = this._peers.get(peerId) || this._ensurePeer(peerId, null);
+      if (!peer) return false;
+      if (peer.lipSync) {
+        if (peer.lipSync.ownedSource && typeof peer.lipSync.ownedSource.disconnect === 'function') {
+          try { peer.lipSync.ownedSource.disconnect(); } catch (_e) {}
+        }
+        if (peer.lipSync.analyser && typeof peer.lipSync.analyser.disconnect === 'function') {
+          try { peer.lipSync.analyser.disconnect(); } catch (_e) {}
+        }
+        peer.lipSync = null;
+        peer.lipSyncCtx = null;
+        peer.lipSyncDirect = false;
+      }
+      if (!stream) {
+        applyVisemesToRig(peer.rig, ZERO_VISEMES);
+        return false;
+      }
+      const ctx = audioCtx || this._ensureAudioContext();
+      if (!ctx || typeof ctx.createMediaStreamSource !== 'function' || typeof ctx.createAnalyser !== 'function') {
+        return false;
+      }
+      try {
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = LIPSYNC_FFT_SIZE;
+        analyser.smoothingTimeConstant = LIPSYNC_SMOOTHING;
+        source.connect(analyser);
+        peer.lipSync = createLipSyncState(analyser, source);
+        peer.lipSyncCtx = ctx;
+        peer.lipSyncDirect = true;
+        return true;
+      } catch (_e) {
+        return false;
+      }
+    },
+
+    getLocalLipSyncLevel: function () {
+      return this._localLipSync ? this._localLipSync.level : 0;
+    },
+
+    getPeerLipSyncLevel: function (peerId) {
+      const peer = typeof peerId === 'string' ? this._peers.get(peerId) : null;
+      return (peer && peer.lipSync) ? peer.lipSync.level : 0;
+    },
+
+    _stepLipSync: function (now) {
+      if (now - this._lastLipSyncAt < LIPSYNC_INTERVAL_MS) return;
+      const dt = this._lastLipSyncAt > 0
+        ? Math.min(0.25, Math.max(0.01, (now - this._lastLipSyncAt) / 1000))
+        : (LIPSYNC_INTERVAL_MS / 1000);
+      this._lastLipSyncAt = now;
+
+      if (this._localLipSync) {
+        const localRig = this._getLocalRig();
+        const localActive = this._localLipSyncDirect || this.isTransmitting();
+        if (localActive) {
+          const sr = (this._localLipSyncCtx && this._localLipSyncCtx.sampleRate) || 48000;
+          const speaking = sampleLipSyncState(this._localLipSync, sr, dt);
+          if (speaking || this._localLipSync.active) {
+            applyVisemesToRig(localRig, speaking ? this._localLipSync.visemes : ZERO_VISEMES);
+            this._localLipSync.active = speaking;
+          }
+        } else if (this._localLipSync.active || this._localLipSync.level > 0) {
+          this._localLipSync.level = 0;
+          this._localLipSync.visemes.aa = 0;
+          this._localLipSync.visemes.ih = 0;
+          this._localLipSync.visemes.ou = 0;
+          this._localLipSync.visemes.ee = 0;
+          this._localLipSync.visemes.oh = 0;
+          this._localLipSync.active = false;
+          applyVisemesToRig(localRig, ZERO_VISEMES);
+        }
+      }
+
+      if (this._peers.size === 0) return;
+      const room = this._getRoom();
+      this._peers.forEach((peer, id) => {
+        if (!peer.lipSync) return;
+        if (!peer.rig && room && typeof room.rig === 'function') {
+          peer.rig = room.rig(id) || null;
+        }
+        const audible = peer.lipSyncDirect || (this._listenEnabled && !this.isBlocked(id) && !this.isMuted(id));
+        if (audible) {
+          const sr = (peer.lipSyncCtx && peer.lipSyncCtx.sampleRate) || 48000;
+          const speaking = sampleLipSyncState(peer.lipSync, sr, dt);
+          if (speaking || peer.lipSync.active) {
+            applyVisemesToRig(peer.rig, speaking ? peer.lipSync.visemes : ZERO_VISEMES);
+            peer.lipSync.active = speaking;
+          }
+        } else if (peer.lipSync.active || peer.lipSync.level > 0) {
+          peer.lipSync.level = 0;
+          peer.lipSync.visemes.aa = 0;
+          peer.lipSync.visemes.ih = 0;
+          peer.lipSync.visemes.ou = 0;
+          peer.lipSync.visemes.ee = 0;
+          peer.lipSync.visemes.oh = 0;
+          peer.lipSync.active = false;
+          applyVisemesToRig(peer.rig, ZERO_VISEMES);
+        }
+      });
     },
 
     _bindXrPtt: function () {
@@ -2272,4 +2565,10 @@
       });
     }
   });
+
+  if (root && typeof root === 'object') {
+    root.AWorldsVoice = Object.assign(root.AWorldsVoice || {}, {
+      computeVisemesFromSpectrum
+    });
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

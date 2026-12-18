@@ -713,17 +713,88 @@
   }
 
   function sanitizeOwnerLabel(rawOwner, fallback) {
+    const fb = fallback === undefined ? 'Visitor' : fallback;
     if (typeof rawOwner !== 'string') {
-      return fallback || 'Visitor';
+      return fb;
     }
     let cleaned = rawOwner.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
     if (!cleaned) {
-      return fallback || 'Visitor';
+      return fb;
     }
     if (cleaned.length > MAX_OWNER_LABEL_LENGTH) {
       cleaned = cleaned.slice(0, MAX_OWNER_LABEL_LENGTH - 1).trim() + '\u2026';
     }
     return cleaned;
+  }
+
+  function isPeerIdOwnerLabel(rawOwner, ownerId) {
+    if (typeof rawOwner !== 'string' || !rawOwner.trim()) return true;
+    const clean = rawOwner.trim();
+    if (!ownerId) return false;
+    return clean === ownerId || clean === ownerId.slice(0, 12);
+  }
+
+  function formatPortalDisplayUrl(portal) {
+    if (!portal) return '';
+    const origin = portal.origin || '';
+    const dp = portal.displayPath || '/';
+    if (!dp || dp === '/') return origin;
+    return origin + dp;
+  }
+
+  function isDefaultPortalTitle(rawTitle, urlCheck) {
+    if (typeof rawTitle !== 'string') return true;
+    const clean = rawTitle.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    if (!clean) return true;
+    const lower = clean.toLowerCase();
+    if (lower === 'portal') return true;
+    if (!urlCheck) return false;
+    const host = (urlCheck.hostname || '').toLowerCase();
+    const origin = (urlCheck.origin || '').toLowerCase();
+    const full = (urlCheck.url || '').toLowerCase();
+    const fullNoSlash = full.replace(/\/+$/, '');
+    const hostPath = host + ((urlCheck.displayPath && urlCheck.displayPath !== '/') ? urlCheck.displayPath.toLowerCase() : '');
+    return lower === host || lower === origin || lower === full || lower === fullNoSlash || lower === hostPath;
+  }
+
+  function decodeHtmlEntities(str) {
+    if (typeof str !== 'string' || !str) return '';
+    const named = {
+      amp: '&',
+      lt: '<',
+      gt: '>',
+      quot: '"',
+      apos: "'",
+      nbsp: ' ',
+      ndash: '\u2013',
+      mdash: '\u2014',
+      middot: '\u00b7'
+    };
+    return str.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, function (match, body) {
+      if (body[0] === '#') {
+        const code = body[1] === 'x' || body[1] === 'X'
+          ? parseInt(body.slice(2), 16)
+          : parseInt(body.slice(1), 10);
+        if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) {
+          try {
+            return String.fromCodePoint(code);
+          } catch {
+            return match;
+          }
+        }
+        return match;
+      }
+      const key = body.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(named, key) ? named[key] : match;
+    });
+  }
+
+  function extractHtmlTitle(html) {
+    if (typeof html !== 'string' || !html) return '';
+    const match = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+    if (!match || !match[1]) return '';
+    const decoded = decodeHtmlEntities(match[1]);
+    return sanitizeTitle(decoded, '');
   }
 
   function validateAudience(rawAudience, allowAnyoneHere, allowFriends) {
@@ -894,21 +965,14 @@
     ctx.textBaseline = 'middle';
 
     ctx.font = '600 36px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    let headline = data.title || 'Portal';
-    if (!data.isStatic) {
-      if (data.ownerLabel) {
-        headline = headline + ' \u00b7 ' + data.ownerLabel;
-      } else if (data.isShared && data.audienceLabel) {
-        headline = headline + ' \u00b7 ' + data.audienceLabel;
-      }
-    }
+    const headline = data.title || 'Portal';
     ctx.fillStyle = '#f5f9ff';
     ctx.fillText(truncateText(ctx, headline, boxW - 56), w * 0.5, padY + boxH * 0.35);
 
     ctx.font = data.subtitle
       ? '500 24px system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
       : '500 24px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    let subline = data.subtitle || data.origin || '';
+    let subline = data.subtitle || data.displayUrl || data.origin || '';
     if (!data.isStatic && data.expiringSoon && data.countdown) {
       subline = subline + ' \u00b7 ' + data.countdown;
     }
@@ -1475,6 +1539,7 @@
       this._remoteKeyToId = new Map();
       this._glbCache = new Map();
       this._vrProbeCache = new Map();
+      this._htmlTitleCache = new Map();
       this._activeFetches = new Set();
       this._gltfLoader = THREE && typeof THREE.GLTFLoader === 'function' ? new THREE.GLTFLoader() : null;
       this._textureLoader = THREE && typeof THREE.TextureLoader === 'function' ? new THREE.TextureLoader() : null;
@@ -1605,6 +1670,7 @@
       this._audienceAdapter = null;
       this._remoteKeyToId.clear();
       this._vrProbeCache.clear();
+      this._htmlTitleCache.clear();
       this._textureLoader = null;
 
       this._glbCache.forEach(function (entry) {
@@ -2055,7 +2121,10 @@
       }
 
       const title = sanitizeTitle(opts.title, urlCheck.hostname);
-      const ownerLabel = sanitizeOwnerLabel(opts.ownerLabel, ownerId.slice(0, 12));
+      const autoTitle = isDefaultPortalTitle(opts.title, urlCheck);
+      const ownerLabel = isPeerIdOwnerLabel(opts.ownerLabel, ownerId)
+        ? ''
+        : sanitizeOwnerLabel(opts.ownerLabel, '');
       const now = Date.now();
       const existingId = this._remoteKeyToId.get(remoteKey);
       const existing = existingId ? this._portals.get(existingId) : null;
@@ -2069,7 +2138,10 @@
         existing.origin = urlCheck.origin;
         existing.hostname = urlCheck.hostname;
         existing.displayPath = urlCheck.displayPath;
-        existing.title = title;
+        if (!autoTitle || changedDest || existing.autoTitle) {
+          existing.title = title;
+          existing.autoTitle = autoTitle;
+        }
         existing.ownerLabel = ownerLabel;
         existing.position = { x: pointCheck.point.x, y: pointCheck.point.y, z: pointCheck.point.z };
         existing.rotationY = rotY;
@@ -2097,6 +2169,9 @@
           this._clearPortalCustomModel(existing);
           this._resolveCustomPortalModel(existing);
         }
+        if ((changedOrigin || changedDest) && existing.autoTitle) {
+          this._resolvePortalTitle(existing);
+        }
         this._refreshPortalCard(existing, now);
         return { ok: true, portal: snapshotPortal(existing), updated: true };
       }
@@ -2111,6 +2186,7 @@
         hostname: urlCheck.hostname,
         displayPath: urlCheck.displayPath,
         title,
+        autoTitle,
         audience: opts.audience === 'friends' ? 'friends' : 'anyone-here',
         audienceLabel: opts.audience === 'friends' ? 'Friends' : 'Anyone here',
         ttl: ttlSec,
@@ -2207,6 +2283,7 @@
 
       if (opts.title !== undefined) {
         portal.title = sanitizeTitle(opts.title, portal.hostname);
+        portal.autoTitle = false;
       }
       if (opts.subtitle !== undefined) {
         portal.subtitle = sanitizeSubtitle(opts.subtitle);
@@ -2348,6 +2425,10 @@
       ttlSec = Math.max(10, ttlSec);
 
       const title = sanitizeTitle(opts.title, urlCheck.hostname);
+      const autoTitle = isDefaultPortalTitle(opts.title, urlCheck);
+      if (autoTitle) {
+        this._probeOriginVrCached(urlCheck.origin);
+      }
       const initialPoint = this._getDefaultPreviewPoint();
       const viewerPos = this._getViewerPosition();
       const baseYaw = Math.atan2(viewerPos.x - initialPoint.x, viewerPos.z - initialPoint.z);
@@ -2358,6 +2439,7 @@
         hostname: urlCheck.hostname,
         displayPath: urlCheck.displayPath,
         title,
+        autoTitle,
         color: opts.color || null,
         vr: normalizeVrOption(opts.vr),
         audience: audienceCheck.audience,
@@ -2448,6 +2530,7 @@
         hostname: state.hostname,
         displayPath: state.displayPath,
         title: state.title,
+        autoTitle: Boolean(state.autoTitle),
         color: state.color,
         vr: state.vr,
         audience: state.audience,
@@ -2505,6 +2588,7 @@
         hostname: urlCheck.hostname,
         displayPath: urlCheck.displayPath,
         title: sanitizeTitle(opts.title, urlCheck.hostname),
+        autoTitle: isDefaultPortalTitle(opts.title, urlCheck),
         color: opts.color || null,
         vr: normalizeVrOption(opts.vr),
         audience: audienceCheck.audience,
@@ -2968,20 +3052,6 @@
       this._preview = null;
     },
 
-    _getCurrentSiteGlbUrl: function () {
-      if (typeof window === 'undefined' || !window.location || !window.location.origin || window.location.origin === 'null') {
-        return null;
-      }
-      let candidate;
-      try {
-        candidate = new URL(PORTAL_GLB_PATH, window.location.origin).href;
-      } catch {
-        return null;
-      }
-      const check = this.validateUrl(candidate);
-      return check.ok ? check.url : null;
-    },
-
     _evictGlbCacheIfNeeded: function () {
       if (this._glbCache.size < PORTAL_GLB_CACHE_LIMIT) return;
       let oldestKey = null;
@@ -3252,23 +3322,41 @@
       }
     },
 
+    _evictHtmlTitleCacheIfNeeded: function () {
+      if (this._htmlTitleCache.size < VR_PROBE_CACHE_LIMIT) return;
+      let oldestKey = null;
+      let oldestAt = Infinity;
+      this._htmlTitleCache.forEach(function (entry, key) {
+        if (entry && entry.status !== 'loading' && (entry.at || 0) < oldestAt) {
+          oldestAt = entry.at || 0;
+          oldestKey = key;
+        }
+      });
+      if (oldestKey !== null) {
+        this._htmlTitleCache.delete(oldestKey);
+      }
+    },
+
     _probeOriginVrCached: function (origin) {
       const self = this;
       if (!origin || typeof fetch !== 'function') {
-        return Promise.resolve('unknown');
+        return Promise.resolve({ status: 'unknown', title: null });
       }
+
       const now = Date.now();
       const cached = this._vrProbeCache.get(origin);
       if (cached) {
-        if (cached.status === 'vr') {
-          cached.at = now;
-          return Promise.resolve('vr');
-        }
         if (cached.status === 'loading') {
           return cached.promise;
         }
-        if (cached.status === 'unknown' && now - cached.at < VR_PROBE_UNKNOWN_TTL_MS) {
-          return Promise.resolve('unknown');
+        if (cached.probed) {
+          if (cached.status === 'vr') {
+            cached.at = now;
+            return Promise.resolve({ status: 'vr', title: cached.title || null });
+          }
+          if (cached.status === 'unknown' && now - cached.at < VR_PROBE_UNKNOWN_TTL_MS) {
+            return Promise.resolve({ status: 'unknown', title: cached.title || null });
+          }
         }
       }
 
@@ -3276,11 +3364,11 @@
       try {
         probeUrl = new URL('/world.json', origin).href;
       } catch {
-        return Promise.resolve('unknown');
+        return Promise.resolve({ status: 'unknown', title: null });
       }
       const check = this.validateUrl(probeUrl);
       if (!check.ok) {
-        return Promise.resolve('unknown');
+        return Promise.resolve({ status: 'unknown', title: null });
       }
 
       this._evictVrProbeCacheIfNeeded();
@@ -3290,18 +3378,20 @@
         if (controller) self._activeFetches.add(controller);
 
         let settled = false;
-        const finish = function (status) {
+        const finish = function (status, title) {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
           if (controller) self._activeFetches.delete(controller);
+          const cleanTitle = typeof title === 'string' && title ? title : null;
           if (!self._destroyed) {
             const current = self._vrProbeCache.get(origin);
             const finalStatus = current && current.status === 'vr' ? 'vr' : status;
-            self._vrProbeCache.set(origin, { status: finalStatus, at: Date.now() });
-            resolve(finalStatus);
+            const finalTitle = cleanTitle || (current && current.title ? current.title : null);
+            self._vrProbeCache.set(origin, { status: finalStatus, title: finalTitle, probed: true, at: Date.now() });
+            resolve({ status: finalStatus, title: finalTitle });
           } else {
-            resolve(status);
+            resolve({ status, title: cleanTitle });
           }
         };
 
@@ -3309,7 +3399,7 @@
           if (controller) {
             try { controller.abort(); } catch {}
           }
-          finish('unknown');
+          finish('unknown', null);
         }, VR_PROBE_TIMEOUT_MS);
 
         const fetchOpts = { mode: 'cors', credentials: 'omit' };
@@ -3317,23 +3407,177 @@
 
         fetch(check.url, fetchOpts).then(function (res) {
           if (!res || res.status !== 200) {
-            finish('unknown');
+            finish('unknown', null);
             return null;
           }
           return res.json();
         }).then(function (data) {
           if (data && typeof data === 'object') {
-            finish('vr');
+            const rawName = typeof data.name === 'string' && data.name.trim()
+              ? data.name
+              : (typeof data.title === 'string' ? data.title : '');
+            const worldTitle = rawName ? sanitizeTitle(rawName, '') : null;
+            finish('vr', worldTitle);
           } else {
-            finish('unknown');
+            finish('unknown', null);
           }
         }).catch(function () {
-          finish('unknown');
+          finish('unknown', null);
         });
       });
 
-      this._vrProbeCache.set(origin, { status: 'loading', promise, at: now });
+      this._vrProbeCache.set(origin, {
+        status: 'loading',
+        title: cached && cached.title ? cached.title : null,
+        probed: false,
+        promise,
+        at: now
+      });
       return promise;
+    },
+
+    _probeHtmlTitleCached: function (targetUrl) {
+      const self = this;
+      if (!targetUrl || typeof fetch !== 'function') {
+        return Promise.resolve(null);
+      }
+
+      const check = this.validateUrl(targetUrl);
+      if (!check.ok) {
+        return Promise.resolve(null);
+      }
+      const key = check.url;
+      const now = Date.now();
+      const cached = this._htmlTitleCache.get(key);
+      if (cached) {
+        if (cached.status === 'loading') {
+          return cached.promise;
+        }
+        if (cached.title) {
+          cached.at = now;
+          return Promise.resolve(cached.title);
+        }
+        if (now - cached.at < VR_PROBE_UNKNOWN_TTL_MS) {
+          return Promise.resolve(null);
+        }
+      }
+
+      this._evictHtmlTitleCacheIfNeeded();
+
+      const promise = new Promise(function (resolve) {
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        if (controller) self._activeFetches.add(controller);
+
+        let settled = false;
+        const finish = function (title) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (controller) self._activeFetches.delete(controller);
+          const clean = typeof title === 'string' && title ? title : null;
+          if (!self._destroyed) {
+            self._htmlTitleCache.set(key, { status: 'done', title: clean, at: Date.now() });
+          }
+          resolve(clean);
+        };
+
+        const timer = setTimeout(function () {
+          if (controller) {
+            try { controller.abort(); } catch {}
+          }
+          finish(null);
+        }, VR_PROBE_TIMEOUT_MS);
+
+        const fetchOpts = { mode: 'cors', credentials: 'omit' };
+        if (controller) fetchOpts.signal = controller.signal;
+
+        fetch(key, fetchOpts).then(function (res) {
+          if (!res || !res.ok) {
+            finish(null);
+            return null;
+          }
+          const ctype = (res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-type') : '') || '';
+          if (ctype && !/html/i.test(ctype)) {
+            finish(null);
+            return null;
+          }
+          if (res.body && typeof res.body.getReader === 'function' && typeof TextDecoder === 'function') {
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let text = '';
+            const pump = function () {
+              return reader.read().then(function (chunk) {
+                if (settled) {
+                  try { reader.cancel(); } catch {}
+                  return null;
+                }
+                if (chunk && chunk.value) {
+                  text += decoder.decode(chunk.value, { stream: !chunk.done });
+                }
+                if (chunk.done || text.length >= 65536 || /<\/title>/i.test(text)) {
+                  try { reader.cancel(); } catch {}
+                  return text;
+                }
+                return pump();
+              });
+            };
+            return pump();
+          }
+          return res.text();
+        }).then(function (html) {
+          if (!html) {
+            finish(null);
+            return;
+          }
+          finish(extractHtmlTitle(html));
+        }).catch(function () {
+          finish(null);
+        });
+      });
+
+      this._htmlTitleCache.set(key, { status: 'loading', title: null, promise, at: now });
+      return promise;
+    },
+
+    _applyResolvedTitle: function (portal, title) {
+      if (!portal || !portal.autoTitle || !title) return;
+      const clean = sanitizeTitle(title, '');
+      if (!clean || isDefaultPortalTitle(clean, portal)) return;
+      portal.title = clean;
+      portal.autoTitle = false;
+      this._refreshPortalCard(portal, Date.now());
+      this._refreshOpenConfirmIfPortal(portal);
+      this._emit('aw-portal-updated', snapshotPortal(portal));
+    },
+
+    _resolvePortalTitle: function (portal) {
+      const self = this;
+      if (!portal || !portal.autoTitle) return;
+      const token = ++portal.titleProbeToken;
+      const targetOrigin = portal.origin;
+      const targetUrl = portal.url;
+
+      const tryHtmlFallback = function () {
+        if (self._destroyed || !self._portals.has(portal.id) || portal.titleProbeToken !== token) return;
+        if (!portal.autoTitle || portal.url !== targetUrl) return;
+        self._probeHtmlTitleCached(targetUrl).then(function (htmlTitle) {
+          if (self._destroyed || !self._portals.has(portal.id) || portal.titleProbeToken !== token) return;
+          if (!portal.autoTitle || portal.url !== targetUrl) return;
+          if (htmlTitle) {
+            self._applyResolvedTitle(portal, htmlTitle);
+          }
+        });
+      };
+
+      this._probeOriginVrCached(targetOrigin).then(function (meta) {
+        if (self._destroyed || !self._portals.has(portal.id) || portal.titleProbeToken !== token) return;
+        if (!portal.autoTitle || portal.origin !== targetOrigin) return;
+        if (meta && meta.title) {
+          self._applyResolvedTitle(portal, meta.title);
+        } else {
+          tryHtmlFallback();
+        }
+      });
     },
 
     _refreshOpenConfirmIfPortal: function (portal) {
@@ -3347,7 +3591,13 @@
     _markPortalVrConfirmed: function (portal) {
       if (!portal) return;
       if (portal.origin) {
-        this._vrProbeCache.set(portal.origin, { status: 'vr', at: Date.now() });
+        const existing = this._vrProbeCache.get(portal.origin);
+        this._vrProbeCache.set(portal.origin, {
+          status: 'vr',
+          title: existing && existing.title ? existing.title : null,
+          probed: Boolean(existing && existing.probed),
+          at: Date.now()
+        });
       }
       if (portal.vr === 'auto' && portal.vrStatus !== 'vr') {
         portal.vrStatus = 'vr';
@@ -3389,7 +3639,8 @@
       this._refreshOpenConfirmIfPortal(portal);
 
       const probedOrigin = portal.origin;
-      this._probeOriginVrCached(probedOrigin).then(function (status) {
+      this._probeOriginVrCached(probedOrigin).then(function (meta) {
+        const status = meta && meta.status ? meta.status : 'unknown';
         if (self._destroyed || !self._portals.has(portal.id) || portal.vrProbeToken !== token) return;
         if (portal.vr !== 'auto' || portal.origin !== probedOrigin) return;
         if (portal.vrStatus === 'vr' || portal.modelSource === 'destination') return;
@@ -3446,31 +3697,8 @@
         destUrl = null;
       }
 
-      const siteUrl = this._getCurrentSiteGlbUrl();
-
-      const trySiteFallback = function () {
-        if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
-        if (portal.preview) {
-          emitReady('procedural', null);
-          return;
-        }
-        if (!siteUrl || siteUrl === destUrl) {
-          emitReady('procedural', null);
-          return;
-        }
-        self._fetchGlbCached(siteUrl).then(function (siteEntry) {
-          if (self._destroyed || !self._portals.has(portal.id) || portal.modelToken !== token) return;
-          if (siteEntry && siteEntry.scene) {
-            self._mountPortalCustomModel(portal, siteEntry, 'site', siteUrl);
-            emitReady('site', siteUrl);
-          } else {
-            emitReady('procedural', null);
-          }
-        });
-      };
-
       if (!destUrl || portal.vr === 'false') {
-        trySiteFallback();
+        emitReady('procedural', null);
         return;
       }
 
@@ -3481,7 +3709,7 @@
           self._markPortalVrConfirmed(portal);
           emitReady('destination', destUrl);
         } else {
-          trySiteFallback();
+          emitReady('procedural', null);
         }
       });
     },
@@ -3601,6 +3829,8 @@
         hostname: cfg.hostname,
         displayPath: cfg.displayPath,
         title: cfg.title,
+        autoTitle: Boolean(cfg.autoTitle),
+        titleProbeToken: 0,
         subtitle: cfg.subtitle || '',
         color: palette.primary,
         palette,
@@ -3667,6 +3897,9 @@
 
       this._portals.set(id, portal);
       this._initPortalVrStatus(portal);
+      if (portal.autoTitle) {
+        this._resolvePortalTitle(portal);
+      }
       if (portal.preview) {
         this._loadPortalPreview(portal);
       }
@@ -3722,11 +3955,9 @@
       drawPortalNameplate(portal.cardTex.ctx, 768, 176, {
         title: portal.title,
         subtitle: portal.subtitle || '',
+        displayUrl: formatPortalDisplayUrl(portal),
         origin: portal.origin,
         isStatic: Boolean(portal.isStatic),
-        ownerLabel: portal.isRemote && portal.ownerLabel ? portal.ownerLabel : null,
-        audienceLabel: portal.audienceLabel,
-        isShared,
         isSelected,
         accent,
         countdown: portal.isStatic ? '' : formatCountdown(rem),

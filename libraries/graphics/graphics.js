@@ -534,7 +534,7 @@
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
       blending: THREE.AdditiveBlending,
       uniforms: {
         uColor: { value: col },
@@ -561,12 +561,16 @@
         'varying vec3 vNormalV;',
         'varying vec3 vViewPos;',
         'void main() {',
+        '  float camDist = length(vViewPos);',
+        '  float nearFade = smoothstep(0.95, 2.85, camDist);',
+        '  if (nearFade < 0.005) discard;',
         '  vec3 n = normalize(vNormalV);',
-        '  vec3 v = normalize(vViewPos);',
-        '  float edge = pow(abs(dot(n, v)), 1.45);',
+        '  vec3 v = vViewPos / max(camDist, 0.0001);',
+        '  float ndotv = max(0.0, dot(n, v));',
+        '  float edge = pow(ndotv, 2.2);',
         '  float topFade = smoothstep(1.0, 0.65, vUv.y);',
         '  float botFade = smoothstep(0.0, 0.35, vUv.y);',
-        '  float alpha = topFade * botFade * edge * uOpacity * uScale;',
+        '  float alpha = topFade * botFade * edge * nearFade * uOpacity * uScale;',
         '  if (alpha < 0.002) discard;',
         '  gl_FragColor = vec4(uColor, alpha);',
         '}'
@@ -1069,6 +1073,14 @@
     const tmpPos = new THREE.Vector3();
     const tmpLightSpace = new THREE.Vector3();
     const tmpInvLight = new THREE.Matrix4();
+    const tmpShadowPos = new THREE.Vector3();
+    let parallaxSuspended = false;
+    let shadowDirty = true;
+    let lastShadowRefreshMs = -Infinity;
+    let lastAvatarScanMs = -Infinity;
+    let trackedAvatars = [];
+    const trackedAvatarPositions = new WeakMap();
+    let warmScheduled = false;
 
     function getRenderer() {
       return sceneEl && sceneEl.renderer ? sceneEl.renderer : null;
@@ -1136,7 +1148,11 @@
       renderer.shadowMap.enabled = anyShadows;
       if (anyShadows) {
         renderer.shadowMap.type = resolveShadowType(currentPreset.shadowType);
+        renderer.shadowMap.autoUpdate = false;
         renderer.shadowMap.needsUpdate = true;
+        shadowDirty = true;
+      } else {
+        renderer.shadowMap.autoUpdate = false;
       }
       if (shadowModeChanged && sceneEl && sceneEl.object3D) {
         sceneEl.object3D.traverse(function (obj) {
@@ -1240,10 +1256,55 @@
     }
 
     function applyParallaxEntryTier(entry) {
-      const enabled = currentPreset.parallax;
+      const enabled = currentPreset.parallax && !parallaxSuspended;
       entry.uniforms.uAwPomScale.value = enabled ? entry.baseScale : 0.0;
       entry.uniforms.uAwPomSteps.value = enabled ? currentPreset.parallaxSteps : 0.0;
       entry.uniforms.uAwPomSelfShadow.value = enabled && currentPreset.parallaxSelfShadow ? entry.baseSelfShadow : 0.0;
+    }
+
+    function setParallaxSuspended(suspended) {
+      const next = Boolean(suspended);
+      if (next === parallaxSuspended) return;
+      parallaxSuspended = next;
+      for (let i = 0; i < parallaxEntries.length; i += 1) {
+        const entry = parallaxEntries[i];
+        const enabled = currentPreset.parallax && !parallaxSuspended;
+        entry.uniforms.uAwPomScale.value = enabled ? entry.baseScale : 0.0;
+      }
+    }
+
+    function invalidateShadows() {
+      shadowDirty = true;
+    }
+
+    function scheduleShaderWarm() {
+      if (disposed || warmScheduled) return;
+      const renderer = getRenderer();
+      if (!renderer || typeof renderer.compileAsync !== 'function') return;
+      if (!renderer.extensions || !renderer.extensions.has('KHR_parallel_shader_compile')) return;
+      if (!sceneEl || !sceneEl.object3D || !sceneEl.camera) return;
+      warmScheduled = true;
+      const runWarm = function () {
+        warmScheduled = false;
+        if (disposed) return;
+        const r = getRenderer();
+        if (!r || typeof r.compileAsync !== 'function' || !sceneEl || !sceneEl.object3D || !sceneEl.camera) return;
+        if (r.xr && r.xr.isPresenting) return;
+        try {
+          const maybePromise = r.compileAsync(sceneEl.object3D, sceneEl.camera);
+          if (maybePromise && typeof maybePromise.catch === 'function') {
+            maybePromise.catch(function () {});
+          }
+        } catch (_err) {}
+        if (typeof window !== 'undefined' && window.AWorldsAvatar && window.AWorldsAvatar.mirrors && typeof window.AWorldsAvatar.mirrors.compileForMirror === 'function') {
+          window.AWorldsAvatar.mirrors.compileForMirror(sceneEl, sceneEl.object3D);
+        }
+      };
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(runWarm);
+      } else {
+        setTimeout(runWarm, 0);
+      }
     }
 
     function applyVolumetricsTier() {
@@ -1335,6 +1396,8 @@
       refreshMirrors();
       refreshSpringBones();
       refreshMToon();
+      shadowDirty = true;
+      scheduleShaderWarm();
     }
 
     function setQuality(tier, opts) {
@@ -1532,17 +1595,22 @@
     }
 
     function tick(timeMs) {
-      const sec = (timeMs || 0) * 0.001;
+      const now = Number.isFinite(timeMs) ? timeMs : 0;
+      const sec = now * 0.001;
       for (let i = 0; i < animatedTimes.length; i += 1) {
         animatedTimes[i].value = sec;
       }
+      let anyCastShadow = false;
       for (let i = 0; i < shadowRigs.length; i += 1) {
         const rig = shadowRigs[i];
         if (!rig.light.castShadow) continue;
+        anyCastShadow = true;
         let targetObj = rig.followTarget;
         if (rig.followSelector) {
-          const el = sceneEl && sceneEl.querySelector(rig.followSelector);
-          targetObj = el ? el.object3D : null;
+          if (!rig._cachedFollowEl || !rig._cachedFollowEl.isConnected) {
+            rig._cachedFollowEl = sceneEl && sceneEl.querySelector(rig.followSelector);
+          }
+          targetObj = rig._cachedFollowEl ? rig._cachedFollowEl.object3D : null;
         } else if (targetObj && targetObj.object3D) {
           targetObj = targetObj.object3D;
         }
@@ -1550,6 +1618,10 @@
 
         targetObj.getWorldPosition(tmpPos);
         tmpPos.y = rig.anchorY;
+
+        const prevX = rig.light.target.position.x;
+        const prevY = rig.light.target.position.y;
+        const prevZ = rig.light.target.position.z;
 
         rig.light.target.position.copy(tmpPos);
         rig.light.position.copy(tmpPos).addScaledVector(rig.dir, rig.dist);
@@ -1568,6 +1640,42 @@
 
         rig.light.target.position.copy(tmpPos);
         rig.light.position.copy(tmpPos).addScaledVector(rig.dir, rig.dist);
+        if (
+          Math.abs(tmpPos.x - prevX) > 1e-4 ||
+          Math.abs(tmpPos.y - prevY) > 1e-4 ||
+          Math.abs(tmpPos.z - prevZ) > 1e-4
+        ) {
+          shadowDirty = true;
+        }
+      }
+      if (anyCastShadow && !cfg.preserveUnlit && currentPreset.shadows) {
+        const renderer = getRenderer();
+        if (renderer && renderer.shadowMap && renderer.shadowMap.enabled) {
+          if (sceneEl && now - lastAvatarScanMs >= 1000) {
+            lastAvatarScanMs = now;
+            trackedAvatars = Array.from(sceneEl.querySelectorAll('[aw-avatar]'));
+          }
+          for (let i = 0; i < trackedAvatars.length; i += 1) {
+            const el = trackedAvatars[i];
+            if (!el || !el.isConnected || !el.object3D || !el.object3D.visible) continue;
+            el.object3D.getWorldPosition(tmpShadowPos);
+            let prev = trackedAvatarPositions.get(el);
+            if (!prev) {
+              prev = tmpShadowPos.clone();
+              trackedAvatarPositions.set(el, prev);
+              shadowDirty = true;
+            } else if (prev.distanceToSquared(tmpShadowPos) > 1e-4) {
+              prev.copy(tmpShadowPos);
+              shadowDirty = true;
+            }
+          }
+          const minInterval = currentPreset.shadowMapSize >= 4096 ? 40 : 25;
+          if (shadowDirty && now - lastShadowRefreshMs >= minInterval) {
+            renderer.shadowMap.needsUpdate = true;
+            shadowDirty = false;
+            lastShadowRefreshMs = now;
+          }
+        }
       }
     }
 
@@ -1586,10 +1694,20 @@
       }
     }
 
+    function onShadowInvalidatingEvent() {
+      if (!disposed) {
+        shadowDirty = true;
+        lastAvatarScanMs = -Infinity;
+      }
+    }
+
     function dispose() {
       disposed = true;
       if (sceneEl && typeof sceneEl.removeEventListener === 'function') {
         sceneEl.removeEventListener('aw-client-change', onClientChange);
+        sceneEl.removeEventListener('aw-avatar-loaded', onShadowInvalidatingEvent);
+        sceneEl.removeEventListener('aw-portal-placed', onShadowInvalidatingEvent);
+        sceneEl.removeEventListener('aw-portal-dismissed', onShadowInvalidatingEvent);
       }
       if (envRT) {
         envRT.dispose();
@@ -1654,6 +1772,9 @@
       registerParticles,
       applyShadowFlags,
       refreshMirrors,
+      setParallaxSuspended,
+      invalidateShadows,
+      warmShaders: scheduleShaderWarm,
       applyAll,
       tick,
       dispose,
@@ -1668,6 +1789,9 @@
 
     if (sceneEl && typeof sceneEl.addEventListener === 'function') {
       sceneEl.addEventListener('aw-client-change', onClientChange);
+      sceneEl.addEventListener('aw-avatar-loaded', onShadowInvalidatingEvent);
+      sceneEl.addEventListener('aw-portal-placed', onShadowInvalidatingEvent);
+      sceneEl.addEventListener('aw-portal-dismissed', onShadowInvalidatingEvent);
     }
 
     return api;

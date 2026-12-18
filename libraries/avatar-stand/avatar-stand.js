@@ -545,6 +545,7 @@
         this._proxyRightEl = null;
         this._proxyPos = new THREE.Vector3(0, 0, DEFAULT_PROXY_Z);
         this._loadState = 'idle';
+        this._compileToken = 0;
         this._avatarFormat = 'none';
         this._avatarBoneCount = 0;
         this._wearing = false;
@@ -703,6 +704,7 @@
       },
 
       _resetLoadState: function () {
+        this._compileToken = (this._compileToken || 0) + 1;
         if (this._coordinator) {
           this._coordinator.finishLoad(this);
         }
@@ -770,17 +772,32 @@
         if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
         if (this._loadState !== 'loading') return;
         const detail = (evt && evt.detail) || {};
-        if (detail.isFallback || (this.data.src && detail.format === 'robot')) {
-          this._loadState = 'error';
-        } else {
-          this._loadState = 'ready';
-        }
         this._avatarFormat = detail.format || 'none';
         this._avatarBoneCount = detail.boneCount || 0;
-        this._redrawPlaque();
-        if (this._coordinator) {
-          this._coordinator.finishLoad(this);
-          if (this.data.preload) this._coordinator.reportProgress();
+        const finish = () => {
+          this._redrawPlaque();
+          if (this._coordinator) {
+            this._coordinator.finishLoad(this);
+            if (this.data.preload) this._coordinator.reportProgress();
+          }
+        };
+        if (detail.isFallback || (this.data.src && detail.format === 'robot')) {
+          this._loadState = 'error';
+          finish();
+          return;
+        }
+        const token = ++this._compileToken;
+        const compileFn = this._mirrors && this._mirrors.compileForMirror;
+        const proxyObj = this._proxyEl && this._proxyEl.object3D;
+        if (typeof compileFn === 'function' && proxyObj) {
+          compileFn(this.el.sceneEl, proxyObj).then(() => {
+            if (this._compileToken !== token || this._loadState !== 'loading' || !this.el.isConnected) return;
+            this._loadState = 'ready';
+            finish();
+          });
+        } else {
+          this._loadState = 'ready';
+          finish();
         }
       },
 

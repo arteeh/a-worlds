@@ -52,7 +52,7 @@ Sites that do not load this script keep Phase 1 `Only me` personal portals uncha
 | `maxMessageBytes` | `int` | `14000` | Outbound JSON payload byte budget (kept safely under the 16 KiB WebRTC channel cap). |
 | `retryDelayMs` | `number` | `250` | Base retry backoff (ms) when `AWorldsRoom.send()` signals backpressure (`false`). |
 | `maxRetries` | `int` | `6` | Maximum backpressure retries per queued message. |
-| `ownerLabel` | `string` | `''` | Optional display label sent with shared portals (falls back to short peer ID). |
+| `ownerLabel` | `string` | `''` | Optional human display label sent with shared portals (empty by default; never falls back to a raw peer ID). |
 
 ## Room contract (`window.AWorldsRoom`)
 

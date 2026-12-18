@@ -6,12 +6,10 @@ There are no forced polygon budgets, material rules, or registration steps — p
 
 ## How portals are resolved
 
-When a visitor places a portal to `https://destination.example/some/page`, `aw-portals` renders its built-in procedural light portal immediately so placement feels instant, and resolves a custom model asynchronously in three tiers:
+When a visitor places a portal to `https://destination.example/some/page`, `aw-portals` renders its built-in procedural light portal immediately so placement feels instant, and resolves a custom model asynchronously in two tiers:
 
 1. **Destination site's `/portal.glb`** — Fetches `https://destination.example/portal.glb` over HTTPS (`mode: 'cors'`, cached per origin for the session).
-2. **Explicit `preview` image (static portals)** — If the destination does not host `/portal.glb` and a static `aw-portal` specifies `preview`, keeps the preview-framed procedural oval instead of substituting the current site's generic `/portal.glb`.
-3. **Current site's `/portal.glb`** — Otherwise falls back to the current site's own `/portal.glb` so a world can give unknown destinations a house style.
-4. **Built-in procedural portal** — If neither exists (or when `model: procedural` is set), keeps the built-in procedural light portal: a `1.85 m × 2.5 m` vertical oval with a braided glowing light rim, animated dimensional interior vortex (or crisp destination preview framed by the glowing border), ground light pool, orbiting and rising energy sparks, and a vibrant palette.
+2. **Built-in procedural portal** — If the destination does not host `/portal.glb` (or when `model: procedural` or `vr: false` is set), keeps the built-in procedural light portal: a `1.85 m × 2.5 m` vertical oval with a braided glowing light rim, animated dimensional interior vortex (or crisp destination `preview` image when provided on a static portal), ground light pool, orbiting and rising energy sparks, and a vibrant palette. Portals never fall back to the current site's `/portal.glb`.
 
 If a custom `/portal.glb` succeeds, it crossfades smoothly into place while retaining the standard walk-through trigger volume, floating destination nameplate (always showing the real destination origin), and diegetic delete/hide selection on user-placed portals.
 

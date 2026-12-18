@@ -1888,6 +1888,7 @@
     '  IncidentLight directLight;',
     '  #if NUM_DIR_LIGHTS > 0',
     '    DirectionalLight directionalLight;',
+    '    float dirShadow;',
     '    #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0',
     '      DirectionalLightShadow directionalLightShadow;',
     '    #endif',
@@ -1895,7 +1896,7 @@
     '    for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {',
     '      directionalLight = directionalLights[ i ];',
     '      getDirectionalLightInfo( directionalLight, directLight );',
-    '      float dirShadow = 1.0;',
+    '      dirShadow = 1.0;',
     '      #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )',
     '        directionalLightShadow = directionalLightShadows[ i ];',
     '        dirShadow = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;',
@@ -1906,6 +1907,7 @@
     '  #endif',
     '  #if NUM_POINT_LIGHTS > 0',
     '    PointLight pointLight;',
+    '    float ptShadow;',
     '    #if defined( USE_SHADOWMAP ) && NUM_POINT_LIGHT_SHADOWS > 0',
     '      PointLightShadow pointLightShadow;',
     '    #endif',
@@ -1913,7 +1915,7 @@
     '    for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {',
     '      pointLight = pointLights[ i ];',
     '      getPointLightInfo( pointLight, geometryPosition, directLight );',
-    '      float ptShadow = 1.0;',
+    '      ptShadow = 1.0;',
     '      #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS ) && ( defined( SHADOWMAP_TYPE_PCF ) || defined( SHADOWMAP_TYPE_BASIC ) )',
     '        pointLightShadow = pointLightShadows[ i ];',
     '        ptShadow = ( directLight.visible && receiveShadow ) ? getPointShadow( pointShadowMap[ i ], pointLightShadow.shadowMapSize, pointLightShadow.shadowIntensity, pointLightShadow.shadowBias, pointLightShadow.shadowRadius, vPointShadowCoord[ i ], pointLightShadow.shadowCameraNear, pointLightShadow.shadowCameraFar ) : 1.0;',
@@ -1924,6 +1926,7 @@
     '  #endif',
     '  #if NUM_SPOT_LIGHTS > 0',
     '    SpotLight spotLight;',
+    '    float spShadow;',
     '    #if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0',
     '      SpotLightShadow spotLightShadow;',
     '    #endif',
@@ -1931,7 +1934,7 @@
     '    for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {',
     '      spotLight = spotLights[ i ];',
     '      getSpotLightInfo( spotLight, geometryPosition, directLight );',
-    '      float spShadow = 1.0;',
+    '      spShadow = 1.0;',
     '      #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS )',
     '        spotLightShadow = spotLightShadows[ i ];',
     '        spShadow = ( directLight.visible && receiveShadow ) ? getShadow( spotShadowMap[ i ], spotLightShadow.shadowMapSize, spotLightShadow.shadowIntensity, spotLightShadow.shadowBias, spotLightShadow.shadowRadius, vSpotLightCoord[ i ] ) : 1.0;',
@@ -5799,6 +5802,26 @@
 
           this._applyScale();
 
+          const sceneEl = this.el.sceneEl;
+          if (sceneEl && sceneEl.renderer && sceneEl.camera && this._modelRoot) {
+            const hasParallel = Boolean(
+              typeof sceneEl.renderer.compileAsync === 'function' &&
+              sceneEl.renderer.extensions &&
+              sceneEl.renderer.extensions.has('KHR_parallel_shader_compile')
+            );
+            if (hasParallel) {
+              try {
+                const warm = sceneEl.renderer.compileAsync(this._modelRoot, sceneEl.camera, sceneEl.object3D);
+                if (warm && typeof warm.catch === 'function') {
+                  warm.catch(function () {});
+                }
+              } catch (_err) {}
+            }
+            if (mirrors && typeof mirrors.compileForMirror === 'function') {
+              mirrors.compileForMirror(sceneEl, this._modelRoot);
+            }
+          }
+
           this.el.emit('aw-avatar-loaded', {
             src,
             format: this._format,
@@ -6808,6 +6831,8 @@
         all: new Set(),
         blur,
         scratch: new THREE.WebGLRenderTarget(256, 256, { depthBuffer: false, type: rtType }),
+        liveTargets: [],
+        rtType,
         camera: new THREE.PerspectiveCamera(),
         frustum: new THREE.Frustum(),
         matrix: new THREE.Matrix4(),
@@ -6833,8 +6858,8 @@
       }
       state.all.add(owner);
       owner._mirrorState = state;
-      const rtType = state.scratch.texture.type;
-      owner._renderTarget = new THREE.WebGLRenderTarget(1, 1, { type: rtType });
+      const rtType = state.rtType;
+      owner._renderTarget = null;
       owner._backdropTarget = new THREE.WebGLRenderTarget(256, 256, { type: rtType });
       owner._needsBackdrop = true;
       owner._live = false;
@@ -6878,11 +6903,27 @@
       });
     }
 
+    function acquireLiveTarget(state, rank, width, height) {
+      const idx = Math.max(0, rank | 0);
+      let rt = state.liveTargets[idx];
+      if (!rt) {
+        rt = new THREE.WebGLRenderTarget(width, height, { type: state.rtType });
+        state.liveTargets[idx] = rt;
+      } else if (Math.abs(rt.width - width) > 4 || Math.abs(rt.height - height) > 4) {
+        rt.setSize(width, height);
+      }
+      return rt;
+    }
+
     function disposeMirror(owner) {
       const state = owner._mirrorState;
       if (!state) return;
       state.all.delete(owner);
       if (!state.all.size) {
+        for (let i = 0; i < state.liveTargets.length; i++) {
+          if (state.liveTargets[i]) state.liveTargets[i].dispose();
+        }
+        state.liveTargets.length = 0;
         state.scratch.dispose();
         state.blur.material.dispose();
         state.blur.geometry.dispose();
@@ -6891,7 +6932,6 @@
       owner._mirrorState = null;
       owner._backdropTarget.dispose();
       owner._backdropTarget = null;
-      owner._renderTarget.dispose();
       owner._renderTarget = null;
     }
 
@@ -6912,7 +6952,13 @@
       if (viewport) owner._savedViewport.copy(viewport);
       else renderer.getCurrentViewport(owner._savedViewport);
       const proxy = owner._proxyEl && owner._proxyEl.object3D;
+      const gfxCtrl = typeof window !== 'undefined' && window.AWorldsGraphics && typeof window.AWorldsGraphics.getController === 'function'
+        ? window.AWorldsGraphics.getController(owner.el.sceneEl)
+        : null;
       setMirrorRendering(true);
+      if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+        gfxCtrl.setParallaxSuspended(true);
+      }
       try {
         renderer.xr.enabled = false;
         renderer.shadowMap.autoUpdate = false;
@@ -6967,6 +7013,9 @@
         for (const [u, mix, ready] of surfaces) {
           u.uLiveMix.value = mix;
           u.uBackdropReady.value = ready;
+        }
+        if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+          gfxCtrl.setParallaxSuspended(false);
         }
         setMirrorRendering(false);
         renderer.xr.enabled = xr;
@@ -7061,11 +7110,12 @@
         const mix = uniforms.uLiveMix;
         if (owner._live) {
           owner._lastLiveTime = time;
-        } else if (uniforms.tDiffuse.value && time - owner._lastLiveTime > 3000) {
+          mix.value = Math.min(1, mix.value + step);
+        } else {
+          owner._renderTarget = null;
           uniforms.tDiffuse.value = null;
-          owner._renderTarget.setSize(1, 1);
+          mix.value = 0;
         }
-        mix.value = owner._live ? Math.min(1, mix.value + step) : 0;
       }
       if (capture && !first) captureBackdrop(capture);
     }
@@ -7092,7 +7142,7 @@
     }
 
     function renderReflection(renderer, scene, camera) {
-      if (!this._live || mirrorRenderingActive || !this._mirrorMesh || !this._renderTarget) {
+      if (!this._live || mirrorRenderingActive || !this._mirrorMesh || !this._mirrorState) {
         return;
       }
 
@@ -7190,11 +7240,13 @@
       const ratio = Math.min(1, side / Math.max(w, h));
       const width = Math.max(1, Math.round(w * ratio));
       const height = Math.max(1, Math.round(h * ratio));
-      const target = this._renderTarget;
-      if (Math.abs(target.width - width) > 2 || Math.abs(target.height - height) > 2) {
-        target.setSize(width, height);
+      const target = acquireLiveTarget(this._mirrorState, this._liveRank || 0, width, height);
+      this._renderTarget = target;
+      if (!cropToGlass(this, vCam, target)) {
+        this._mirrorMesh.material.uniforms.tDiffuse.value = null;
+        this._mirrorMesh.material.uniforms.uLiveMix.value = 0;
+        return;
       }
-      if (!cropToGlass(this, vCam, target)) return;
       mirrorPass(this, renderer, scene, vCam, false, viewport);
     }
 
@@ -7281,8 +7333,122 @@
       }
     }
 
+    function collectObjectTextures(object3D) {
+      const found = [];
+      const seen = new Set();
+      const addTex = function (t) {
+        if (t && t.isTexture && !seen.has(t)) {
+          seen.add(t);
+          found.push(t);
+        }
+      };
+      object3D.traverse(function (obj) {
+        if (!obj || !obj.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (!m) continue;
+          addTex(m.map);
+          addTex(m.normalMap);
+          addTex(m.roughnessMap);
+          addTex(m.metalnessMap);
+          addTex(m.emissiveMap);
+          addTex(m.aoMap);
+          addTex(m.alphaMap);
+          addTex(m.bumpMap);
+          if (m.uniforms) {
+            const keys = Object.keys(m.uniforms);
+            for (let k = 0; k < keys.length; k++) {
+              const u = m.uniforms[keys[k]];
+              if (u && u.value) addTex(u.value);
+            }
+          }
+        }
+      });
+      return found;
+    }
+
+    function warmObjectTextures(renderer, object3D) {
+      if (!renderer || typeof renderer.initTexture !== 'function' || !object3D) {
+        return Promise.resolve();
+      }
+      const list = collectObjectTextures(object3D);
+      if (list.length === 0) return Promise.resolve();
+      return new Promise(function (resolve) {
+        let idx = 0;
+        const step = function () {
+          const end = Math.min(list.length, idx + 2);
+          for (; idx < end; idx++) {
+            try {
+              renderer.initTexture(list[idx]);
+            } catch (_err) {}
+          }
+          if (idx >= list.length) {
+            resolve();
+            return;
+          }
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(step);
+          } else {
+            setTimeout(step, 0);
+          }
+        };
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(step);
+        } else {
+          step();
+        }
+      });
+    }
+
+    function compileForMirror(sceneEl, object3D) {
+      const state = mirrorScenes.get(sceneEl);
+      const renderer = sceneEl && sceneEl.renderer;
+      const camera = sceneEl && sceneEl.camera;
+      if (!state || !renderer || !camera || !object3D) {
+        return Promise.resolve();
+      }
+      const hasParallel = Boolean(
+        typeof renderer.compileAsync === 'function' &&
+        renderer.extensions &&
+        renderer.extensions.has('KHR_parallel_shader_compile')
+      );
+      let compilePromise = Promise.resolve();
+      if (hasParallel) {
+        const prevTarget = renderer.getRenderTarget();
+        const prevXr = renderer.xr ? renderer.xr.enabled : false;
+        const prevLayers = camera.layers.mask;
+        const gfxCtrl = typeof window !== 'undefined' && window.AWorldsGraphics && typeof window.AWorldsGraphics.getController === 'function'
+          ? window.AWorldsGraphics.getController(sceneEl)
+          : null;
+        try {
+          if (renderer.xr) renderer.xr.enabled = false;
+          camera.layers.enable(0);
+          camera.layers.enable(THIRD_PERSON_LAYER_DEFAULT);
+          if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+            gfxCtrl.setParallaxSuspended(true);
+          }
+          renderer.setRenderTarget(state.scratch);
+          compilePromise = renderer.compileAsync(object3D, camera, sceneEl.object3D);
+        } catch (_err) {
+          compilePromise = Promise.resolve();
+        } finally {
+          if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+            gfxCtrl.setParallaxSuspended(false);
+          }
+          camera.layers.mask = prevLayers;
+          if (renderer.xr) renderer.xr.enabled = prevXr;
+          renderer.setRenderTarget(prevTarget);
+        }
+      }
+      const safeCompile = compilePromise && typeof compilePromise.catch === 'function'
+        ? compilePromise.catch(function () {})
+        : Promise.resolve();
+      return Promise.all([safeCompile, warmObjectTextures(renderer, object3D)]).then(function () {});
+    }
+
     Object.assign(mirrors, {
-      initMirror, createMirrorMaterial, disposeMirror, tickMirrors, renderReflection, recaptureBackdrop, setBudget, getStats, recaptureAll, mergeStaticBoxGeometries
+      initMirror, createMirrorMaterial, disposeMirror, tickMirrors, renderReflection, recaptureBackdrop, setBudget, getStats, recaptureAll, compileForMirror, mergeStaticBoxGeometries
     });
 
     function mergeStaticBoxGeometries(parts) {

@@ -176,6 +176,7 @@
       this._onPeerBlock = function (evt) { self._handlePeerBlock(evt && evt.detail); };
       this._onPeerMessage = function (evt) { self._handlePeerMessage(evt && evt.detail); };
       this._onPortalPlaced = function (evt) { self._handlePortalPlaced(evt && evt.detail); };
+      this._onPortalUpdated = function (evt) { self._handlePortalUpdated(evt && evt.detail); };
       this._onPortalCancel = function () { self._rememberOnConfirm = false; self._resetNextAudience(); };
       this._onMenuClosed = function (evt) {
         if (!evt.detail?.open) self._destination = null;
@@ -202,6 +203,7 @@
       this.el.addEventListener('aw-peer-message', this._onPeerMessage);
       this.el.addEventListener('aw-menu-change', this._onMenuClosed);
       this.el.addEventListener('aw-portal-placed', this._onPortalPlaced);
+      this.el.addEventListener('aw-portal-updated', this._onPortalUpdated);
       this.el.addEventListener('aw-portal-placement-cancel', this._onPortalCancel);
       this.el.addEventListener('aw-portal-dismissed', this._onPortalDismissed);
       this.el.addEventListener('componentinitialized', this._onComponentInitialized);
@@ -233,6 +235,7 @@
       this.el.removeEventListener('aw-peer-message', this._onPeerMessage);
       this.el.removeEventListener('aw-menu-change', this._onMenuClosed);
       this.el.removeEventListener('aw-portal-placed', this._onPortalPlaced);
+      this.el.removeEventListener('aw-portal-updated', this._onPortalUpdated);
       this.el.removeEventListener('aw-portal-placement-cancel', this._onPortalCancel);
       this.el.removeEventListener('aw-portal-dismissed', this._onPortalDismissed);
       this.el.removeEventListener('componentinitialized', this._onComponentInitialized);
@@ -805,6 +808,19 @@
       this._emitChange();
     },
 
+    _handlePortalUpdated: function (detail) {
+      if (!detail || detail.isStatic || detail.isRemote || !detail.id) return;
+      const snap = this._localShared.get(detail.id);
+      if (!snap) return;
+      const nextTitle = sanitizeShortString(detail.title, 64);
+      if (!nextTitle || nextTitle === snap.title) return;
+      snap.title = nextTitle;
+      this._broadcastUpsert(detail.id);
+      if (snap.audience === 'anyone-here') {
+        this._publishLocalToRelay(detail.id);
+      }
+    },
+
     _handlePortalDismissed: function (detail) {
       if (!detail || detail.isStatic) return;
 
@@ -1026,12 +1042,10 @@
       }
     },
 
-    _resolveOwnerLabel: function (room) {
+    _resolveOwnerLabel: function () {
       const configured = sanitizeShortString(this.data.ownerLabel, MAX_OWNER_LABEL_LENGTH);
       if (configured) return configured;
-      const lid = this._getLocalId(room);
-      if (lid) return lid.slice(0, 12);
-      return 'Visitor';
+      return '';
     },
 
     _updateFriends: function () {
@@ -1539,7 +1553,8 @@
         }
       }
 
-      const ownerLabel = sanitizeShortString(rawPortal.owner, MAX_OWNER_LABEL_LENGTH) || originPeerId.slice(0, 12);
+      const rawOwner = sanitizeShortString(rawPortal.owner, MAX_OWNER_LABEL_LENGTH);
+      const ownerLabel = rawOwner && rawOwner !== originPeerId && rawOwner !== originPeerId.slice(0, 12) ? rawOwner : '';
       const createdAt = Number.isFinite(Number(rawPortal.createdAt)) ? Number(rawPortal.createdAt) : now;
 
       const res = portals.upsertRemotePortal({

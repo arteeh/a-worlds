@@ -17,8 +17,7 @@ When placed, `aw-portals` renders its procedural light portal immediately (with 
 - **`model: '<glb-url>'`** — Loads the specified glTF binary directly.
 - **`model: 'auto'`** (default):
   1. **Destination `/portal.glb`** — `new URL('/portal.glb', destinationOrigin)` via CORS fetch (8 s timeout). Any embedded glTF animations play automatically via `THREE.AnimationMixer`.
-  2. **Explicit `preview` image** — If the destination has no `/portal.glb` and `preview` was provided, keeps the preview-framed procedural oval rather than replacing it with the current site's generic `/portal.glb`.
-  3. **Current site `/portal.glb`** — Otherwise falls back to the current site's `/portal.glb`.
+  2. **Built-in procedural portal** — If the destination does not publish `/portal.glb` (or `vr: false`), keeps the default procedural light portal (with an explicit `preview` image framed inside the oval when configured on a static portal). Portals never fall back to the current site's `/portal.glb`.
   4. **Built-in procedural portal** — Custom GLSL vertical oval made of layered braided light filaments, a 3D Fresnel light core, a swirling dimensional interior vortex with parallax depth, a ground light pool, and orbiting/rising spark particles.
 
 Custom `/portal.glb` portals keep the exact `1.85 m × 2.5 m` walk-through doorway trigger, destination pill, and (for user-placed and remote portals) diegetic selection halo and delete/hide pill.
@@ -103,7 +102,7 @@ Both static and user-placed portals support `vr: 'auto' | 'true' | 'false'`:
 
 - **`vr: 'true'`** — Treated as a VR site (no non-VR warning).
 - **`vr: 'false'`** — Displays a prominent warning in both desktop/mobile and VR confirmation dialogs noting that entering leaves VR and menu access until visiting a VR site again.
-- **`vr: 'auto'`** — Same-origin destinations and destinations whose `/portal.glb` loaded are treated as confirmed VR. For other origins, `aw-portals` performs a cached, non-blocking CORS `fetch(origin + '/world.json')` (2 s timeout): an HTTP 200 JSON response marks the origin as VR; otherwise a caution box notes the site may not support VR.
+- **`vr: 'auto'`** — Same-origin destinations and destinations whose `/portal.glb` loaded are treated as confirmed VR. For other origins, `aw-portals` performs a cached, non-blocking CORS `fetch(origin + '/world.json')` (2 s timeout): an HTTP 200 JSON response marks the origin as VR and supplies the destination's display title (`name` / `title`) when no custom title was given (falling back to a CORS HTML `<title>` fetch when readable, else the destination hostname); otherwise a caution box notes the site may not support VR.
 
 ## Controls & diegetic interaction
 
@@ -141,7 +140,7 @@ All events bubble on `<a-scene>`.
 | `aw-portal-placement-start` | `{ url, origin, title, audience }` | Preview started. |
 | `aw-portal-placement-cancel` | `{ reason, url, origin }` | `reason`: `'user' \| 'menu-open' \| 'replaced' \| 'removed'`. |
 | `aw-portal-placed` | `{ id, url, origin, title, color, modelSource, audience, position, rotationY, createdAt, expiresAt }` | Portal placed in scene. |
-| `aw-portal-model-ready` | `{ id, source, url }` | Fired once `/portal.glb` resolution finishes (`source`: `'destination' \| 'site' \| 'procedural'`). |
+| `aw-portal-model-ready` | `{ id, source, url }` | Fired once `/portal.glb` resolution finishes (`source`: `'destination' \| 'custom' \| 'procedural'`). |
 | `aw-portal-selected` | `{ id, url, origin, title, isRemote }` | Portal selected in-world. |
 | `aw-portal-deselected` | `{ id }` | Selected portal cleared. |
 | `aw-portal-enter` | `{ id, url, origin, title, audience, method, isStatic, vr, vrStatus, name, color }` | **Cancelable** (`preventDefault()` blocks automatic navigation and surfaces the ordinary fallback link). |

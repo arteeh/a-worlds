@@ -40,10 +40,11 @@
   const PORTAL_HEIGHT = 2.5;
   const PORTAL_RX = PORTAL_WIDTH * 0.5;
   const PORTAL_RY = PORTAL_HEIGHT * 0.5;
-  const PORTAL_CENTER_Y = PORTAL_RY;
-  const PORTAL_NAMEPLATE_Y = 2.76;
-  const PORTAL_NAMEPLATE_SELECTED_Y = 2.98;
-  const PORTAL_ACTION_BAR_Y = 2.72;
+  const PORTAL_GROUND_CLEARANCE = 0.08;
+  const PORTAL_CENTER_Y = PORTAL_RY + PORTAL_GROUND_CLEARANCE;
+  const PORTAL_NAMEPLATE_Y = 2.84;
+  const PORTAL_NAMEPLATE_SELECTED_Y = 3.06;
+  const PORTAL_ACTION_BAR_Y = 2.80;
   const PORTAL_GLB_PATH = '/portal.glb';
   const PORTAL_GLB_TIMEOUT_MS = 8000;
   const PORTAL_GLB_MISSING_TTL_MS = 300000;
@@ -237,6 +238,7 @@
     'uniform float uSeed;',
     'uniform vec2 uPlaneSize;',
     'uniform vec2 uRadii;',
+    'uniform float uGroundClearance;',
     'varying vec2 vUv;',
     'void main() {',
     '  vec2 pos = (vUv - 0.5) * uPlaneSize;',
@@ -262,7 +264,7 @@
     '  float halo = (exp(-dist / 0.068) * 0.50 + exp(-dist / 0.175) * 0.19) * outerBias * (0.9 + 0.1 * sin(t * 2.0));',
     '  float edgeFadeX = smoothstep(0.0, 0.12, vUv.x) * smoothstep(0.0, 0.12, 1.0 - vUv.x);',
     '  float edgeFadeY = smoothstep(0.0, 0.10, vUv.y) * smoothstep(0.0, 0.10, 1.0 - vUv.y);',
-    '  float groundFade = smoothstep(-uRadii.y - 0.10, -uRadii.y + 0.02, pos.y);',
+    '  float groundFade = smoothstep(-uRadii.y - uGroundClearance, -uRadii.y - 0.01, pos.y);',
     '  float env = edgeFadeX * edgeFadeY * groundFade * shimmer * boost * uOpacity;',
     '  vec3 rimCol = mix(uColorA, uColorB, 0.5 + 0.5 * sin(ang * 2.0 - t * 0.95));',
     '  vec3 col = rimCol * (halo + strand2 * 0.95)',
@@ -346,6 +348,7 @@
     'uniform float uSelected;',
     'uniform float uOpacity;',
     'uniform vec2 uRadii;',
+    'uniform float uCenterY;',
     'varying float vAlpha;',
     'varying float vMix;',
     'void main() {',
@@ -356,18 +359,18 @@
     '    float ang = aPhase + t * aSpeed;',
     '    float radialWobble = aOffset + 0.045 * sin(ang * 3.0 + t * 1.9 + aPhase * 5.0);',
     '    pos.x = (uRadii.x + radialWobble) * cos(ang);',
-    '    pos.y = uRadii.y + (uRadii.y + radialWobble) * sin(ang);',
+    '    pos.y = uCenterY + (uRadii.y + radialWobble) * sin(ang);',
     '    pos.z = 0.11 * sin(ang * 2.0 - t * 1.7 + aPhase * 7.0);',
-    '    pos.y = max(0.03, pos.y);',
+    '    pos.y = max(0.05, pos.y);',
     '    alpha = 0.55 + 0.45 * sin(t * 3.6 + aPhase * 17.0);',
     '  } else {',
     '    float life = fract(t * abs(aSpeed) * 0.22 + aPhase);',
     '    float baseAng = aPhase * 6.2831853;',
     '    vec2 dir = vec2(cos(baseAng), sin(baseAng));',
     '    pos.x = (uRadii.x + aOffset * 0.45) * dir.x + dir.x * life * 0.22 + 0.06 * sin(life * 9.0 + aPhase * 11.0);',
-    '    pos.y = uRadii.y + (uRadii.y + aOffset * 0.45) * dir.y + life * 0.52;',
+    '    pos.y = uCenterY + (uRadii.y + aOffset * 0.45) * dir.y + life * 0.52;',
     '    pos.z = (aMix - 0.5) * 0.26 + 0.08 * cos(life * 7.0 + aPhase * 13.0);',
-    '    pos.y = max(0.03, pos.y);',
+    '    pos.y = max(0.05, pos.y);',
     '    alpha = sin(life * 3.14159265) * (0.65 + 0.35 * sin(t * 5.0 + aPhase * 23.0));',
     '  }',
     '  vAlpha = alpha * uOpacity * (0.88 + uHover * 0.25 + uSelected * 0.35);',
@@ -403,6 +406,7 @@
     'uniform float uIntensity;',
     'uniform vec2 uPlaneSize;',
     'uniform vec2 uRadii;',
+    'uniform float uCenterY;',
     'varying vec2 vUv;',
     'void main() {',
     '  if (uIntensity < 0.01) discard;',
@@ -418,7 +422,8 @@
     '  float halo = exp(-dist / 0.042) * 0.30;',
     '  float edgeFadeX = smoothstep(0.0, 0.08, vUv.x) * smoothstep(0.0, 0.08, 1.0 - vUv.x);',
     '  float edgeFadeY = smoothstep(0.0, 0.08, vUv.y) * smoothstep(0.0, 0.08, 1.0 - vUv.y);',
-    '  float intensity = (line + halo) * pulse * uIntensity * edgeFadeX * edgeFadeY;',
+    '  float groundFade = smoothstep(-uCenterY, -uCenterY + 0.08, pos.y);',
+    '  float intensity = (line + halo) * pulse * uIntensity * edgeFadeX * edgeFadeY * groundFade;',
     '  if (intensity < 0.004) discard;',
     '  vec3 col = mix(uColor, vec3(1.0), line * 0.45) * intensity;',
     '  gl_FragColor = vec4(col, 1.0);',
@@ -736,10 +741,32 @@
 
   function formatPortalDisplayUrl(portal) {
     if (!portal) return '';
-    const origin = portal.origin || '';
-    const dp = portal.displayPath || '/';
-    if (!dp || dp === '/') return origin;
-    return origin + dp;
+    let raw = '';
+    if (typeof portal.url === 'string' && portal.url) {
+      try {
+        const parsed = new URL(portal.url);
+        const host = parsed.host || parsed.hostname || '';
+        const path = parsed.pathname || '/';
+        const suffix = (parsed.search || '') + (parsed.hash || '');
+        if (path === '/' && !suffix) {
+          raw = host;
+        } else {
+          const cleanPath = path.length > 1 && !suffix ? path.replace(/\/+$/, '') : path;
+          raw = host + cleanPath + suffix;
+        }
+      } catch {
+        raw = '';
+      }
+    }
+    if (!raw) {
+      const origin = (portal.origin || '').replace(/^https?:\/\//i, '');
+      const dp = portal.displayPath || '/';
+      raw = (!dp || dp === '/') ? origin : origin + dp;
+    }
+    if (raw.length > 56) {
+      return raw.slice(0, 53) + '...';
+    }
+    return raw;
   }
 
   function isDefaultPortalTitle(rawTitle, urlCheck) {
@@ -754,7 +781,8 @@
     const full = (urlCheck.url || '').toLowerCase();
     const fullNoSlash = full.replace(/\/+$/, '');
     const hostPath = host + ((urlCheck.displayPath && urlCheck.displayPath !== '/') ? urlCheck.displayPath.toLowerCase() : '');
-    return lower === host || lower === origin || lower === full || lower === fullNoSlash || lower === hostPath;
+    const displayUrl = formatPortalDisplayUrl(urlCheck).toLowerCase();
+    return lower === host || lower === origin || lower === full || lower === fullNoSlash || lower === hostPath || (displayUrl && lower === displayUrl);
   }
 
   function decodeHtmlEntities(str) {
@@ -969,10 +997,8 @@
     ctx.fillStyle = '#f5f9ff';
     ctx.fillText(truncateText(ctx, headline, boxW - 56), w * 0.5, padY + boxH * 0.35);
 
-    ctx.font = data.subtitle
-      ? '500 24px system-ui, -apple-system, Segoe UI, Roboto, sans-serif'
-      : '500 24px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    let subline = data.subtitle || data.displayUrl || data.origin || '';
+    ctx.font = '500 24px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    let subline = data.displayUrl || (data.origin ? data.origin.replace(/^https?:\/\//i, '') : '');
     if (!data.isStatic && data.expiringSoon && data.countdown) {
       subline = subline + ' \u00b7 ' + data.countdown;
     }
@@ -1242,7 +1268,8 @@
         uOpacity: { value: 1 },
         uSeed: { value: seed },
         uPlaneSize: { value: new THREE.Vector2(rimPlaneW, rimPlaneH) },
-        uRadii: { value: new THREE.Vector2(PORTAL_RX, PORTAL_RY) }
+        uRadii: { value: new THREE.Vector2(PORTAL_RX, PORTAL_RY) },
+        uGroundClearance: { value: PORTAL_GROUND_CLEARANCE }
       },
       vertexShader: PORTAL_RIM_VERT,
       fragmentShader: PORTAL_RIM_FRAG,
@@ -1360,7 +1387,8 @@
         uHover: { value: 0 },
         uSelected: { value: 0 },
         uOpacity: { value: 1 },
-        uRadii: { value: new THREE.Vector2(PORTAL_RX, PORTAL_RY) }
+        uRadii: { value: new THREE.Vector2(PORTAL_RX, PORTAL_RY) },
+        uCenterY: { value: PORTAL_CENTER_Y }
       },
       vertexShader: PORTAL_SPARKS_VERT,
       fragmentShader: PORTAL_SPARKS_FRAG,
@@ -1389,7 +1417,8 @@
         uColor: { value: hexToVec3(accentHex || COLOR_VALID) },
         uIntensity: { value: 0 },
         uPlaneSize: { value: new THREE.Vector2(haloW, haloH) },
-        uRadii: { value: new THREE.Vector2(PORTAL_RX + 0.095, PORTAL_RY + 0.095) }
+        uRadii: { value: new THREE.Vector2(PORTAL_RX + 0.095, PORTAL_RY + 0.095) },
+        uCenterY: { value: PORTAL_CENTER_Y }
       },
       vertexShader: PORTAL_RIM_VERT,
       fragmentShader: PORTAL_SELECT_HALO_FRAG,
@@ -2234,6 +2263,7 @@
         hostname: urlCheck.hostname,
         displayPath: urlCheck.displayPath,
         title: sanitizeTitle(opts.title, urlCheck.hostname),
+        autoTitle: isDefaultPortalTitle(opts.title, urlCheck),
         subtitle: sanitizeSubtitle(opts.subtitle),
         color: opts.color || null,
         preview: typeof opts.preview === 'string' ? opts.preview.trim() : '',
@@ -2259,10 +2289,12 @@
         return { ok: false, code: 'not-found', message: 'Static portal not found.' };
       }
       const opts = options || {};
+      let urlChanged = false;
       let originChanged = false;
       let modelChanged = false;
       let previewChanged = false;
       let vrChanged = false;
+      let nextUrlCheck = null;
 
       if (opts.url !== undefined) {
         const urlCheck = this.validateUrl(opts.url);
@@ -2270,8 +2302,9 @@
           this._emitError(urlCheck.code, urlCheck.message, opts.url);
           return { ok: false, code: urlCheck.code, message: urlCheck.message };
         }
-        const urlChanged = portal.url !== urlCheck.url;
+        urlChanged = portal.url !== urlCheck.url;
         originChanged = portal.origin !== urlCheck.origin;
+        nextUrlCheck = urlCheck;
         portal.url = urlCheck.url;
         portal.origin = urlCheck.origin;
         portal.hostname = urlCheck.hostname;
@@ -2282,8 +2315,20 @@
       }
 
       if (opts.title !== undefined) {
-        portal.title = sanitizeTitle(opts.title, portal.hostname);
-        portal.autoTitle = false;
+        const titleIsDefault = isDefaultPortalTitle(opts.title, nextUrlCheck || portal);
+        if (!titleIsDefault) {
+          portal.title = sanitizeTitle(opts.title, portal.hostname);
+          portal.autoTitle = false;
+          portal.resolvedTitleUrl = null;
+        } else if (urlChanged || portal.resolvedTitleUrl !== portal.url) {
+          portal.title = sanitizeTitle(opts.title, portal.hostname);
+          portal.autoTitle = true;
+          portal.resolvedTitleUrl = null;
+        }
+      } else if (urlChanged && (portal.autoTitle || portal.resolvedTitleUrl)) {
+        portal.title = sanitizeTitle('', portal.hostname);
+        portal.autoTitle = true;
+        portal.resolvedTitleUrl = null;
       }
       if (opts.subtitle !== undefined) {
         portal.subtitle = sanitizeSubtitle(opts.subtitle);
@@ -2364,6 +2409,9 @@
         this._clearPortalCustomModel(portal);
         this._resolveCustomPortalModel(portal);
       }
+      if (portal.autoTitle && (urlChanged || opts.title !== undefined)) {
+        this._resolvePortalTitle(portal);
+      }
 
       this._refreshPortalCard(portal, Date.now());
       return { ok: true, portal: snapshotPortal(portal), updated: true };
@@ -2424,10 +2472,11 @@
       }
       ttlSec = Math.max(10, ttlSec);
 
+      this._exitPointerLock();
       const title = sanitizeTitle(opts.title, urlCheck.hostname);
       const autoTitle = isDefaultPortalTitle(opts.title, urlCheck);
       if (autoTitle) {
-        this._probeOriginVrCached(urlCheck.origin);
+        this._probeHtmlTitleCached(urlCheck.url);
       }
       const initialPoint = this._getDefaultPreviewPoint();
       const viewerPos = this._getViewerPosition();
@@ -2607,6 +2656,7 @@
       if (this._selectedPortalId) {
         this.deselectPortal();
       }
+      this._exitPointerLock();
       this.closeConfirm();
       this._confirmPortalId = id;
       this._confirmMethod = method || 'portal';
@@ -2950,13 +3000,13 @@
       if (reasonTex) textures.push(reasonTex);
       const reasonObj = createDoubleSidedTexturedGroup(1.36, 0.24, reasonTex, 1);
       const reasonEl = document.createElement('a-entity');
-      reasonEl.setAttribute('position', '0 2.76 0');
+      reasonEl.setAttribute('position', '0 ' + PORTAL_NAMEPLATE_Y + ' 0');
       reasonEl.setAttribute('visible', 'false');
       reasonEl.setObject3D('mesh', reasonObj.group);
       root.appendChild(reasonEl);
 
       const vrBar = document.createElement('a-entity');
-      vrBar.setAttribute('position', '0 2.70 0.04');
+      vrBar.setAttribute('position', '0 ' + (PORTAL_ACTION_BAR_Y - 0.02) + ' 0.04');
       vrBar.setAttribute('visible', this._isInVR() ? 'true' : 'false');
 
       const makeVRBtn = function (label, x, bg, border, fg, onClick) {
@@ -3026,7 +3076,7 @@
           drawPreviewReasonPill(this._preview.reasonTex.ctx, 640, 112, this._placing.validation.message);
           this._preview.reasonTex.texture.needsUpdate = true;
           this._preview.reasonEl.setAttribute('visible', 'true');
-          this._preview.reasonEl.setAttribute('position', this._isInVR() ? '0 2.96 0' : '0 2.76 0');
+          this._preview.reasonEl.setAttribute('position', this._isInVR() ? ('0 ' + (PORTAL_NAMEPLATE_SELECTED_Y - 0.02) + ' 0') : ('0 ' + PORTAL_NAMEPLATE_Y + ' 0'));
         } else {
           this._preview.reasonEl.setAttribute('visible', 'false');
         }
@@ -3212,6 +3262,12 @@
       if (!portal || !entry || !entry.scene || !portal.customHolder) return;
       const cloned = cloneGltfScene(entry.scene);
       if (!cloned) return;
+      cloned.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(cloned);
+      if (Number.isFinite(box.min.y)) {
+        cloned.position.y += PORTAL_GROUND_CLEARANCE - box.min.y;
+        cloned.updateMatrixWorld(true);
+      }
       portal.customScene = cloned;
       portal.customHolder.add(cloned);
       portal.customHolder.scale.setScalar(0.92);
@@ -3545,6 +3601,7 @@
       if (!clean || isDefaultPortalTitle(clean, portal)) return;
       portal.title = clean;
       portal.autoTitle = false;
+      portal.resolvedTitleUrl = portal.url;
       this._refreshPortalCard(portal, Date.now());
       this._refreshOpenConfirmIfPortal(portal);
       this._emit('aw-portal-updated', snapshotPortal(portal));
@@ -3557,25 +3614,26 @@
       const targetOrigin = portal.origin;
       const targetUrl = portal.url;
 
-      const tryHtmlFallback = function () {
+      const tryWorldJsonFallback = function () {
         if (self._destroyed || !self._portals.has(portal.id) || portal.titleProbeToken !== token) return;
-        if (!portal.autoTitle || portal.url !== targetUrl) return;
-        self._probeHtmlTitleCached(targetUrl).then(function (htmlTitle) {
+        if (!portal.autoTitle || portal.origin !== targetOrigin) return;
+        self._probeOriginVrCached(targetOrigin).then(function (meta) {
           if (self._destroyed || !self._portals.has(portal.id) || portal.titleProbeToken !== token) return;
-          if (!portal.autoTitle || portal.url !== targetUrl) return;
-          if (htmlTitle) {
-            self._applyResolvedTitle(portal, htmlTitle);
+          if (!portal.autoTitle || portal.origin !== targetOrigin) return;
+          if (meta && meta.title) {
+            self._applyResolvedTitle(portal, meta.title);
           }
         });
       };
 
-      this._probeOriginVrCached(targetOrigin).then(function (meta) {
+      this._probeHtmlTitleCached(targetUrl).then(function (htmlTitle) {
         if (self._destroyed || !self._portals.has(portal.id) || portal.titleProbeToken !== token) return;
-        if (!portal.autoTitle || portal.origin !== targetOrigin) return;
-        if (meta && meta.title) {
-          self._applyResolvedTitle(portal, meta.title);
+        if (!portal.autoTitle || portal.url !== targetUrl) return;
+        const clean = htmlTitle ? sanitizeTitle(htmlTitle, '') : '';
+        if (clean && !isDefaultPortalTitle(clean, portal)) {
+          self._applyResolvedTitle(portal, clean);
         } else {
-          tryHtmlFallback();
+          tryWorldJsonFallback();
         }
       });
     },
@@ -3830,6 +3888,7 @@
         displayPath: cfg.displayPath,
         title: cfg.title,
         autoTitle: Boolean(cfg.autoTitle),
+        resolvedTitleUrl: null,
         titleProbeToken: 0,
         subtitle: cfg.subtitle || '',
         color: palette.primary,
@@ -4133,7 +4192,7 @@
       const inSlab = curAbsZ <= 0.44 * scale;
       if (!inSlab && !crossed) return;
       if (Math.abs(localX) > PORTAL_RX * 1.12 * scale) return;
-      if (viewerPos.y < portal.position.y - 0.2 || viewerPos.y > portal.position.y + PORTAL_HEIGHT * scale + 0.35) return;
+      if (viewerPos.y < portal.position.y - 0.2 || viewerPos.y > portal.position.y + (PORTAL_HEIGHT + PORTAL_GROUND_CLEARANCE) * scale + 0.35) return;
 
       const movingInwardNow = crossed || (prevAbsZ - curAbsZ > 0.0005);
       let recentInward = inwardStep;
@@ -4301,10 +4360,30 @@
       }
     },
 
+    _isPointerLockedToCanvas: function () {
+      const canvas = this._getCanvas();
+      return Boolean(canvas && typeof document !== 'undefined' && document.pointerLockElement === canvas);
+    },
+
+    _exitPointerLock: function () {
+      if (typeof document !== 'undefined' && document.pointerLockElement && typeof document.exitPointerLock === 'function') {
+        try {
+          document.exitPointerLock();
+        } catch {}
+      }
+    },
+
     _handlePointerMove: function (evt) {
       if (this._isInVR() || !this._placing) return;
       const canvas = this._getCanvas();
       if (!canvas) return;
+      if (this._isPointerLockedToCanvas()) {
+        this._pointerNdc.x = 0;
+        this._pointerNdc.y = 0;
+        this._hasPointerAim = true;
+        this._placing.manualPoint = false;
+        return;
+      }
       const rect = canvas.getBoundingClientRect();
       if (!rect || rect.width <= 0 || rect.height <= 0) return;
 
@@ -4317,7 +4396,8 @@
     _handlePointerDown: function (evt) {
       if (this._isInVR() || this._menuOpen) return;
       const canvas = this._getCanvas();
-      if (!canvas || evt.target !== canvas) return;
+      const locked = this._isPointerLockedToCanvas();
+      if (!canvas || (!locked && evt.target !== canvas)) return;
       if (evt.button !== 0 && evt.button !== 2) return;
 
       this._pointerDownInfo = {
@@ -4325,7 +4405,8 @@
         y: evt.clientY,
         button: evt.button,
         pointerType: evt.pointerType || 'mouse',
-        pointerId: evt.pointerId
+        pointerId: evt.pointerId,
+        locked
       };
     },
 
@@ -4336,15 +4417,22 @@
       if (!down) return;
 
       const canvas = this._getCanvas();
-      if (!canvas || evt.target !== canvas) return;
+      const lockedNow = this._isPointerLockedToCanvas();
+      if (!canvas || (!down.locked && !lockedNow && evt.target !== canvas)) return;
 
-      const moveDist = Math.hypot(evt.clientX - down.x, evt.clientY - down.y);
-      if (moveDist > 8) return;
-
-      const rect = canvas.getBoundingClientRect();
-      if (rect && rect.width > 0 && rect.height > 0) {
-        this._pointerNdc.x = ((evt.clientX - rect.left) / rect.width) * 2 - 1;
-        this._pointerNdc.y = -((evt.clientY - rect.top) / rect.height) * 2 + 1;
+      if (down.locked) {
+        this._pointerNdc.x = 0;
+        this._pointerNdc.y = 0;
+      } else {
+        const moveDist = Math.hypot(evt.clientX - down.x, evt.clientY - down.y);
+        if (moveDist > 8) return;
+        const rect = canvas.getBoundingClientRect();
+        if (rect && rect.width > 0 && rect.height > 0) {
+          const px = lockedNow ? down.x : evt.clientX;
+          const py = lockedNow ? down.y : evt.clientY;
+          this._pointerNdc.x = ((px - rect.left) / rect.width) * 2 - 1;
+          this._pointerNdc.y = -((py - rect.top) / rect.height) * 2 + 1;
+        }
       }
 
       if (this._placing && !this._menuOpen) {
@@ -4773,6 +4861,7 @@
     },
 
     _renderConfirmDialog: function (portal, method, isNavigating, noticeMessage) {
+      this._exitPointerLock();
       if (!this._overlayRoot) return;
       this._clearConfirmDialog();
 

@@ -9,7 +9,7 @@ A portal starts with one validated HTTPS URL — no menu, multiplayer server, or
 
 ## Visual design & `/portal.glb` convention
 
-Every portal occupies a canonical **1.85 m wide × 2.5 m tall** vertical oval resting on the ground (`Y = 0`, uniformly scaled by `size` when set) with a minimal frosted-glass destination pill floating above it.
+Every portal occupies a canonical **1.85 m wide × 2.5 m tall** vertical oval hovering **8 cm (`0.08 m`) above the ground** above a subtle ground light pad (`Y = 0.015 m`, uniformly scaled by `size` when set), with a frosted-glass destination pill floating above it (`Y = 2.84 m`). Both procedural light rims (whose lower glow fades before `Y = 0`) and custom `/portal.glb` models (aligned by bounding box `min.y` to `Y = 0.08 m`) float cleanly without clipping into the floor.
 
 When placed, `aw-portals` renders its procedural light portal immediately (with an optional `preview` image rendered inside the glowing oval with aspect-fit, viewpoint parallax, and swirling glowing rim) and resolves a custom glTF model asynchronously according to `model`:
 
@@ -194,7 +194,7 @@ Access via `const portals = scene.components['aw-portals']`:
 
 ## Safety, Back & XR re-entry
 
-- **Real origin always shown:** Floating portal pills and confirmation dialogs display `new URL(url).origin` directly (never spoofable by `title`).
+- **Consistent Title + URL nameplates & HTML `<title>` first:** Every floating portal pill displays the destination title large on top and the clean URL (scheme stripped for standard `https://`, preserving host, non-standard port, path, query, and hash) in monospace directly below — never substituting arbitrary subtitle copy for the URL. Whenever `title` is omitted or matches the URL/hostname (including on static `aw-portal` entities), `aw-portals` probes the destination HTML `<title>` first and falls back to `/world.json` only if the HTML title is unavailable or CORS-blocked. Confirmation dialogs always display the real `new URL(url).origin` directly (never spoofable by `title`).
 - **Unsafe URLs rejected:** Rejects `javascript:`, `data:`, `blob:`, `file:`, `vbscript:`, `mailto:`, non-loopback `http:`, embedded credentials (`user:pass@host`), relative URLs, and control characters.
 - **Only me by default:** [Shared portals](../shared-portals/) can add Anyone here or verified Friends. Unsupported audiences are rejected, never widened.
 - **Deliberate entry only:** A portal appearing near someone can never trigger navigation. Walk-through requires being outside first (`>= max(1.45 * size, minDistance * 0.9)`), waiting past `armDelay` (`0.4` s static, `1.2` s user/remote), moving actively and cumulatively (`>= 0.18 * size`) toward the portal plane while facing forward, and stepping into the doorway entry slab (`|localZ| <= 0.44 * size`). VR destinations enter directly; non-VR or unknown-VR destinations open a warning confirmation dialog.

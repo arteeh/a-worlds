@@ -263,9 +263,12 @@
     let attachedCanvas = null;
     let hoveredEntry = null;
     let downEntry = null;
+    let downLocked = false;
     let downX = 0;
     let downY = 0;
+    let reticleHovered = false;
     let lastQueueCheck = -Infinity;
+    let lastHoverCheck = -Infinity;
 
     function getActiveCamera() {
       return sceneEl && sceneEl.camera ? sceneEl.camera : null;
@@ -320,14 +323,40 @@
       }
     }
 
-    function pickButton(clientX, clientY) {
+    function isPointerLockedToCanvas() {
+      return Boolean(attachedCanvas && typeof document !== 'undefined' && document.pointerLockElement === attachedCanvas);
+    }
+
+    function syncReticleHover(active) {
+      const next = Boolean(active);
+      if (!next && !reticleHovered) return;
+      reticleHovered = next;
+      if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
+      const reticle = document.querySelector('.aw-reticle');
+      if (!reticle) return;
+      if (next) {
+        reticle.dataset.hover = '1';
+        reticle.setAttribute('data-aw-reticle-hover', 'true');
+      } else {
+        delete reticle.dataset.hover;
+        reticle.removeAttribute('data-aw-reticle-hover');
+      }
+    }
+
+    function pickButton(clientX, clientY, useCenter) {
       if (!attachedCanvas || buttonEntries.length === 0) return null;
       const cam = getActiveCamera();
       if (!cam) return null;
-      const rect = attachedCanvas.getBoundingClientRect();
-      if (!(rect.width > 0 && rect.height > 0)) return null;
-      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      const centerAim = useCenter === undefined ? isPointerLockedToCanvas() : Boolean(useCenter);
+      if (centerAim) {
+        pointerNdc.x = 0;
+        pointerNdc.y = 0;
+      } else {
+        const rect = attachedCanvas.getBoundingClientRect();
+        if (!(rect.width > 0 && rect.height > 0)) return null;
+        pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      }
       raycaster.setFromCamera(pointerNdc, cam);
 
       const meshes = [];
@@ -346,56 +375,103 @@
     }
 
     function setHovered(nextEntry) {
-      if (hoveredEntry === nextEntry) return;
-      if (hoveredEntry) {
-        hoveredEntry.stand._setButtonHovered(hoveredEntry.action, false);
+      if (hoveredEntry !== nextEntry) {
+        if (hoveredEntry) {
+          hoveredEntry.stand._setButtonHovered(hoveredEntry.action, false);
+        }
+        hoveredEntry = nextEntry;
+        if (hoveredEntry) {
+          hoveredEntry.stand._setButtonHovered(hoveredEntry.action, true);
+        }
+        if (attachedCanvas) {
+          attachedCanvas.style.cursor = hoveredEntry ? 'pointer' : '';
+        }
       }
-      hoveredEntry = nextEntry;
-      if (hoveredEntry) {
-        hoveredEntry.stand._setButtonHovered(hoveredEntry.action, true);
-      }
-      if (attachedCanvas) {
-        attachedCanvas.style.cursor = hoveredEntry ? 'pointer' : '';
-      }
+      syncReticleHover(Boolean(hoveredEntry && isPointerLockedToCanvas()));
     }
 
     function onPointerMove(evt) {
+      if (isPointerLockedToCanvas()) {
+        setHovered(pickButton(0, 0, true));
+        return;
+      }
       if (attachedCanvas && evt.target !== attachedCanvas) {
         setHovered(null);
         return;
       }
-      setHovered(pickButton(evt.clientX, evt.clientY));
+      setHovered(pickButton(evt.clientX, evt.clientY, false));
     }
 
     function onPointerDown(evt) {
       if (evt.button !== 0) return;
-      if (attachedCanvas && evt.target !== attachedCanvas) {
-        downEntry = null;
+      if (isPointerLockedToCanvas()) {
+        downLocked = true;
+        downX = 0;
+        downY = 0;
+        downEntry = pickButton(0, 0, true);
         return;
       }
+      if (attachedCanvas && evt.target !== attachedCanvas) {
+        downEntry = null;
+        downLocked = false;
+        return;
+      }
+      downLocked = false;
       downX = evt.clientX;
       downY = evt.clientY;
-      downEntry = pickButton(evt.clientX, evt.clientY);
+      downEntry = pickButton(evt.clientX, evt.clientY, false);
     }
 
     function onPointerUp(evt) {
       if (evt.button !== 0 || !downEntry) {
         downEntry = null;
+        downLocked = false;
         return;
       }
       const prev = downEntry;
+      const wasLocked = downLocked;
       downEntry = null;
-      const dist = Math.hypot(evt.clientX - downX, evt.clientY - downY);
-      if (dist > 8) return;
-      const hit = pickButton(evt.clientX, evt.clientY);
+      downLocked = false;
+      let hit;
+      if (wasLocked) {
+        hit = pickButton(0, 0, true);
+      } else {
+        const dist = Math.hypot(evt.clientX - downX, evt.clientY - downY);
+        if (dist > 8) return;
+        hit = isPointerLockedToCanvas()
+          ? pickButton(downX, downY, false)
+          : pickButton(evt.clientX, evt.clientY, false);
+      }
       if (hit && hit === prev) {
         hit.stand._triggerButtonAction(hit.action);
       }
     }
 
     function onPointerLeave() {
+      if (isPointerLockedToCanvas()) return;
       downEntry = null;
+      downLocked = false;
       setHovered(null);
+    }
+
+    function onPointerLockChange() {
+      if (isPointerLockedToCanvas()) {
+        setHovered(pickButton(0, 0, true));
+      } else {
+        downEntry = null;
+        downLocked = false;
+        setHovered(null);
+      }
+    }
+
+    function updatePointerLockHover(now) {
+      if (!isPointerLockedToCanvas()) {
+        if (reticleHovered) syncReticleHover(false);
+        return;
+      }
+      if (now - lastHoverCheck < 50) return;
+      lastHoverCheck = now;
+      setHovered(pickButton(0, 0, true));
     }
 
     function attachCanvasListeners() {
@@ -407,6 +483,9 @@
       attachedCanvas.addEventListener('pointerdown', onPointerDown);
       attachedCanvas.addEventListener('pointerup', onPointerUp);
       attachedCanvas.addEventListener('pointerleave', onPointerLeave);
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('pointerlockchange', onPointerLockChange);
+      }
     }
 
     function detachCanvasListeners() {
@@ -415,12 +494,17 @@
       attachedCanvas.removeEventListener('pointerdown', onPointerDown);
       attachedCanvas.removeEventListener('pointerup', onPointerUp);
       attachedCanvas.removeEventListener('pointerleave', onPointerLeave);
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('pointerlockchange', onPointerLockChange);
+      }
       if (hoveredEntry) {
         attachedCanvas.style.cursor = '';
       }
+      syncReticleHover(false);
       attachedCanvas = null;
       hoveredEntry = null;
       downEntry = null;
+      downLocked = false;
     }
 
     function onRenderStart() {
@@ -475,6 +559,7 @@
       registerButton,
       unregisterButtonsForStand,
       updateQueue,
+      updatePointerLockHover,
       finishLoad,
       stands,
       reportProgress,
@@ -1394,7 +1479,11 @@
       },
 
       tick: function (time, timeDelta) {
-        if (this._coordinator) this._coordinator.updateQueue(performance.now());
+        if (this._coordinator) {
+          const now = performance.now();
+          this._coordinator.updateQueue(now);
+          this._coordinator.updatePointerLockHover(now);
+        }
         this._mirrors.tickMirrors.call(this, time, timeDelta);
       },
 

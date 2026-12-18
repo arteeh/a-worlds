@@ -49,6 +49,10 @@ Shared locomotion and input component (`aw-controls`) for A-Worlds player rigs. 
 
 Controller discovery auto-detects `#left`/`#right`, `#left-hand`/`#right-hand`, or entities with standard A-Frame controller components (`laser-controls`, `hand-controls`, etc.) matching `hand: left` / `hand: right`.
 
+### Desktop pointer-lock reticle
+
+When `document.pointerLockElement` locks to the scene canvas on desktop (for example with `look-controls="pointerLockEnabled: true"`), `aw-controls` displays a subtle 6 px centered `.aw-reticle` dot (`pointer-events: none; z-index: 9980`). Interactive scene libraries can highlight it by setting `data-hover="1"` or `data-aw-reticle-hover="true"`. The reticle hides immediately when pointer lock exits, a menu or portal confirm dialog opens, controls pause, or the scene enters VR, and is removed cleanly on component teardown.
+
 ## Schema
 
 | Property | Type | Default | Description |

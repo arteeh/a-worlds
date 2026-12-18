@@ -19,7 +19,7 @@
   const MAX_TITLE_LENGTH = 48;
   const MAX_SUBTITLE_LENGTH = 64;
   const MAX_NAME_LENGTH = 48;
-  const VR_PROBE_TIMEOUT_MS = 2000;
+  const VR_PROBE_TIMEOUT_MS = 6000;
   const VR_PROBE_UNKNOWN_TTL_MS = 300000;
   const VR_PROBE_CACHE_LIMIT = 48;
   const NON_VR_WARNING_TEXT = "This is a regular website, not a VR site. Entering will leave VR and you won't have access to the menu until you visit a VR site again.";

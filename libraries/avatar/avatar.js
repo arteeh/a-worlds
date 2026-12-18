@@ -8501,13 +8501,23 @@
           this.el.object3D.updateMatrixWorld(false);
           const avatarWorldPos = _v1.set(headPos.x, 0, headPos.z).applyMatrix4(this.el.object3D.matrixWorld);
           const rigWorldY = this.el.object3D.matrixWorld.elements[13];
+          const hadPrevRigPos = this._hasPrevRigPos;
           this._prevRigWorldPos.setFromMatrixPosition(this.el.object3D.matrixWorld);
           this._hasPrevRigPos = true;
 
-          if (!loco.hasPrev) {
+          if (!loco.hasPrev || !hadPrevRigPos) {
             loco.prevWorldPos.copy(avatarWorldPos);
             loco.prevRigY = rigWorldY;
             loco.groundY = rigWorldY;
+            loco.velWorldX = 0;
+            loco.velWorldZ = 0;
+            loco.velY = 0;
+            loco.walkBlend = 0;
+            loco.runBlend = 0;
+            loco.sprintBlend = 0;
+            loco.airborneBlend = 0;
+            loco.wasAirborne = false;
+            loco.stableAirTime = 0;
             loco.hasPrev = true;
           } else {
             const stepDx = avatarWorldPos.x - loco.prevWorldPos.x;
@@ -8664,22 +8674,9 @@
             this._bind.segments.rightLowerLeg.len
           ) * 0.5;
           const legLenBind = Math.max(0.55, Math.min(1.2, rawLegLen));
-          const isStandProxy = Boolean(this._standProxy);
-          if (isStandProxy) {
-            loco.velWorldX = 0;
-            loco.velWorldZ = 0;
-            loco.velY = 0;
-            loco.vFwd = 0;
-            loco.vRight = 0;
-            loco.horizSpeed = 0;
-            loco.airborneBlend = 0;
-            loco.landingBounce = 0;
-            loco.landingBounceRate = 0;
-          }
-
           const legLenWorld = legLenBind * scale;
           const vNorm = loco.horizSpeed / Math.max(0.45, scale);
-          const isMoving = !isStandProxy && this.data.walkCycle && loco.horizSpeed > 0.04 && loco.airborneBlend < 0.5 && !(hasFbtLeftFoot && hasFbtRightFoot);
+          const isMoving = this.data.walkCycle && loco.horizSpeed > 0.04 && loco.airborneBlend < 0.5 && !(hasFbtLeftFoot && hasFbtRightFoot);
           const backBlend = loco.dirFwd < 0 ? smoothstep01(0, -0.35, loco.dirFwd) : 0;
 
           let targetJog = isMoving ? smoothstep01(1.45, 3.15, vNorm) : 0;
@@ -8697,8 +8694,8 @@
 
           const desiredEyeY = headPos.y * invScale;
           const maxCrouch = Math.max(0.15, this._bind.hipsY * 0.58);
-          const crouchDelta = isStandProxy ? 0 : Math.max(0, Math.min(maxCrouch, this._bind.eyeHeight - desiredEyeY));
-          const targetCrouch = isStandProxy ? 0 : smoothstep01(0.08, 0.32, crouchDelta);
+          const crouchDelta = Math.max(0, Math.min(maxCrouch, this._bind.eyeHeight - desiredEyeY));
+          const targetCrouch = smoothstep01(0.08, 0.32, crouchDelta);
           loco.crouchWeight += (targetCrouch - loco.crouchWeight) * (1 - Math.exp(-10 * dt));
 
           let cycleHz;
@@ -8715,7 +8712,7 @@
           }
           const effectiveCycleHz = cycleHz * (1 - loco.crouchWeight * 0.18);
 
-          const targetTurnMove = (!isMoving && !isStandProxy && this.data.walkCycle && loco.horizSpeed < 0.12 && loco.airborneBlend < 0.2 && !hasFbtFeet)
+          const targetTurnMove = (!isMoving && this.data.walkCycle && loco.horizSpeed < 0.12 && loco.airborneBlend < 0.2 && !hasFbtFeet)
             ? smoothstep01(0.35, 1.8, Math.abs(loco.bodyYawVel)) * 0.42
             : 0;
           loco.turnMoveBlend += (targetTurnMove - loco.turnMoveBlend) * (1 - Math.exp(-10 * dt));
@@ -8831,34 +8828,34 @@
           const breath = this.data.idleAnimation ? Math.sin(this._idleTime * 1.75) : 0;
 
           const mocapTable = getMocapLocomotionTable();
-          const moveBlend = isStandProxy ? 0 : loco.walkBlend;
+          const moveBlend = loco.walkBlend;
           const locoPhase01 = (((loco.walkPhase / twoPi) % 1) + 1) % 1;
-          const airBlend = (isStandProxy || !this.data.walkCycle || hasFbtFeet) ? 0 : loco.airborneBlend;
+          const airBlend = (!this.data.walkCycle || hasFbtFeet) ? 0 : loco.airborneBlend;
 
           if (mocapTable) {
-            if (moveBlend < 0.999) {
+            if (moveBlend < 0.9999) {
               sampleMocapClip(mocapTable, MOCAP_CLIPS.idle, loco.idlePhase01, _mpHipsA, _mpQuatsA);
             }
-            if (moveBlend > 0.001) {
-              if (rb >= 0.999) {
+            if (moveBlend > 0.0001) {
+              if (rb >= 0.9999) {
                 sampleMocapClip(mocapTable, MOCAP_CLIPS.jog, locoPhase01, _mpHipsB, _mpQuatsB);
-              } else if (rb > 0.001) {
+              } else if (rb > 0.0001) {
                 sampleMocapClip(mocapTable, MOCAP_CLIPS.walk, locoPhase01, _mpHipsB, _mpQuatsB);
                 sampleMocapClip(mocapTable, MOCAP_CLIPS.jog, locoPhase01, _mpHipsTmp, _mpQuatsTmp);
                 blendMocapPoses(_mpHipsB, _mpQuatsB, _mpHipsTmp, _mpQuatsTmp, rb, _mpHipsB, _mpQuatsB);
               } else {
                 sampleMocapClip(mocapTable, MOCAP_CLIPS.walk, locoPhase01, _mpHipsB, _mpQuatsB);
               }
-              if (sb > 0.001) {
+              if (sb > 0.0001) {
                 sampleMocapClip(mocapTable, MOCAP_CLIPS.sprint, locoPhase01, _mpHipsTmp, _mpQuatsTmp);
                 blendMocapPoses(_mpHipsB, _mpQuatsB, _mpHipsTmp, _mpQuatsTmp, sb, _mpHipsB, _mpQuatsB);
               }
             }
             blendMocapPoses(_mpHipsA, _mpQuatsA, _mpHipsB, _mpQuatsB, moveBlend, _mpHipsStand, _mpQuatsStand);
 
-            if (loco.crouchWeight > 0.001) {
+            if (loco.crouchWeight > 0.0001) {
               sampleMocapClip(mocapTable, MOCAP_CLIPS.crouchIdle, loco.crouchIdlePhase01, _mpHipsA, _mpQuatsA);
-              if (moveBlend > 0.001) {
+              if (moveBlend > 0.0001) {
                 sampleMocapClip(mocapTable, MOCAP_CLIPS.crouchWalk, locoPhase01, _mpHipsB, _mpQuatsB);
                 blendMocapPoses(_mpHipsA, _mpQuatsA, _mpHipsB, _mpQuatsB, moveBlend, _mpHipsCrouch, _mpQuatsCrouch);
               } else {
@@ -8869,7 +8866,7 @@
               copyMocapPose(_mpHipsStand, _mpQuatsStand, _mpHipsGrounded, _mpQuatsGrounded);
             }
 
-            if (airBlend > 0.001) {
+            if (airBlend > 0.0001) {
               sampleMocapClip(mocapTable, MOCAP_CLIPS.jump, loco.jumpPhase01, _mpHipsJump, _mpQuatsJump);
               blendMocapPoses(_mpHipsGrounded, _mpQuatsGrounded, _mpHipsJump, _mpQuatsJump, airBlend, _mpHipsFinal, _mpQuatsFinal);
             } else {

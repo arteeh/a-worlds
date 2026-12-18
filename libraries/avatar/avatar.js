@@ -1755,35 +1755,23 @@
     'uniform float uGiEqualizationFactor;',
     'uniform float uLightColorAttenuation;',
     'uniform float uAlphaCutoff;',
+    'uniform float uAlphaMode;',
+    'uniform float uUseUvAnim;',
+    'uniform float uHasNormalMap;',
+    'uniform float uHasMatcapMap;',
     'uniform vec2 uNormalScale;',
     'uniform mat3 uUvTransform;',
     'uniform float uUvAnimPhase;',
     'uniform vec2 uUvAnimScroll;',
     'uniform float uUvAnimRotation;',
-    '#ifdef MTOON_HAS_BASE_MAP',
-    '  uniform sampler2D uBaseMap;',
-    '#endif',
-    '#ifdef MTOON_HAS_SHADE_MAP',
-    '  uniform sampler2D uShadeMap;',
-    '#endif',
-    '#ifdef MTOON_HAS_NORMAL_MAP',
-    '  uniform sampler2D uNormalMap;',
-    '#endif',
-    '#ifdef MTOON_HAS_EMISSIVE_MAP',
-    '  uniform sampler2D uEmissiveMap;',
-    '#endif',
-    '#ifdef MTOON_HAS_SHADING_SHIFT_MAP',
-    '  uniform sampler2D uShadingShiftMap;',
-    '#endif',
-    '#ifdef MTOON_HAS_MATCAP_MAP',
-    '  uniform sampler2D uMatcapMap;',
-    '#endif',
-    '#ifdef MTOON_HAS_RIM_MAP',
-    '  uniform sampler2D uRimMap;',
-    '#endif',
-    '#ifdef MTOON_HAS_UV_ANIM_MASK_MAP',
-    '  uniform sampler2D uUvAnimMaskMap;',
-    '#endif',
+    'uniform sampler2D uBaseMap;',
+    'uniform sampler2D uShadeMap;',
+    'uniform sampler2D uNormalMap;',
+    'uniform sampler2D uEmissiveMap;',
+    'uniform sampler2D uShadingShiftMap;',
+    'uniform sampler2D uMatcapMap;',
+    'uniform sampler2D uRimMap;',
+    'uniform sampler2D uUvAnimMaskMap;',
     '#include <common>',
     '#include <dithering_pars_fragment>',
     '#include <color_pars_fragment>',
@@ -1794,7 +1782,6 @@
     '#include <shadowmap_pars_fragment>',
     '#include <logdepthbuf_pars_fragment>',
     '#include <clipping_planes_pars_fragment>',
-    '#ifdef MTOON_HAS_NORMAL_MAP',
     'mat3 mtoonGetTangentFrame( vec3 eyePos, vec3 surfNorm, vec2 texUv ) {',
     '  vec3 q0 = dFdx( eyePos );',
     '  vec3 q1 = dFdy( eyePos );',
@@ -1809,7 +1796,6 @@
     '  float sc = ( det == 0.0 ) ? 0.0 : inversesqrt( det );',
     '  return mat3( T * sc, B * sc, N );',
     '}',
-    '#endif',
     'float mtoonCalcShading( float dotNL, float shadowAtten, float shift ) {',
     '  float halfWidth = 1.0 - uShadingToonyFactor;',
     '  float s = clamp( ( dotNL + shift + halfWidth ) / max( 2.0 * halfWidth, 1e-5 ), 0.0, 1.0 );',
@@ -1827,11 +1813,8 @@
     '}',
     'void main() {',
     '  vec2 mtoonUv = ( uUvTransform * vec3( vMtoonUv, 1.0 ) ).xy;',
-    '  #ifdef MTOON_USE_UV_ANIM',
-    '    float uvAnimMask = 1.0;',
-    '    #ifdef MTOON_HAS_UV_ANIM_MASK_MAP',
-    '      uvAnimMask = texture2D( uUvAnimMaskMap, mtoonUv ).b;',
-    '    #endif',
+    '  if ( uUseUvAnim > 0.5 ) {',
+    '    float uvAnimMask = texture2D( uUvAnimMaskMap, mtoonUv ).b;',
     '    float uvPhase = uUvAnimPhase * uvAnimMask;',
     '    float rotAng = uUvAnimRotation * uvPhase;',
     '    float cRot = cos( rotAng );',
@@ -1839,31 +1822,24 @@
     '    vec2 cUv = mtoonUv - vec2( 0.5 );',
     '    mtoonUv = vec2( cRot * cUv.x - sRot * cUv.y, sRot * cUv.x + cRot * cUv.y ) + vec2( 0.5 );',
     '    mtoonUv += uUvAnimScroll * uvPhase;',
-    '  #endif',
-    '  vec4 diffuseColor = uBaseColorFactor;',
-    '  #ifdef MTOON_HAS_BASE_MAP',
-    '    diffuseColor *= texture2D( uBaseMap, mtoonUv );',
-    '  #endif',
+    '  }',
+    '  vec4 diffuseColor = uBaseColorFactor * texture2D( uBaseMap, mtoonUv );',
     '  #include <color_fragment>',
     '  #include <clipping_planes_fragment>',
-    '  #ifdef MTOON_ALPHA_MASK',
+    '  if ( uAlphaMode > 0.5 && uAlphaMode < 1.5 ) {',
     '    if ( diffuseColor.a < uAlphaCutoff ) discard;',
     '    diffuseColor.a = 1.0;',
-    '  #endif',
-    '  #ifdef MTOON_ALPHA_OPAQUE',
+    '  } else if ( uAlphaMode < 0.5 ) {',
     '    diffuseColor.a = 1.0;',
-    '  #endif',
+    '  }',
     '  #include <logdepthbuf_fragment>',
     '  vec3 litColor = diffuseColor.rgb;',
-    '  vec3 shadeColor = uShadeColorFactor;',
-    '  #ifdef MTOON_HAS_SHADE_MAP',
-    '    shadeColor *= texture2D( uShadeMap, mtoonUv ).rgb;',
-    '  #endif',
+    '  vec3 shadeColor = uShadeColorFactor * texture2D( uShadeMap, mtoonUv ).rgb;',
     '  #ifdef USE_COLOR',
     '    shadeColor *= vColor.rgb;',
     '  #endif',
     '  #include <normal_fragment_begin>',
-    '  #ifdef MTOON_HAS_NORMAL_MAP',
+    '  if ( uHasNormalMap > 0.5 ) {',
     '    vec3 mapN = texture2D( uNormalMap, mtoonUv ).xyz * 2.0 - 1.0;',
     '    mapN.xy *= uNormalScale;',
     '    #ifdef USE_TANGENT',
@@ -1876,11 +1852,8 @@
     '      mtoonTbn[1] *= faceDirection;',
     '    #endif',
     '    normal = normalize( mtoonTbn * mapN );',
-    '  #endif',
-    '  float shadingShift = uShadingShiftFactor;',
-    '  #ifdef MTOON_HAS_SHADING_SHIFT_MAP',
-    '    shadingShift += texture2D( uShadingShiftMap, mtoonUv ).r * uShadingShiftTextureScale;',
-    '  #endif',
+    '  }',
+    '  float shadingShift = uShadingShiftFactor + texture2D( uShadingShiftMap, mtoonUv ).r * uShadingShiftTextureScale;',
     '  vec3 geometryPosition = - vViewPosition;',
     '  vec3 viewDir = ( isOrthographic ) ? vec3( 0.0, 0.0, 1.0 ) : normalize( vViewPosition );',
     '  vec3 directLighting = vec3( 0.0 );',
@@ -1964,23 +1937,18 @@
     '  vec3 outgoingLight = directLighting + litColor * giIrr;',
     '  float rimNdotV = clamp( 1.0 - dot( normal, viewDir ) + uParametricRimLiftFactor, 0.0, 1.0 );',
     '  vec3 rim = pow( rimNdotV, max( uParametricRimFresnelPowerFactor, 1e-4 ) ) * uParametricRimColorFactor;',
-    '  #ifdef MTOON_HAS_MATCAP_MAP',
+    '  if ( uHasMatcapMap > 0.5 ) {',
     '    vec3 mcX = cross( vec3( 0.0, 1.0, 0.0 ), viewDir );',
     '    float mcXLen = length( mcX );',
     '    mcX = mcXLen > 1e-4 ? mcX / mcXLen : vec3( 1.0, 0.0, 0.0 );',
     '    vec3 mcY = cross( viewDir, mcX );',
     '    vec2 mcUv = vec2( dot( mcX, normal ), - dot( mcY, normal ) ) * 0.495 + 0.5;',
     '    rim += texture2D( uMatcapMap, mcUv ).rgb * uMatcapFactor;',
-    '  #endif',
-    '  #ifdef MTOON_HAS_RIM_MAP',
-    '    rim *= texture2D( uRimMap, mtoonUv ).rgb;',
-    '  #endif',
+    '  }',
+    '  rim *= texture2D( uRimMap, mtoonUv ).rgb;',
     '  vec3 rimLighting = mix( vec3( 1.0 ), totalLightIrradiance, uRimLightingMixFactor );',
     '  outgoingLight += rim * rimLighting;',
-    '  vec3 emissive = uEmissiveFactor;',
-    '  #ifdef MTOON_HAS_EMISSIVE_MAP',
-    '    emissive *= texture2D( uEmissiveMap, mtoonUv ).rgb;',
-    '  #endif',
+    '  vec3 emissive = uEmissiveFactor * texture2D( uEmissiveMap, mtoonUv ).rgb;',
     '  outgoingLight += emissive;',
     '  gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
     '  #include <tonemapping_fragment>',
@@ -1996,10 +1964,9 @@
     'varying vec3 vOutlineNormal;',
     'varying vec2 vMtoonUv;',
     'uniform float uOutlineWidthFactor;',
+    'uniform float uOutlineMode;',
     'uniform mat3 uUvTransform;',
-    '#ifdef MTOON_HAS_OUTLINE_WIDTH_MAP',
-    '  uniform sampler2D uOutlineWidthMap;',
-    '#endif',
+    'uniform sampler2D uOutlineWidthMap;',
     '#include <common>',
     '#include <uv_pars_vertex>',
     '#include <color_pars_vertex>',
@@ -2027,26 +1994,23 @@
     '  #include <begin_vertex>',
     '  #include <morphtarget_vertex>',
     '  #include <skinning_vertex>',
-    '  float widthMask = 1.0;',
-    '  #ifdef MTOON_HAS_OUTLINE_WIDTH_MAP',
-    '    vec2 owUv = ( uUvTransform * vec3( uv, 1.0 ) ).xy;',
-    '    widthMask = texture2D( uOutlineWidthMap, owUv ).g;',
-    '  #endif',
+    '  vec2 owUv = ( uUvTransform * vec3( uv, 1.0 ) ).xy;',
+    '  float widthMask = texture2D( uOutlineWidthMap, owUv ).g;',
     '  float outlineWidth = uOutlineWidthFactor * widthMask;',
-    '  #ifdef MTOON_OUTLINE_WORLD',
+    '  if ( uOutlineMode < 0.5 ) {',
     '    float onLen = length( objectNormal );',
     '    vec3 safeObjNormal = onLen > 1e-5 ? objectNormal / onLen : vec3( 0.0, 1.0, 0.0 );',
     '    transformed += safeObjNormal * outlineWidth;',
-    '  #endif',
+    '  }',
     '  #include <project_vertex>',
-    '  #ifdef MTOON_OUTLINE_SCREEN',
+    '  if ( uOutlineMode > 0.5 ) {',
     '    vec3 clipNorm = mat3( projectionMatrix ) * outlineViewNormal;',
     '    float cnLen = length( clipNorm.xy );',
     '    vec2 screenDir = cnLen > 1e-5 ? clipNorm.xy / cnLen : vec2( 0.0 );',
     '    float aspect = projectionMatrix[ 1 ][ 1 ] / max( abs( projectionMatrix[ 0 ][ 0 ] ), 1e-5 );',
     '    screenDir.x /= max( aspect, 1e-5 );',
     '    gl_Position.xy += screenDir * ( outlineWidth * 2.0 * gl_Position.w );',
-    '  #endif',
+    '  }',
     '  #include <logdepthbuf_vertex>',
     '  #include <clipping_planes_vertex>',
     '  vViewPosition = - mvPosition.xyz;',
@@ -2064,16 +2028,14 @@
     'uniform float uGiEqualizationFactor;',
     'uniform float uLightColorAttenuation;',
     'uniform float uAlphaCutoff;',
+    'uniform float uAlphaMode;',
+    'uniform float uUseUvAnim;',
     'uniform mat3 uUvTransform;',
     'uniform float uUvAnimPhase;',
     'uniform vec2 uUvAnimScroll;',
     'uniform float uUvAnimRotation;',
-    '#ifdef MTOON_HAS_BASE_MAP',
-    '  uniform sampler2D uBaseMap;',
-    '#endif',
-    '#ifdef MTOON_HAS_UV_ANIM_MASK_MAP',
-    '  uniform sampler2D uUvAnimMaskMap;',
-    '#endif',
+    'uniform sampler2D uBaseMap;',
+    'uniform sampler2D uUvAnimMaskMap;',
     '#include <common>',
     '#include <dithering_pars_fragment>',
     '#include <color_pars_fragment>',
@@ -2084,11 +2046,8 @@
     '#include <clipping_planes_pars_fragment>',
     'void main() {',
     '  vec2 mtoonUv = ( uUvTransform * vec3( vMtoonUv, 1.0 ) ).xy;',
-    '  #ifdef MTOON_USE_UV_ANIM',
-    '    float uvAnimMask = 1.0;',
-    '    #ifdef MTOON_HAS_UV_ANIM_MASK_MAP',
-    '      uvAnimMask = texture2D( uUvAnimMaskMap, mtoonUv ).b;',
-    '    #endif',
+    '  if ( uUseUvAnim > 0.5 ) {',
+    '    float uvAnimMask = texture2D( uUvAnimMaskMap, mtoonUv ).b;',
     '    float uvPhase = uUvAnimPhase * uvAnimMask;',
     '    float rotAng = uUvAnimRotation * uvPhase;',
     '    float cRot = cos( rotAng );',
@@ -2096,20 +2055,16 @@
     '    vec2 cUv = mtoonUv - vec2( 0.5 );',
     '    mtoonUv = vec2( cRot * cUv.x - sRot * cUv.y, sRot * cUv.x + cRot * cUv.y ) + vec2( 0.5 );',
     '    mtoonUv += uUvAnimScroll * uvPhase;',
-    '  #endif',
-    '  vec4 diffuseColor = uBaseColorFactor;',
-    '  #ifdef MTOON_HAS_BASE_MAP',
-    '    diffuseColor *= texture2D( uBaseMap, mtoonUv );',
-    '  #endif',
+    '  }',
+    '  vec4 diffuseColor = uBaseColorFactor * texture2D( uBaseMap, mtoonUv );',
     '  #include <color_fragment>',
     '  #include <clipping_planes_fragment>',
-    '  #ifdef MTOON_ALPHA_MASK',
+    '  if ( uAlphaMode > 0.5 && uAlphaMode < 1.5 ) {',
     '    if ( diffuseColor.a < uAlphaCutoff ) discard;',
     '    diffuseColor.a = 1.0;',
-    '  #endif',
-    '  #ifdef MTOON_ALPHA_OPAQUE',
+    '  } else if ( uAlphaMode < 0.5 ) {',
     '    diffuseColor.a = 1.0;',
-    '  #endif',
+    '  }',
     '  #include <logdepthbuf_fragment>',
     '  vec3 outN = normalize( vOutlineNormal );',
     '  vec3 geometryPosition = - vViewPosition;',
@@ -2175,6 +2130,30 @@
     '}'
   ].join('\n');
 
+  const mtoonFallbackCache = new WeakMap();
+
+  function getMToonFallbackTextures(THREE) {
+    let entry = mtoonFallbackCache.get(THREE);
+    if (entry) return entry;
+    const makeTex = function (r, g, b, a) {
+      const data = new Uint8Array([r, g, b, a]);
+      const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.NearestFilter;
+      tex.needsUpdate = true;
+      tex.userData = { awSharedFallback: true };
+      return tex;
+    };
+    entry = {
+      white: makeTex(255, 255, 255, 255),
+      black: makeTex(0, 0, 0, 0),
+      flatNormal: makeTex(128, 128, 255, 255)
+    };
+    mtoonFallbackCache.set(THREE, entry);
+    return entry;
+  }
+
   function computeMToonRenderOrder(def) {
     if (def.alphaMode === 'BLEND') {
       return (def.transparentWithZWrite ? 10 : 20) + def.renderQueueOffsetNumber;
@@ -2191,6 +2170,7 @@
   function buildMToonSurfaceMaterial(THREE, def, resolvedTextures, origMat) {
     const srgb = resolvedTextures.srgb || {};
     const linear = resolvedTextures.linear || {};
+    const fallbacks = getMToonFallbackTextures(THREE);
     const baseMap = def.baseColorTexture ? srgb[def.baseColorTexture.index] || null : null;
     const shadeMap = def.shadeMultiplyTexture ? srgb[def.shadeMultiplyTexture.index] || null : null;
     const normalMap = def.normalTexture ? linear[def.normalTexture.index] || null : null;
@@ -2200,21 +2180,7 @@
     const rimMap = def.rimMultiplyTexture ? srgb[def.rimMultiplyTexture.index] || null : null;
     const uvMaskMap = def.uvAnimationMaskTexture ? linear[def.uvAnimationMaskTexture.index] || null : null;
     const uvAnim = hasMToonUvAnim(def);
-
-    const defines = {};
-    if (baseMap) defines.MTOON_HAS_BASE_MAP = 1;
-    if (shadeMap) defines.MTOON_HAS_SHADE_MAP = 1;
-    if (normalMap) defines.MTOON_HAS_NORMAL_MAP = 1;
-    if (emissiveMap) defines.MTOON_HAS_EMISSIVE_MAP = 1;
-    if (shiftMap) defines.MTOON_HAS_SHADING_SHIFT_MAP = 1;
-    if (matcapMap) defines.MTOON_HAS_MATCAP_MAP = 1;
-    if (rimMap) defines.MTOON_HAS_RIM_MAP = 1;
-    if (uvAnim) {
-      defines.MTOON_USE_UV_ANIM = 1;
-      if (uvMaskMap) defines.MTOON_HAS_UV_ANIM_MASK_MAP = 1;
-    }
-    if (def.alphaMode === 'MASK') defines.MTOON_ALPHA_MASK = 1;
-    else if (def.alphaMode === 'OPAQUE') defines.MTOON_ALPHA_OPAQUE = 1;
+    const alphaModeCode = def.alphaMode === 'MASK' ? 1 : (def.alphaMode === 'BLEND' ? 2 : 0);
 
     const uniforms = THREE.UniformsUtils.merge([
       THREE.UniformsLib.lights,
@@ -2234,19 +2200,23 @@
         uGiEqualizationFactor: { value: def.giEqualizationFactor },
         uLightColorAttenuation: { value: def.lightColorAttenuation },
         uAlphaCutoff: { value: def.alphaCutoff },
+        uAlphaMode: { value: alphaModeCode },
+        uUseUvAnim: { value: uvAnim ? 1 : 0 },
+        uHasNormalMap: { value: normalMap ? 1 : 0 },
+        uHasMatcapMap: { value: matcapMap ? 1 : 0 },
         uNormalScale: { value: new THREE.Vector2(def.normalScale, def.normalScale) },
         uUvTransform: { value: buildMToonUvMatrix(THREE, def.uvTransform) },
         uUvAnimPhase: { value: 0 },
         uUvAnimScroll: { value: new THREE.Vector2(def.uvAnimationScrollXSpeedFactor, def.uvAnimationScrollYSpeedFactor) },
         uUvAnimRotation: { value: def.uvAnimationRotationSpeedFactor },
-        uBaseMap: { value: baseMap },
-        uShadeMap: { value: shadeMap },
-        uNormalMap: { value: normalMap },
-        uEmissiveMap: { value: emissiveMap },
-        uShadingShiftMap: { value: shiftMap },
-        uMatcapMap: { value: matcapMap },
-        uRimMap: { value: rimMap },
-        uUvAnimMaskMap: { value: uvMaskMap }
+        uBaseMap: { value: baseMap || fallbacks.white },
+        uShadeMap: { value: shadeMap || fallbacks.white },
+        uNormalMap: { value: normalMap || fallbacks.flatNormal },
+        uEmissiveMap: { value: emissiveMap || fallbacks.white },
+        uShadingShiftMap: { value: shiftMap || fallbacks.black },
+        uMatcapMap: { value: matcapMap || fallbacks.black },
+        uRimMap: { value: rimMap || fallbacks.white },
+        uUvAnimMaskMap: { value: uvMaskMap || fallbacks.white }
       }
     ]);
 
@@ -2259,7 +2229,6 @@
     const mat = new THREE.ShaderMaterial({
       name: origMat && origMat.name ? origMat.name : 'MToonMaterial',
       uniforms,
-      defines,
       vertexShader: MTOON_SURFACE_VERTEX_SHADER,
       fragmentShader: MTOON_SURFACE_FRAGMENT_SHADER,
       lights: true,
@@ -2285,22 +2254,13 @@
     if (def.outlineWidthMode === 'none' || def.outlineWidthFactor <= 0) return null;
     const srgb = resolvedTextures.srgb || {};
     const linear = resolvedTextures.linear || {};
+    const fallbacks = getMToonFallbackTextures(THREE);
     const baseMap = def.baseColorTexture ? srgb[def.baseColorTexture.index] || null : null;
     const widthMap = def.outlineWidthMultiplyTexture ? linear[def.outlineWidthMultiplyTexture.index] || null : null;
     const uvMaskMap = def.uvAnimationMaskTexture ? linear[def.uvAnimationMaskTexture.index] || null : null;
     const uvAnim = hasMToonUvAnim(def);
-
-    const defines = {};
-    if (def.outlineWidthMode === 'screenCoordinates') defines.MTOON_OUTLINE_SCREEN = 1;
-    else defines.MTOON_OUTLINE_WORLD = 1;
-    if (widthMap) defines.MTOON_HAS_OUTLINE_WIDTH_MAP = 1;
-    if (baseMap && def.alphaMode !== 'OPAQUE') defines.MTOON_HAS_BASE_MAP = 1;
-    if (uvAnim && def.alphaMode !== 'OPAQUE') {
-      defines.MTOON_USE_UV_ANIM = 1;
-      if (uvMaskMap) defines.MTOON_HAS_UV_ANIM_MASK_MAP = 1;
-    }
-    if (def.alphaMode === 'MASK') defines.MTOON_ALPHA_MASK = 1;
-    else if (def.alphaMode === 'OPAQUE') defines.MTOON_ALPHA_OPAQUE = 1;
+    const alphaModeCode = def.alphaMode === 'MASK' ? 1 : (def.alphaMode === 'BLEND' ? 2 : 0);
+    const outlineModeCode = def.outlineWidthMode === 'screenCoordinates' ? 1 : 0;
 
     const uniforms = THREE.UniformsUtils.merge([
       THREE.UniformsLib.lights,
@@ -2309,17 +2269,20 @@
         uBaseColorFactor: { value: new THREE.Vector4(def.baseColorFactor[0], def.baseColorFactor[1], def.baseColorFactor[2], def.baseColorFactor[3]) },
         uOutlineColorFactor: { value: new THREE.Vector3(def.outlineColorFactor[0], def.outlineColorFactor[1], def.outlineColorFactor[2]) },
         uOutlineWidthFactor: { value: def.outlineWidthFactor },
+        uOutlineMode: { value: outlineModeCode },
         uOutlineLightingMixFactor: { value: def.outlineLightingMixFactor },
         uGiEqualizationFactor: { value: def.giEqualizationFactor },
         uLightColorAttenuation: { value: def.lightColorAttenuation },
         uAlphaCutoff: { value: def.alphaCutoff },
+        uAlphaMode: { value: alphaModeCode },
+        uUseUvAnim: { value: (uvAnim && def.alphaMode !== 'OPAQUE') ? 1 : 0 },
         uUvTransform: { value: buildMToonUvMatrix(THREE, def.uvTransform) },
         uUvAnimPhase: { value: 0 },
         uUvAnimScroll: { value: new THREE.Vector2(def.uvAnimationScrollXSpeedFactor, def.uvAnimationScrollYSpeedFactor) },
         uUvAnimRotation: { value: def.uvAnimationRotationSpeedFactor },
-        uBaseMap: { value: baseMap },
-        uOutlineWidthMap: { value: widthMap },
-        uUvAnimMaskMap: { value: uvMaskMap }
+        uBaseMap: { value: (baseMap && def.alphaMode !== 'OPAQUE') ? baseMap : fallbacks.white },
+        uOutlineWidthMap: { value: widthMap || fallbacks.white },
+        uUvAnimMaskMap: { value: uvMaskMap || fallbacks.white }
       }
     ]);
 
@@ -2329,7 +2292,6 @@
     const mat = new THREE.ShaderMaterial({
       name: (origMat && origMat.name ? origMat.name : 'MToonMaterial') + '_outline',
       uniforms,
-      defines,
       vertexShader: MTOON_OUTLINE_VERTEX_SHADER,
       fragmentShader: MTOON_OUTLINE_FRAGMENT_SHADER,
       lights: true,
@@ -4943,10 +4905,11 @@
 
     const bitmaps = new Set();
     textures.forEach(function (tex) {
-      if (tex && tex.image && typeof tex.image.close === 'function') {
+      if (!tex || (tex.userData && tex.userData.awSharedFallback)) return;
+      if (tex.image && typeof tex.image.close === 'function') {
         bitmaps.add(tex.image);
       }
-      if (tex && tex.dispose) tex.dispose();
+      if (tex.dispose) tex.dispose();
     });
     bitmaps.forEach(function (bmp) {
       try { bmp.close(); } catch (_err) {}
@@ -10288,84 +10251,119 @@
       });
     }
 
-    function warmObjectGpuDraw(sceneEl, object3D, state) {
+    function enqueueMirrorGpuWarm(state, taskFn) {
+      const prev = state.gpuWarmTail || Promise.resolve();
+      const next = prev.then(taskFn, taskFn);
+      state.gpuWarmTail = next.catch(function () {});
+      return next;
+    }
+
+    function warmObjectGpuDrawIncremental(sceneEl, object3D, state) {
       const renderer = sceneEl && sceneEl.renderer;
       const rootScene = sceneEl && sceneEl.object3D;
       if (!renderer || !rootScene || !object3D || !state || !state.warmTarget || !state.warmCam) {
-        return;
+        return Promise.resolve();
       }
-      const ancestors = new Set();
-      const restoredVis = [];
-      let cur = object3D;
-      while (cur) {
-        ancestors.add(cur);
-        if (!cur.visible) {
-          restoredVis.push([cur, false]);
-          cur.visible = true;
-        }
-        cur = cur.parent;
-      }
-      const hiddenSiblings = [];
-      for (let i = 0; i < rootScene.children.length; i++) {
-        const ch = rootScene.children[i];
-        if (!ch || !ch.visible || ancestors.has(ch) || ch.isLight) continue;
-        let hasLight = false;
-        ch.traverse(function (n) { if (n.isLight) hasLight = true; });
-        if (hasLight) continue;
-        hiddenSiblings.push(ch);
-        ch.visible = false;
-      }
-      const restoredFrustum = [];
+      const meshes = [];
       object3D.traverse(function (o) {
-        if (o.isMesh && o.frustumCulled) {
-          restoredFrustum.push(o);
-          o.frustumCulled = false;
-        }
+        if (o.isMesh && o.visible) meshes.push(o);
       });
-      const prevTarget = renderer.getRenderTarget();
-      const prevXr = renderer.xr ? renderer.xr.enabled : false;
-      const prevShadowAuto = renderer.shadowMap ? renderer.shadowMap.autoUpdate : false;
-      const prevAutoClear = renderer.autoClear;
-      const savedVp = new THREE.Vector4();
-      renderer.getCurrentViewport(savedVp);
-      const gfxCtrl = typeof window !== 'undefined' && window.AWorldsGraphics && typeof window.AWorldsGraphics.getController === 'function'
-        ? window.AWorldsGraphics.getController(sceneEl)
-        : null;
-      setMirrorRendering(true);
-      if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
-        gfxCtrl.setParallaxSuspended(true);
-      }
-      try {
-        object3D.updateMatrixWorld(true);
-        const pos = new THREE.Vector3();
-        object3D.getWorldPosition(pos);
-        const wCam = state.warmCam;
-        wCam.position.set(pos.x, pos.y + 1.0, pos.z + 2.5);
-        wCam.lookAt(pos.x, pos.y + 1.0, pos.z);
-        wCam.layers.enable(0);
-        wCam.layers.enable(THIRD_PERSON_LAYER_DEFAULT);
-        wCam.updateMatrixWorld(true);
-        if (renderer.xr) renderer.xr.enabled = false;
-        if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false;
-        renderer.autoClear = true;
-        renderer.setRenderTarget(state.warmTarget);
-        renderer.render(rootScene, wCam);
-        state.lastGpuWarmFrame = state.frameCounter || 0;
-      } catch (_err) {
-      } finally {
-        if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
-          gfxCtrl.setParallaxSuspended(false);
+      if (meshes.length === 0) return Promise.resolve();
+
+      let idx = 0;
+      const stepFrame = function () {
+        if (!sceneEl.isConnected || idx >= meshes.length) return Promise.resolve();
+        const ancestors = new Set();
+        const restoredVis = [];
+        let cur = object3D;
+        while (cur) {
+          ancestors.add(cur);
+          if (!cur.visible) {
+            restoredVis.push([cur, false]);
+            cur.visible = true;
+          }
+          cur = cur.parent;
         }
-        setMirrorRendering(false);
-        for (let i = 0; i < restoredFrustum.length; i++) restoredFrustum[i].frustumCulled = true;
-        for (let i = 0; i < hiddenSiblings.length; i++) hiddenSiblings[i].visible = true;
-        for (let i = restoredVis.length - 1; i >= 0; i--) restoredVis[i][0].visible = restoredVis[i][1];
-        renderer.autoClear = prevAutoClear;
-        if (renderer.shadowMap) renderer.shadowMap.autoUpdate = prevShadowAuto;
-        if (renderer.xr) renderer.xr.enabled = prevXr;
-        renderer.setRenderTarget(prevTarget);
-        renderer.state.viewport(savedVp);
-      }
+        const hiddenSiblings = [];
+        for (let i = 0; i < rootScene.children.length; i++) {
+          const ch = rootScene.children[i];
+          if (!ch || !ch.visible || ancestors.has(ch) || ch.isLight) continue;
+          let hasLight = false;
+          ch.traverse(function (n) { if (n.isLight) hasLight = true; });
+          if (hasLight) continue;
+          hiddenSiblings.push(ch);
+          ch.visible = false;
+        }
+        const savedMeshVis = new Array(meshes.length);
+        for (let m = 0; m < meshes.length; m++) {
+          savedMeshVis[m] = meshes[m].visible;
+          meshes[m].visible = false;
+        }
+        const prevTarget = renderer.getRenderTarget();
+        const prevXr = renderer.xr ? renderer.xr.enabled : false;
+        const prevShadowAuto = renderer.shadowMap ? renderer.shadowMap.autoUpdate : false;
+        const prevAutoClear = renderer.autoClear;
+        const savedVp = new THREE.Vector4();
+        renderer.getCurrentViewport(savedVp);
+        const gfxCtrl = typeof window !== 'undefined' && window.AWorldsGraphics && typeof window.AWorldsGraphics.getController === 'function'
+          ? window.AWorldsGraphics.getController(sceneEl)
+          : null;
+        setMirrorRendering(true);
+        if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+          gfxCtrl.setParallaxSuspended(true);
+        }
+        const tStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        let elapsed = 0;
+        try {
+          object3D.updateMatrixWorld(true);
+          const pos = new THREE.Vector3();
+          object3D.getWorldPosition(pos);
+          const wCam = state.warmCam;
+          wCam.position.set(pos.x, pos.y + 1.0, pos.z + 2.5);
+          wCam.lookAt(pos.x, pos.y + 1.0, pos.z);
+          wCam.layers.enable(0);
+          wCam.layers.enable(THIRD_PERSON_LAYER_DEFAULT);
+          wCam.updateMatrixWorld(true);
+          if (renderer.xr) renderer.xr.enabled = false;
+          if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false;
+          renderer.autoClear = true;
+          renderer.setRenderTarget(state.warmTarget);
+          while (idx < meshes.length) {
+            const mesh = meshes[idx++];
+            const prevFc = mesh.frustumCulled;
+            mesh.visible = true;
+            mesh.frustumCulled = false;
+            renderer.render(rootScene, wCam);
+            mesh.visible = false;
+            mesh.frustumCulled = prevFc;
+            elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - tStart;
+            if (elapsed >= 3.5) break;
+          }
+          state.lastGpuWarmFrame = state.frameCounter || 0;
+        } catch (_err) {
+          idx = meshes.length;
+        } finally {
+          if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+            gfxCtrl.setParallaxSuspended(false);
+          }
+          setMirrorRendering(false);
+          for (let m = 0; m < meshes.length; m++) meshes[m].visible = savedMeshVis[m];
+          for (let i = 0; i < hiddenSiblings.length; i++) hiddenSiblings[i].visible = true;
+          for (let i = restoredVis.length - 1; i >= 0; i--) restoredVis[i][0].visible = restoredVis[i][1];
+          renderer.autoClear = prevAutoClear;
+          if (renderer.shadowMap) renderer.shadowMap.autoUpdate = prevShadowAuto;
+          if (renderer.xr) renderer.xr.enabled = prevXr;
+          renderer.setRenderTarget(prevTarget);
+          renderer.state.viewport(savedVp);
+        }
+        if (idx >= meshes.length) return Promise.resolve();
+        if (elapsed > 14) {
+          return nextAnimationFrame().then(nextAnimationFrame).then(stepFrame);
+        }
+        return nextAnimationFrame().then(stepFrame);
+      };
+
+      return nextAnimationFrame().then(stepFrame);
     }
 
     function compileForMirror(sceneEl, object3D, opts) {
@@ -10380,58 +10378,64 @@
         mirrorScenes.set(sceneEl, state);
       }
       const skipTextures = Boolean(opts && opts.skipTextures);
-      const texPromise = skipTextures ? Promise.resolve() : warmObjectTextures(renderer, object3D, 1);
+      const texPromise = skipTextures ? Promise.resolve() : warmObjectTextures(renderer, object3D, 4.0);
 
       return texPromise.then(function () {
         if (!sceneEl.isConnected) return;
-        const hasParallel = Boolean(
-          typeof renderer.compileAsync === 'function' &&
-          renderer.extensions &&
-          renderer.extensions.has('KHR_parallel_shader_compile')
-        );
-        let compilePromise = Promise.resolve();
-        if (hasParallel) {
-          const restoredVis = [];
-          let cur = object3D;
-          while (cur) {
-            if (!cur.visible) {
-              restoredVis.push([cur, false]);
-              cur.visible = true;
+        return enqueueMirrorGpuWarm(state, function () {
+          if (!sceneEl.isConnected) return;
+          const hasParallel = Boolean(
+            typeof renderer.compileAsync === 'function' &&
+            renderer.extensions &&
+            renderer.extensions.has('KHR_parallel_shader_compile')
+          );
+          let compilePromise = Promise.resolve();
+          if (hasParallel) {
+            const restoredVis = [];
+            let cur = object3D;
+            while (cur) {
+              if (!cur.visible) {
+                restoredVis.push([cur, false]);
+                cur.visible = true;
+              }
+              cur = cur.parent;
             }
-            cur = cur.parent;
+            const prevTarget = renderer.getRenderTarget();
+            const prevXr = renderer.xr ? renderer.xr.enabled : false;
+            const prevShadowAuto = renderer.shadowMap ? renderer.shadowMap.autoUpdate : false;
+            const prevLayers = state.warmCam.layers.mask;
+            const gfxCtrl = typeof window !== 'undefined' && window.AWorldsGraphics && typeof window.AWorldsGraphics.getController === 'function'
+              ? window.AWorldsGraphics.getController(sceneEl)
+              : null;
+            setMirrorRendering(true);
+            try {
+              if (renderer.xr) renderer.xr.enabled = false;
+              if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false;
+              state.warmCam.layers.enable(0);
+              state.warmCam.layers.enable(THIRD_PERSON_LAYER_DEFAULT);
+              if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+                gfxCtrl.setParallaxSuspended(true);
+              }
+              renderer.setRenderTarget(state.warmTarget);
+              compilePromise = renderer.compileAsync(object3D, state.warmCam, sceneEl.object3D);
+            } catch (_err) {
+              compilePromise = Promise.resolve();
+            } finally {
+              if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+                gfxCtrl.setParallaxSuspended(false);
+              }
+              setMirrorRendering(false);
+              state.warmCam.layers.mask = prevLayers;
+              if (renderer.shadowMap) renderer.shadowMap.autoUpdate = prevShadowAuto;
+              if (renderer.xr) renderer.xr.enabled = prevXr;
+              renderer.setRenderTarget(prevTarget);
+              for (let i = restoredVis.length - 1; i >= 0; i--) restoredVis[i][0].visible = restoredVis[i][1];
+            }
           }
-          const prevTarget = renderer.getRenderTarget();
-          const prevXr = renderer.xr ? renderer.xr.enabled : false;
-          const prevLayers = camera.layers.mask;
-          const gfxCtrl = typeof window !== 'undefined' && window.AWorldsGraphics && typeof window.AWorldsGraphics.getController === 'function'
-            ? window.AWorldsGraphics.getController(sceneEl)
-            : null;
-          try {
-            if (renderer.xr) renderer.xr.enabled = false;
-            camera.layers.enable(0);
-            camera.layers.enable(THIRD_PERSON_LAYER_DEFAULT);
-            if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
-              gfxCtrl.setParallaxSuspended(true);
-            }
-            renderer.setRenderTarget(state.warmTarget);
-            compilePromise = renderer.compileAsync(object3D, camera, sceneEl.object3D);
-          } catch (_err) {
-            compilePromise = Promise.resolve();
-          } finally {
-            if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
-              gfxCtrl.setParallaxSuspended(false);
-            }
-            camera.layers.mask = prevLayers;
-            if (renderer.xr) renderer.xr.enabled = prevXr;
-            renderer.setRenderTarget(prevTarget);
-            for (let i = restoredVis.length - 1; i >= 0; i--) restoredVis[i][0].visible = restoredVis[i][1];
-          }
-        }
-        const safeCompile = withSoftTimeout(compilePromise, 450);
-        return safeCompile.then(function () {
-          return nextAnimationFrame().then(function () {
+          const safeCompile = hasParallel ? withSoftTimeout(compilePromise, 10000) : compilePromise;
+          return safeCompile.then(function () {
             if (!sceneEl.isConnected) return;
-            warmObjectGpuDraw(sceneEl, object3D, state);
+            return warmObjectGpuDrawIncremental(sceneEl, object3D, state);
           });
         });
       });

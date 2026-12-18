@@ -100,9 +100,16 @@ export function createController(env) {
   const mutateRateMap = new Map();
   const pendingAvatarUploads = new Map();
   const avatarReadCache = new Map();
+  const pendingPermissionIntents = new Map();
   const keyStore = env.keyStore || createMemoryKeyStore();
   const avatarStore = env.avatarStore || createMemoryAvatarStore();
   const nostrStore = env.nostrStore || createMemoryNostrStore();
+  const sessionStorage =
+    env.sessionStorage &&
+    typeof env.sessionStorage.get === 'function' &&
+    typeof env.sessionStorage.set === 'function'
+      ? env.sessionStorage
+      : null;
 
   const MAX_PENDING_REQUESTS = 64;
   const MAX_SIGNED_CHALLENGES = 512;
@@ -111,6 +118,10 @@ export function createController(env) {
   const MUTATE_WINDOW_MS = 10_000;
   const UPLOAD_TTL_MS = 120_000;
   const READ_CACHE_TTL_MS = 15_000;
+  const PENDING_PERMISSION_STORAGE_KEY = 'aw_pending_permission_intents';
+  const PENDING_PERMISSION_POPUP_KEY = 'aw_pending_permission_popup';
+  const PENDING_PERMISSION_TTL_MS = 120_000;
+  const MAX_PENDING_PERMISSION_INTENTS = 32;
 
   function nowMs() {
     return typeof env.now === 'function' ? env.now() : Date.now();
@@ -447,6 +458,228 @@ export function createController(env) {
     return run;
   }
 
+  let activationQueue = Promise.resolve();
+  function withActivationLock(fn) {
+    const run = activationQueue.then(fn, fn);
+    activationQueue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  function normalizeTabId(value) {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+  }
+
+  function pendingIntentKey(action, identifier) {
+    return `${action}:${identifier}`;
+  }
+
+  function normalizePendingPermissionIntent(raw, fallbackNow) {
+    if (!raw || typeof raw !== 'object') return null;
+    const action = raw.action;
+    const rawTs = Number.isFinite(raw.requestedAt) ? Math.min(raw.requestedAt, fallbackNow) : fallbackNow;
+    if (fallbackNow - rawTs > PENDING_PERMISSION_TTL_MS) return null;
+    const tabId = normalizeTabId(raw.tabId);
+
+    if (action === 'grant' || action === 'activate') {
+      const origin = parseExactOrigin(raw.origin);
+      if (!origin) return null;
+      return {
+        key: pendingIntentKey(action, origin),
+        action,
+        origin,
+        tabId,
+        requestedAt: rawTs
+      };
+    }
+
+    if (action === 'subscribe-list') {
+      const urlCheck = validateHttpsUrl(raw.url);
+      if (!urlCheck.ok) return null;
+      const rawOrigins = Array.isArray(raw.origins) ? raw.origins : [];
+      const origins = Array.from(
+        new Set(rawOrigins.map((item) => parseExactOrigin(item)).filter(Boolean))
+      );
+      if (origins.length === 0) return null;
+      const signedList = raw.signedList && typeof raw.signedList === 'object' ? raw.signedList : null;
+      return {
+        key: pendingIntentKey(action, urlCheck.url),
+        action,
+        url: urlCheck.url,
+        signedList,
+        origins,
+        tabId,
+        requestedAt: rawTs
+      };
+    }
+
+    return null;
+  }
+
+  function parsePermissionOriginPattern(pattern) {
+    if (typeof pattern !== 'string') return null;
+    const trimmed = pattern.trim();
+    if (!trimmed.endsWith('/*')) return null;
+    const originPart = trimmed.slice(0, -2);
+    if (!originPart.startsWith('https://')) return null;
+    if (originPart.includes('*') || originPart.includes('?') || originPart.includes('#')) return null;
+    if (originPart.indexOf('/', 'https://'.length) !== -1) return null;
+    const exactOrigin = parseExactOrigin(originPart);
+    if (!exactOrigin) return null;
+    const hostPattern = originToHostPattern(exactOrigin);
+    if (!hostPattern) return null;
+    return { exactOrigin, hostPattern };
+  }
+
+  function doesOriginMatchGranted(origin, grantedExactOrigins, grantedHostPatterns) {
+    if (grantedExactOrigins.has(origin)) return true;
+    const hostPattern = originToHostPattern(origin);
+    return Boolean(hostPattern && grantedHostPatterns.has(hostPattern));
+  }
+
+  function doesIntentMatchGrantedOrigins(intent, grantedExactOrigins, grantedHostPatterns) {
+    if (intent.action === 'grant' || intent.action === 'activate') {
+      return doesOriginMatchGranted(intent.origin, grantedExactOrigins, grantedHostPatterns);
+    }
+    if (intent.action === 'subscribe-list') {
+      return intent.origins.some((origin) =>
+        doesOriginMatchGranted(origin, grantedExactOrigins, grantedHostPatterns)
+      );
+    }
+    return false;
+  }
+
+  function resolveCancelKeys(msg) {
+    const keys = [];
+    if (!msg || typeof msg !== 'object') return keys;
+    if (msg.action === 'grant' || msg.action === 'activate') {
+      const exactOrigin = parseExactOrigin(msg.origin);
+      if (exactOrigin) keys.push(pendingIntentKey(msg.action, exactOrigin));
+      return keys;
+    }
+    if (msg.action === 'subscribe-list') {
+      const urlCheck = validateHttpsUrl(msg.url);
+      if (urlCheck.ok) keys.push(pendingIntentKey('subscribe-list', urlCheck.url));
+      return keys;
+    }
+    const exactOrigin = parseExactOrigin(msg.origin);
+    if (exactOrigin) {
+      keys.push(pendingIntentKey('grant', exactOrigin));
+      keys.push(pendingIntentKey('activate', exactOrigin));
+    }
+    if (typeof msg.url === 'string') {
+      const urlCheck = validateHttpsUrl(msg.url);
+      if (urlCheck.ok) keys.push(pendingIntentKey('subscribe-list', urlCheck.url));
+    }
+    return keys;
+  }
+
+  async function loadPendingPermissionIntentsUnlocked() {
+    const now = nowMs();
+    const merged = new Map();
+    let hadExpired = false;
+
+    function mergeRaw(raw) {
+      const normalized = normalizePendingPermissionIntent(raw, now);
+      if (!normalized) {
+        hadExpired = true;
+        return null;
+      }
+      const existing = merged.get(normalized.key);
+      if (!existing || normalized.requestedAt >= existing.requestedAt) {
+        merged.set(normalized.key, normalized);
+      }
+      return normalized;
+    }
+
+    for (const entry of pendingPermissionIntents.values()) {
+      mergeRaw(entry);
+    }
+
+    let popupIntent = null;
+    let popupExpired = false;
+    if (sessionStorage) {
+      try {
+        const [bucketResult, popupResult] = await Promise.all([
+          sessionStorage.get(PENDING_PERMISSION_STORAGE_KEY),
+          sessionStorage.get(PENDING_PERMISSION_POPUP_KEY)
+        ]);
+        const bucket = bucketResult && bucketResult[PENDING_PERMISSION_STORAGE_KEY];
+        if (bucket && typeof bucket === 'object' && !Array.isArray(bucket)) {
+          for (const entry of Object.values(bucket)) {
+            mergeRaw(entry);
+          }
+        }
+        const rawPopup = popupResult && popupResult[PENDING_PERMISSION_POPUP_KEY];
+        if (rawPopup && typeof rawPopup === 'object') {
+          popupIntent = mergeRaw(rawPopup);
+          if (!popupIntent) {
+            popupExpired = true;
+          }
+        }
+      } catch {
+
+      }
+    }
+
+    return { intents: merged, popupIntent, hadExpired, popupExpired };
+  }
+
+  async function savePendingPermissionIntentsUnlocked(intents, clearPopupKey = false) {
+    while (intents.size > MAX_PENDING_PERMISSION_INTENTS) {
+      const oldestKey = intents.keys().next().value;
+      if (oldestKey === undefined) break;
+      intents.delete(oldestKey);
+    }
+
+    pendingPermissionIntents.clear();
+    const serialized = {};
+    for (const [key, intent] of intents.entries()) {
+      pendingPermissionIntents.set(key, intent);
+      serialized[key] = intent;
+    }
+
+    if (sessionStorage) {
+      try {
+        await sessionStorage.set({ [PENDING_PERMISSION_STORAGE_KEY]: serialized });
+        if (clearPopupKey) {
+          if (typeof sessionStorage.remove === 'function') {
+            await sessionStorage.remove(PENDING_PERMISSION_POPUP_KEY);
+          } else {
+            await sessionStorage.set({ [PENDING_PERMISSION_POPUP_KEY]: null });
+          }
+        }
+      } catch {
+
+      }
+    }
+  }
+
+  async function clearPendingIntentsUnlocked(keys) {
+    if (!Array.isArray(keys) || keys.length === 0) return false;
+    const { intents, popupIntent, hadExpired, popupExpired } = await loadPendingPermissionIntentsUnlocked();
+    let changed = false;
+    let clearPopupKey = popupExpired;
+    for (const key of keys) {
+      if (intents.delete(key)) {
+        changed = true;
+      }
+      if (popupIntent && popupIntent.key === key) {
+        clearPopupKey = true;
+      }
+    }
+    if (changed || hadExpired || clearPopupKey) {
+      await savePendingPermissionIntentsUnlocked(intents, clearPopupKey);
+    }
+    return changed;
+  }
+
+  async function clearAllPendingIntentsUnlocked() {
+    await savePendingPermissionIntentsUnlocked(new Map(), true);
+  }
+
   async function loadStateUnlocked() {
     const raw = await env.storage.get(STORAGE_KEY);
     return normalizeState(raw ? raw[STORAGE_KEY] : null);
@@ -488,17 +721,25 @@ export function createController(env) {
     if (Array.isArray(existing) && existing.length > 0) {
       return true;
     }
-    await env.scripting.registerContentScripts([
-      {
-        id,
-        js: ['content.js'],
-        matches: [pattern],
-        runAt: 'document_start',
-        allFrames: false,
-        persistAcrossSessions: true
+    try {
+      await env.scripting.registerContentScripts([
+        {
+          id,
+          js: ['content.js'],
+          matches: [pattern],
+          runAt: 'document_start',
+          allFrames: false,
+          persistAcrossSessions: true
+        }
+      ]);
+      return true;
+    } catch (err) {
+      const retryExisting = await env.scripting.getRegisteredContentScripts({ ids: [id] });
+      if (Array.isArray(retryExisting) && retryExisting.length > 0) {
+        return true;
       }
-    ]);
-    return true;
+      throw err;
+    }
   }
 
   async function unregisterHostScriptIfUnused(hostname) {
@@ -710,44 +951,46 @@ export function createController(env) {
     }
   }
 
-  async function activateOriginIfPermitted(state, exactOrigin, extraTabId = null) {
-    const active = await isOriginEffectivelyActive(state, exactOrigin);
-    if (!active) return false;
+  function activateOriginIfPermitted(state, exactOrigin, extraTabId = null) {
+    return withActivationLock(async () => {
+      const active = await isOriginEffectivelyActive(state, exactOrigin);
+      if (!active) return false;
 
-    clearRevokedOrigin(exactOrigin);
-    const registered = await ensureHostScriptRegistered(exactOrigin);
-    if (!registered) return false;
+      clearRevokedOrigin(exactOrigin);
+      const registered = await ensureHostScriptRegistered(exactOrigin);
+      if (!registered) return false;
 
-    const matchingTabs = await queryExactOriginTabs(exactOrigin);
-    const targetTabIds = new Set(matchingTabs.map((t) => t.id));
-    if (typeof extraTabId === 'number' && extraTabId >= 0) {
-      try {
-        const activeTab = await env.tabs.get(extraTabId);
-        if (activeTab && parseExactOrigin(activeTab.url) === exactOrigin) {
-          targetTabIds.add(activeTab.id);
+      const matchingTabs = await queryExactOriginTabs(exactOrigin);
+      const targetTabIds = new Set(matchingTabs.map((t) => t.id));
+      if (typeof extraTabId === 'number' && extraTabId >= 0) {
+        try {
+          const activeTab = await env.tabs.get(extraTabId);
+          if (activeTab && parseExactOrigin(activeTab.url) === exactOrigin) {
+            targetTabIds.add(activeTab.id);
+          }
+        } catch {
+
         }
-      } catch {
-
       }
-    }
 
-    for (const tabId of targetTabIds) {
-      const ping = await safeSendToTab(tabId, { type: 'aw-ext:ping' });
-      if (!ping || !ping.ok) {
-        await injectContentScriptIntoTab(tabId);
-      } else if (ping.hasNonce) {
-        await pushStateToOrigin(state, exactOrigin);
-      } else {
-        await safeSendToTab(tabId, {
-          type: 'aw-ext:push-ready',
-          expectedOrigin: exactOrigin
-        });
+      for (const tabId of targetTabIds) {
+        const ping = await safeSendToTab(tabId, { type: 'aw-ext:ping' });
+        if (!ping || !ping.ok) {
+          await injectContentScriptIntoTab(tabId);
+        } else if (ping.hasNonce) {
+          await pushStateToOrigin(state, exactOrigin);
+        } else {
+          await safeSendToTab(tabId, {
+            type: 'aw-ext:push-ready',
+            expectedOrigin: exactOrigin
+          });
+        }
       }
-    }
 
-    const keyRecord = await loadKeyRecord();
-    await pushIdentityStatusToOrigin(state, exactOrigin, keyRecord);
-    return true;
+      const keyRecord = await loadKeyRecord();
+      await pushIdentityStatusToOrigin(state, exactOrigin, keyRecord);
+      return true;
+    });
   }
 
   function collectTrackedTabOrigins() {
@@ -1689,6 +1932,90 @@ export function createController(env) {
     return { ok: true, state: latestState, results };
   }
 
+  async function subscribeTrustedListFromInput({ url, signedList, tabId }) {
+    const urlCheck = validateHttpsUrl(url);
+    if (!urlCheck.ok) {
+      return { ok: false, error: urlCheck.error };
+    }
+
+    const initial = await loadState();
+    const existing = initial.trustedLists[urlCheck.url] || null;
+
+    let verified;
+    if (signedList && typeof signedList === 'object') {
+      verified = await verifyTrustedList(signedList, {
+        expectedPublisherId: existing ? existing.publisherId : undefined,
+        minSequence: existing ? existing.sequence : undefined,
+        nowMs: nowMs(),
+        cryptoObj: env.crypto
+      });
+    } else {
+      verified = await fetchAndVerifyTrustedList(urlCheck.url, {
+        expectedPublisherId: existing ? existing.publisherId : undefined,
+        minSequence: existing ? existing.sequence : undefined,
+        nowMs: nowMs(),
+        cryptoObj: env.crypto,
+        fetchImpl: env.fetch
+      });
+    }
+    if (!verified.ok) {
+      return verified;
+    }
+
+    const committed = await withStateLock(async () => {
+      await clearPendingIntentsUnlocked([pendingIntentKey('subscribe-list', urlCheck.url)]);
+      const current = await loadStateUnlocked();
+      const currentExisting = current.trustedLists[urlCheck.url] || null;
+      if (currentExisting) {
+        if (verified.list.publisher.id !== currentExisting.publisherId) {
+          return { ok: false, error: 'Publisher key does not match the subscribed publisher.' };
+        }
+        if (verified.list.sequence < currentExisting.sequence) {
+          return { ok: false, error: 'Trusted list sequence rollback rejected.' };
+        }
+      }
+      const before = new Set(listAllTrustedOrigins(current, nowMs()));
+      const res = upsertTrustedList(current, urlCheck.url, verified.list, {}, env.clock);
+      if (!res.ok) return res;
+      await saveStateUnlocked(res.state);
+      const after = new Set(listAllTrustedOrigins(res.state, nowMs()));
+      const lost = Array.from(before).filter((origin) => !after.has(origin));
+      return { ok: true, state: res.state, list: res.list, lostOrigins: lost };
+    });
+    if (!committed.ok) return committed;
+
+    const lostHosts = new Set();
+    for (const origin of committed.lostOrigins) {
+      await pushRevokeToOrigin(origin);
+      const host = extractHostname(origin);
+      if (host) lostHosts.add(host);
+    }
+    for (const host of lostHosts) {
+      await unregisterHostScriptIfUnused(host);
+    }
+
+    const activatedOrigins = [];
+    const pendingPermissionOrigins = [];
+    for (const origin of committed.list.origins) {
+      const trust = effectiveTrustForOrigin(committed.state, origin, nowMs());
+      if (!trust.trusted) continue;
+      const activated = await activateOriginIfPermitted(committed.state, origin, tabId);
+      if (activated) {
+        activatedOrigins.push(origin);
+      } else {
+        pendingPermissionOrigins.push(origin);
+      }
+    }
+
+    return {
+      ok: true,
+      state: committed.state,
+      list: committed.list,
+      activatedOrigins,
+      pendingPermissionOrigins
+    };
+  }
+
   function isTrustedPopupSender(sender) {
     if (!sender || typeof sender !== 'object') return false;
     if (sender.tab !== undefined) return false;
@@ -1739,6 +2066,30 @@ export function createController(env) {
         };
       }
 
+      case 'aw-ext:prepare-origin-permission': {
+        const intent = normalizePendingPermissionIntent(msg, nowMs());
+        if (!intent) {
+          return { ok: false, error: 'Invalid pending permission intent.' };
+        }
+        await withStateLock(async () => {
+          const { intents, popupIntent, popupExpired } = await loadPendingPermissionIntentsUnlocked();
+          intents.set(intent.key, intent);
+          const clearPopupKey =
+            popupExpired ||
+            Boolean(popupIntent && popupIntent.key === intent.key && popupIntent.requestedAt <= intent.requestedAt);
+          await savePendingPermissionIntentsUnlocked(intents, clearPopupKey);
+        });
+        return { ok: true, intent };
+      }
+
+      case 'aw-ext:cancel-origin-permission': {
+        const keys = resolveCancelKeys(msg);
+        await withStateLock(async () => {
+          await clearPendingIntentsUnlocked(keys);
+        });
+        return { ok: true };
+      }
+
       case 'aw-ext:grant-origin': {
         const exactOrigin = parseExactOrigin(msg.origin);
         if (!exactOrigin) return { ok: false, error: 'Only https:// origins can be trusted.' };
@@ -1749,6 +2100,7 @@ export function createController(env) {
         }
 
         const res = await withStateLock(async () => {
+          await clearPendingIntentsUnlocked([pendingIntentKey('grant', exactOrigin)]);
           const state = await loadStateUnlocked();
           const next = setSiteGrant(state, exactOrigin, {}, env.clock);
           if (!next.ok) return next;
@@ -1767,18 +2119,24 @@ export function createController(env) {
         const exactOrigin = parseExactOrigin(msg.origin);
         if (!exactOrigin) return { ok: false, error: 'Invalid origin.' };
 
-        const state = await loadState();
-        const trust = effectiveTrustForOrigin(state, exactOrigin, nowMs());
-        if (!trust.trusted) {
-          return { ok: false, error: 'Origin is not currently trusted.' };
-        }
         const hasPerm = await hasHostPermission(exactOrigin);
         if (!hasPerm) {
           return { ok: false, error: 'Browser host permission was not granted for this origin.' };
         }
 
-        await activateOriginIfPermitted(state, exactOrigin, msg.tabId);
-        return { ok: true, state, trust };
+        const checked = await withStateLock(async () => {
+          await clearPendingIntentsUnlocked([pendingIntentKey('activate', exactOrigin)]);
+          const state = await loadStateUnlocked();
+          const trust = effectiveTrustForOrigin(state, exactOrigin, nowMs());
+          if (!trust.trusted) {
+            return { ok: false, error: 'Origin is not currently trusted.' };
+          }
+          return { ok: true, state, trust };
+        });
+        if (!checked.ok) return checked;
+
+        await activateOriginIfPermitted(checked.state, exactOrigin, msg.tabId);
+        return { ok: true, state: checked.state, trust: checked.trust };
       }
 
       case 'aw-ext:revoke-origin': {
@@ -1787,6 +2145,10 @@ export function createController(env) {
         const hostname = extractHostname(exactOrigin);
 
         const nextState = await withStateLock(async () => {
+          await clearPendingIntentsUnlocked([
+            pendingIntentKey('grant', exactOrigin),
+            pendingIntentKey('activate', exactOrigin)
+          ]);
           const state = await loadStateUnlocked();
           const res = revokeSiteGrant(state, exactOrigin, env.clock);
           await saveStateUnlocked(res.state);
@@ -1805,12 +2167,16 @@ export function createController(env) {
         const { origins, hostnames, nextState } = await withStateLock(async () => {
           let current = await loadStateUnlocked();
           const list = Object.keys(current.grants);
+          const keysToClear = [];
           const hosts = new Set();
           for (const origin of list) {
             const host = extractHostname(origin);
             if (host) hosts.add(host);
+            keysToClear.push(pendingIntentKey('grant', origin));
+            keysToClear.push(pendingIntentKey('activate', origin));
             current = revokeSiteGrant(current, origin, env.clock).state;
           }
+          await clearPendingIntentsUnlocked(keysToClear);
           await saveStateUnlocked(current);
           return { origins: list, hostnames: hosts, nextState: current };
         });
@@ -1880,86 +2246,11 @@ export function createController(env) {
       }
 
       case 'aw-ext:subscribe-trusted-list': {
-        const urlCheck = validateHttpsUrl(msg.url);
-        if (!urlCheck.ok) {
-          return { ok: false, error: urlCheck.error };
-        }
-
-        const initial = await loadState();
-        const existing = initial.trustedLists[urlCheck.url] || null;
-
-        let verified;
-        if (msg.signedList && typeof msg.signedList === 'object') {
-          verified = await verifyTrustedList(msg.signedList, {
-            expectedPublisherId: existing ? existing.publisherId : undefined,
-            minSequence: existing ? existing.sequence : undefined,
-            nowMs: nowMs(),
-            cryptoObj: env.crypto
-          });
-        } else {
-          verified = await fetchAndVerifyTrustedList(urlCheck.url, {
-            expectedPublisherId: existing ? existing.publisherId : undefined,
-            minSequence: existing ? existing.sequence : undefined,
-            nowMs: nowMs(),
-            cryptoObj: env.crypto,
-            fetchImpl: env.fetch
-          });
-        }
-        if (!verified.ok) {
-          return verified;
-        }
-
-        const committed = await withStateLock(async () => {
-          const current = await loadStateUnlocked();
-          const currentExisting = current.trustedLists[urlCheck.url] || null;
-          if (currentExisting) {
-            if (verified.list.publisher.id !== currentExisting.publisherId) {
-              return { ok: false, error: 'Publisher key does not match the subscribed publisher.' };
-            }
-            if (verified.list.sequence < currentExisting.sequence) {
-              return { ok: false, error: 'Trusted list sequence rollback rejected.' };
-            }
-          }
-          const before = new Set(listAllTrustedOrigins(current, nowMs()));
-          const res = upsertTrustedList(current, urlCheck.url, verified.list, {}, env.clock);
-          if (!res.ok) return res;
-          await saveStateUnlocked(res.state);
-          const after = new Set(listAllTrustedOrigins(res.state, nowMs()));
-          const lost = Array.from(before).filter((origin) => !after.has(origin));
-          return { ok: true, state: res.state, list: res.list, lostOrigins: lost };
+        return subscribeTrustedListFromInput({
+          url: msg.url,
+          signedList: msg.signedList,
+          tabId: msg.tabId
         });
-        if (!committed.ok) return committed;
-
-        const lostHosts = new Set();
-        for (const origin of committed.lostOrigins) {
-          await pushRevokeToOrigin(origin);
-          const host = extractHostname(origin);
-          if (host) lostHosts.add(host);
-        }
-        for (const host of lostHosts) {
-          await unregisterHostScriptIfUnused(host);
-        }
-
-        const activatedOrigins = [];
-        const pendingPermissionOrigins = [];
-        for (const origin of committed.list.origins) {
-          const trust = effectiveTrustForOrigin(committed.state, origin, nowMs());
-          if (!trust.trusted) continue;
-          const activated = await activateOriginIfPermitted(committed.state, origin, msg.tabId);
-          if (activated) {
-            activatedOrigins.push(origin);
-          } else {
-            pendingPermissionOrigins.push(origin);
-          }
-        }
-
-        return {
-          ok: true,
-          state: committed.state,
-          list: committed.list,
-          activatedOrigins,
-          pendingPermissionOrigins
-        };
       }
 
       case 'aw-ext:refresh-trusted-lists': {
@@ -2054,6 +2345,7 @@ export function createController(env) {
           }
           const empty = deleteAllState();
           await saveStateUnlocked(empty);
+          await clearAllPendingIntentsUnlocked();
           await keyStore.delete();
           await avatarStore.delete();
           await nostrStore.delete();
@@ -2469,6 +2761,110 @@ export function createController(env) {
     }
   }
 
+  async function handlePermissionsAdded(permissions) {
+    if (!permissions || !Array.isArray(permissions.origins) || permissions.origins.length === 0) {
+      return { ok: true, completed: [] };
+    }
+
+    const grantedExactOrigins = new Set();
+    const grantedHostPatterns = new Set();
+    for (const rawPattern of permissions.origins) {
+      const parsed = parsePermissionOriginPattern(rawPattern);
+      if (!parsed) continue;
+      grantedExactOrigins.add(parsed.exactOrigin);
+      grantedHostPatterns.add(parsed.hostPattern);
+    }
+
+    if (grantedExactOrigins.size === 0 && grantedHostPatterns.size === 0) {
+      return { ok: true, completed: [] };
+    }
+
+    const lockedResult = await withStateLock(async () => {
+      const { intents, popupIntent, hadExpired, popupExpired } = await loadPendingPermissionIntentsUnlocked();
+      const postLockActions = [];
+      let intentsChanged = hadExpired;
+      let clearPopupKey = popupExpired;
+      let state = null;
+      let stateDirty = false;
+
+      for (const [key, intent] of Array.from(intents.entries())) {
+        if (!doesIntentMatchGrantedOrigins(intent, grantedExactOrigins, grantedHostPatterns)) {
+          continue;
+        }
+        intents.delete(key);
+        intentsChanged = true;
+        if (popupIntent && popupIntent.key === key) {
+          clearPopupKey = true;
+        }
+
+        if (intent.action === 'grant') {
+          const hasPerm = await hasHostPermission(intent.origin);
+          if (!hasPerm) continue;
+          if (!state) state = await loadStateUnlocked();
+          const next = setSiteGrant(state, intent.origin, {}, env.clock);
+          if (!next.ok) continue;
+          state = next.state;
+          stateDirty = true;
+          clearRevokedOrigin(intent.origin);
+          postLockActions.push({
+            action: 'grant',
+            origin: intent.origin,
+            tabId: intent.tabId
+          });
+        } else if (intent.action === 'activate') {
+          const hasPerm = await hasHostPermission(intent.origin);
+          if (!hasPerm) continue;
+          if (!state) state = await loadStateUnlocked();
+          const trust = effectiveTrustForOrigin(state, intent.origin, nowMs());
+          if (!trust.trusted) continue;
+          postLockActions.push({
+            action: 'activate',
+            origin: intent.origin,
+            tabId: intent.tabId
+          });
+        } else if (intent.action === 'subscribe-list') {
+          postLockActions.push({
+            action: 'subscribe-list',
+            url: intent.url,
+            signedList: intent.signedList,
+            tabId: intent.tabId
+          });
+        }
+      }
+
+      if (stateDirty && state) {
+        await saveStateUnlocked(state);
+      }
+      if (intentsChanged || clearPopupKey) {
+        await savePendingPermissionIntentsUnlocked(intents, clearPopupKey);
+      }
+
+      return { state, postLockActions };
+    });
+
+    const completed = [];
+    for (const action of lockedResult.postLockActions) {
+      if (action.action === 'grant') {
+        await activateOriginIfPermitted(lockedResult.state, action.origin, action.tabId);
+        completed.push({ action: 'grant', origin: action.origin });
+      } else if (action.action === 'activate') {
+        await activateOriginIfPermitted(lockedResult.state, action.origin, action.tabId);
+        completed.push({ action: 'activate', origin: action.origin });
+      } else if (action.action === 'subscribe-list') {
+        const res = await subscribeTrustedListFromInput({
+          url: action.url,
+          signedList: action.signedList,
+          tabId: action.tabId
+        });
+        if (res.ok) {
+          completed.push({ action: 'subscribe-list', url: action.url });
+        }
+      }
+    }
+
+    return { ok: true, completed };
+  }
+
   async function reconcileScripts() {
     const { state, revokedOrigins, activeHostnames, activeOrigins } = await withStateLock(async () => {
       let current = await loadStateUnlocked();
@@ -2561,6 +2957,7 @@ export function createController(env) {
     handleContentMessage,
     handlePopupMessage,
     handleMessage,
+    handlePermissionsAdded,
     refreshTrustedLists,
     reconcileScripts,
     handleTabRemoved

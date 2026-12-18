@@ -80,6 +80,56 @@ function formatShortDate(iso) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+const PENDING_PERMISSION_POPUP_KEY = 'aw_pending_permission_popup';
+
+function preparePendingPermission(intent) {
+  try {
+    if (chrome.storage && chrome.storage.session && typeof chrome.storage.session.set === 'function') {
+      const storageWrite = chrome.storage.session.set({ [PENDING_PERMISSION_POPUP_KEY]: intent });
+      if (storageWrite && typeof storageWrite.catch === 'function') {
+        storageWrite.catch(() => {});
+      }
+    }
+  } catch {
+
+  }
+  try {
+    const messageSend = chrome.runtime.sendMessage({
+      type: 'aw-ext:prepare-origin-permission',
+      ...intent
+    });
+    if (messageSend && typeof messageSend.catch === 'function') {
+      messageSend.catch(() => {});
+    }
+  } catch {
+
+  }
+}
+
+function cancelPendingPermission(intent) {
+  try {
+    if (chrome.storage && chrome.storage.session && typeof chrome.storage.session.remove === 'function') {
+      const storageRemove = chrome.storage.session.remove(PENDING_PERMISSION_POPUP_KEY);
+      if (storageRemove && typeof storageRemove.catch === 'function') {
+        storageRemove.catch(() => {});
+      }
+    }
+  } catch {
+
+  }
+  try {
+    const messageSend = chrome.runtime.sendMessage({
+      type: 'aw-ext:cancel-origin-permission',
+      ...intent
+    });
+    if (messageSend && typeof messageSend.catch === 'function') {
+      messageSend.catch(() => {});
+    }
+  } catch {
+
+  }
+}
+
 async function sendCommand(payload) {
   const reply = await chrome.runtime.sendMessage(payload);
   if (!reply || !reply.ok) {
@@ -471,12 +521,30 @@ async function trustCurrentSite() {
   const pattern = originToHostPattern(currentTab.origin);
   if (!pattern) return;
 
+  const intent = {
+    action: 'grant',
+    origin: currentTab.origin,
+    tabId: currentTab.id,
+    requestedAt: Date.now()
+  };
+
+  let granted;
   try {
-    const granted = await chrome.permissions.request({ origins: [pattern] });
-    if (!granted) {
-      showToast('Permission declined. Staying as guest.', 'error');
-      return;
-    }
+    preparePendingPermission(intent);
+    granted = await chrome.permissions.request({ origins: [pattern] });
+  } catch (err) {
+    cancelPendingPermission(intent);
+    showToast(err.message, 'error');
+    return;
+  }
+
+  if (!granted) {
+    cancelPendingPermission(intent);
+    showToast('Permission declined. Staying as guest.', 'error');
+    return;
+  }
+
+  try {
     const reply = await sendCommand({
       type: 'aw-ext:grant-origin',
       origin: currentTab.origin,
@@ -496,12 +564,30 @@ async function activateListedCurrentSite() {
   const pattern = originToHostPattern(currentTab.origin);
   if (!pattern) return;
 
+  const intent = {
+    action: 'activate',
+    origin: currentTab.origin,
+    tabId: currentTab.id,
+    requestedAt: Date.now()
+  };
+
+  let granted;
   try {
-    const granted = await chrome.permissions.request({ origins: [pattern] });
-    if (!granted) {
-      showToast('Browser access declined. Staying as guest.', 'error');
-      return;
-    }
+    preparePendingPermission(intent);
+    granted = await chrome.permissions.request({ origins: [pattern] });
+  } catch (err) {
+    cancelPendingPermission(intent);
+    showToast(err.message, 'error');
+    return;
+  }
+
+  if (!granted) {
+    cancelPendingPermission(intent);
+    showToast('Browser access declined. Staying as guest.', 'error');
+    return;
+  }
+
+  try {
     const reply = await sendCommand({
       type: 'aw-ext:activate-origin',
       origin: currentTab.origin,
@@ -572,16 +658,37 @@ async function subscribePreviewedList() {
   ui.btnSubscribeList.disabled = true;
 
   try {
+    const missingOrigins = Array.isArray(preview.missingPermissionOrigins)
+      ? preview.missingPermissionOrigins
+      : [];
     const patterns = Array.from(
       new Set(
-        (preview.missingPermissionOrigins || [])
+        missingOrigins
           .map((origin) => originToHostPattern(origin))
           .filter(Boolean)
       )
     );
 
     if (patterns.length > 0) {
-      await chrome.permissions.request({ origins: patterns });
+      const intent = {
+        action: 'subscribe-list',
+        url: preview.url,
+        signedList: preview.signedList,
+        origins: missingOrigins,
+        tabId: currentTab.id,
+        requestedAt: Date.now()
+      };
+      let granted;
+      try {
+        preparePendingPermission(intent);
+        granted = await chrome.permissions.request({ origins: patterns });
+      } catch (err) {
+        cancelPendingPermission(intent);
+        throw err;
+      }
+      if (!granted) {
+        cancelPendingPermission(intent);
+      }
     }
 
     const reply = await sendCommand({

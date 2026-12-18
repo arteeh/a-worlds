@@ -14,13 +14,22 @@ Opt-in Chrome Manifest V3 extension that keeps your local GLB/VRM avatar, moveme
 | File | Purpose |
 | --- | --- |
 | `manifest.json` | MV3 manifest (`optional_host_permissions: ["https://*/*"]`, no global content scripts). |
-| `worker.js` | MV3 module service worker; sets `chrome.storage.local` to `TRUSTED_CONTEXTS`, wires `keystore.js` and `avatar-store.js`, and reconciles scripts on startup and permission removal. |
+| `worker.js` | MV3 module service worker; sets `chrome.storage.local` and `chrome.storage.session` to `TRUSTED_CONTEXTS`, wires `keystore.js` and `avatar-store.js`, completes pending site-trust permissions via `chrome.permissions.onAdded`, and reconciles scripts on startup and permission removal. |
 | `content.js` | Self-contained `ISOLATED`-world bridge for `window.postMessage` (`aw-client:*` and `aw-identity:*`), top window only, idempotent, with trusted user-gesture guard for mutations. |
 | `popup.html`, `popup.css`, `popup.js` | Minimal storage and trust helper: current-site trust, guest mode, a hint that account, profile, avatars, saved sites and settings live in the in-world menu, a friend-request alert (only when requests are pending), and collapsed **Trusted sites & lists** and **Backup & reset** sections. The popup body is the scroll container (max 500 px tall, `overflow-y: scroll`, `scrollbar-gutter: stable`) and always reserves its scrollbar, so opening a section never changes the popup width or shifts the layout. |
 | `lib/avatar-store.js` | IndexedDB (`aw-avatar-store`) and in-memory store keyed by `sha256` for ordered local GLB/VRM avatar binaries with no central size cap. |
 | `lib/protocol.js` | Protocol constants, HTTPS/no-credentials URL validation, binary avatar selection sanitizer, exact-origin & sender checks, mutation parsing. |
 | `lib/state.js` | Pure local state model (schema v8: lightweight avatar metadata with optional public `https://` `url` for hosted avatars, full in-game preferences including `graphicsQuality`, `showPortals`, `personalSpaceEnabled`, and `avatarFilter`, saved sites, per-origin grants, guest mode, contacts, export/import/delete, and backward-compatible migration from schemas 1–7; hosted avatars saved by sites are appended, never promoted to `#1`; profiles still on the old 20 MiB peer-avatar default move to the new 100 MiB default). |
 | `lib/controller.js` | Serialized worker orchestration for page requests, gesture-guarded mutations (`update-preferences`, `add-saved-site`, `remove-saved-site`, `upload-avatar-chunk`, `add-avatar`, `add-avatar-url`, `remove-avatar`, `reorder-avatars`, `clear-avatars`, `set-avatar`, `clear-avatar`), and cross-tab broadcasts. |
+
+## One-click host-permission completion
+
+In Chrome MV3, calling `chrome.permissions.request({ origins })` from the toolbar popup opens a native browser permission dialog that immediately blurs and closes the popup window, destroying `popup.js` before any code after `await chrome.permissions.request(...)` can run. To avoid requiring a second click after approving the prompt:
+
+- In `trustCurrentSite`, `activateListedCurrentSite`, and `subscribePreviewedList`, `popup.js` records a pending permission intent synchronously (without awaiting, so Chrome preserves the user-gesture token for `chrome.permissions.request`) by fire-and-forget writing to `chrome.storage.session` and sending `aw-ext:prepare-origin-permission` to the service worker.
+- `lib/controller.js` stores pending intents in memory and `chrome.storage.session` (`aw_pending_permission_intents`, with a 2-minute TTL) so they survive service worker suspension while the user reviews Chrome's prompt.
+- `worker.js` listens to `chrome.permissions.onAdded` and calls `controller.handlePermissionsAdded(permissions)`, which atomically consumes matching pending intents under `withStateLock`, persists the grant or trusted-list subscription, and activates the origin via serialized `activateOriginIfPermitted`.
+- If the popup survives (for example when host permission was already granted or the window manager keeps the popup open), declining cancels the intent via `aw-ext:cancel-origin-permission`, while approving still sends the normal popup command idempotently without duplicate script registration or tab injection.
 
 ## Install unpacked in Chrome
 

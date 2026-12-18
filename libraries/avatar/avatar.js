@@ -4091,6 +4091,181 @@
     return wrapAngle(currentBodyYaw + excess * alpha);
   }
 
+  const FBT_ROLES = [
+    'hips', 'leftFoot', 'rightFoot', 'chest',
+    'leftKnee', 'rightKnee', 'leftElbow', 'rightElbow'
+  ];
+
+  const FBT_WIRE_MAP = {
+    hips: 'hp',
+    leftFoot: 'lf',
+    rightFoot: 'rf',
+    chest: 'ch',
+    leftKnee: 'lk',
+    rightKnee: 'rk',
+    leftElbow: 'le',
+    rightElbow: 're'
+  };
+
+  const FBT_WIRE_TO_ROLE = {
+    hp: 'hips',
+    lf: 'leftFoot',
+    rf: 'rightFoot',
+    ch: 'chest',
+    lk: 'leftKnee',
+    rk: 'rightKnee',
+    le: 'leftElbow',
+    re: 'rightElbow'
+  };
+
+  const FBT_ORIENTED_ROLES = {
+    hips: true,
+    leftFoot: true,
+    rightFoot: true,
+    chest: true
+  };
+
+  const XR_BODY_JOINT_MAP = [
+    ['hips', 'hips'],
+    ['chest', 'chest'],
+    ['spine-upper', 'chest'],
+    ['left-foot-ankle', 'leftFoot'],
+    ['right-foot-ankle', 'rightFoot'],
+    ['left-leg-lower', 'leftKnee'],
+    ['right-leg-lower', 'rightKnee'],
+    ['left-arm-lower', 'leftElbow'],
+    ['right-arm-lower', 'rightElbow']
+  ];
+
+  const TRACKER_PROFILE_RE = /(?:tracker|waist|pelvis|hip|foot|feet|ankle|knee|chest|elbow|slimevr|tundra|vive-tracker)/i;
+
+  function roundFbtPos(n) {
+    return Math.round(n * 1000) / 1000;
+  }
+
+  function roundFbtQuat(n) {
+    return Math.round(n * 10000) / 10000;
+  }
+
+  function evaluateGaitPhase(phaseRad) {
+    const twoPi = Math.PI * 2;
+    const t = (((phaseRad % twoPi) + twoPi) % twoPi) / twoPi;
+    const stanceFrac = 0.55;
+    let stridePos;
+    let lift;
+    let anklePitch;
+    let toePitch;
+    let stanceWeight;
+
+    if (t < stanceFrac) {
+      const u = t / stanceFrac;
+      stridePos = 1 - 2 * u;
+      lift = 0;
+      stanceWeight = 1;
+      if (u < 0.18) {
+        const k = u / 0.18;
+        const s = k * k * (3 - 2 * k);
+        anklePitch = 0.18 * (1 - s);
+        toePitch = 0;
+      } else if (u < 0.72) {
+        anklePitch = 0;
+        toePitch = 0;
+      } else {
+        const v = (u - 0.72) / 0.28;
+        const sv = Math.sin(v * Math.PI * 0.5);
+        anklePitch = -0.28 * sv;
+        toePitch = 0.30 * sv;
+      }
+    } else {
+      const u = (t - stanceFrac) / (1 - stanceFrac);
+      const smoothU = u * u * (3 - 2 * u);
+      stridePos = -1 + 2 * smoothU;
+      lift = Math.pow(Math.sin(u * Math.PI), 1.2);
+      stanceWeight = 0;
+      if (u < 0.35) {
+        const k = u / 0.35;
+        const s = k * k * (3 - 2 * k);
+        anklePitch = -0.28 + 0.32 * s;
+        toePitch = 0.30 * (1 - s);
+      } else {
+        const k = (u - 0.35) / 0.65;
+        const s = k * k * (3 - 2 * k);
+        anklePitch = 0.04 + 0.14 * s;
+        toePitch = 0;
+      }
+    }
+
+    return { t, stridePos, lift, anklePitch, toePitch, stanceWeight };
+  }
+
+  function computeNaturalKneePole(sideSign, hipPos, footTarget, hipFwd, hipRight, footFwd, upAxis, footRestY) {
+    const liftBias = Math.max(0, (footTarget.y - footRestY) * 0.65);
+    const upWeight = 0.14 + Math.min(0.85, liftBias);
+    let px = hipFwd.x * 0.58 + footFwd.x * 0.42 + hipRight.x * (sideSign * 0.15) + upAxis.x * upWeight;
+    let py = hipFwd.y * 0.58 + footFwd.y * 0.42 + hipRight.y * (sideSign * 0.15) + upAxis.y * upWeight;
+    let pz = hipFwd.z * 0.58 + footFwd.z * 0.42 + hipRight.z * (sideSign * 0.15) + upAxis.z * upWeight;
+
+    const dx = footTarget.x - hipPos.x;
+    const dy = footTarget.y - hipPos.y;
+    const dz = footTarget.z - hipPos.z;
+    const dLen = Math.hypot(dx, dy, dz);
+    if (dLen > 1e-4) {
+      const nx = dx / dLen;
+      const ny = dy / dLen;
+      const nz = dz / dLen;
+      const perpDot = px * nx + py * ny + pz * nz;
+      const bx = px - perpDot * nx;
+      const by = py - perpDot * ny;
+      const bz = pz - perpDot * nz;
+      if (Math.hypot(bx, by, bz) < 0.08) {
+        px += upAxis.x * 0.5 + hipRight.x * (sideSign * 0.25);
+        py += upAxis.y * 0.5 + hipRight.y * (sideSign * 0.25);
+        pz += upAxis.z * 0.5 + hipRight.z * (sideSign * 0.25);
+      }
+    }
+    const len = Math.hypot(px, py, pz) || 1;
+    return { x: px / len, y: py / len, z: pz / len };
+  }
+
+  function classifyTrackerRoleFromProfiles(profiles) {
+    if (!Array.isArray(profiles) || profiles.length === 0) return null;
+    const joined = profiles.join(' ').toLowerCase();
+    if (/(?:waist|pelvis|hip)/.test(joined)) return 'hips';
+    if (/(?:left[s_-]*(?:foot|ankle)|(?:foot|ankle)[s_-]*left)/.test(joined)) return 'leftFoot';
+    if (/(?:right[s_-]*(?:foot|ankle)|(?:foot|ankle)[s_-]*right)/.test(joined)) return 'rightFoot';
+    if (/(?:chest|torso|spine)/.test(joined)) return 'chest';
+    if (/(?:left[s_-]*knee|knee[s_-]*left)/.test(joined)) return 'leftKnee';
+    if (/(?:right[s_-]*knee|knee[s_-]*right)/.test(joined)) return 'rightKnee';
+    if (/(?:left[s_-]*elbow|elbow[s_-]*left)/.test(joined)) return 'leftElbow';
+    if (/(?:right[s_-]*elbow|elbow[s_-]*right)/.test(joined)) return 'rightElbow';
+    return null;
+  }
+
+  function isTrackerInputSource(src, leftCtrlSrc, rightCtrlSrc) {
+    if (!src || src === leftCtrlSrc || src === rightCtrlSrc) return false;
+    if (src.hand) return false;
+    if (!src.gripSpace && !src.targetRaySpace) return false;
+    if (src.handedness === 'none') return true;
+    const profiles = Array.isArray(src.profiles) ? src.profiles : [];
+    for (let i = 0; i < profiles.length; i++) {
+      if (typeof profiles[i] === 'string' && TRACKER_PROFILE_RE.test(profiles[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function clampQuaternionAngle(q, maxAngle, scratchAxis) {
+    const w = Math.max(-1, Math.min(1, q.w));
+    const angle = Math.acos(Math.abs(w)) * 2;
+    if (angle <= maxAngle || angle < 1e-6) return q;
+    const sinHalf = Math.sqrt(Math.max(0, 1 - w * w));
+    if (sinHalf < 1e-6) return q.identity();
+    const sign = w < 0 ? -1 : 1;
+    scratchAxis.set((q.x * sign) / sinHalf, (q.y * sign) / sinHalf, (q.z * sign) / sinHalf).normalize();
+    return q.setFromAxisAngle(scratchAxis, maxAngle);
+  }
+
   function classifyHeadTriangles(indices, skinIndexArray, skinWeightArray, headJointSet, weightThreshold) {
     const thresh = typeof weightThreshold === 'number' ? weightThreshold : 0.05;
     const headIndices = [];
@@ -5457,7 +5632,8 @@
           idleAnimation: { type: 'boolean', default: true },
           walkCycle: { type: 'boolean', default: true },
           headOffset: { type: 'vec3', default: { x: 0, y: 0, z: 0.20 } },
-          springBone: { type: 'boolean', default: true }
+          springBone: { type: 'boolean', default: true },
+          fbt: { type: 'boolean', default: true }
         },
 
         init: function () {
@@ -5515,6 +5691,55 @@
           this._trackedRight = false;
           this._prevRigWorldPos = new THREE.Vector3();
           this._hasPrevRigPos = false;
+          this._loco = {
+            hasPrev: false,
+            prevWorldPos: new THREE.Vector3(),
+            prevRigY: 0,
+            groundY: 0,
+            velWorldX: 0,
+            velWorldZ: 0,
+            velY: 0,
+            vFwd: 0,
+            vRight: 0,
+            horizSpeed: 0,
+            dirFwd: 1,
+            dirRight: 0,
+            walkPhase: 0,
+            walkBlend: 0,
+            prevBodyYaw: 0,
+            hasPrevBodyYaw: false,
+            bodyYawVel: 0,
+            airborneBlend: 0,
+            wasAirborne: false,
+            stableAirTime: 0,
+            landingBounce: 0,
+            landingBounceRate: 0,
+            stepSide: 0,
+            stepTimer: 0,
+            stepDuration: 0.28,
+            stepStrength: 0,
+            turnAccum: 0,
+            lastStepSide: -1,
+            halfStrideBind: 0.22,
+            liftHeightBind: 0.08
+          };
+          this._fbt = {
+            active: false,
+            source: 'none',
+            calibrated: false,
+            roles: [],
+            trackerCount: 0,
+            bindings: new Map(),
+            offsets: {},
+            externalTrackers: null,
+            remoteTrackers: null,
+            activePose: {},
+            lastRawSamples: [],
+            lastHeadPos: new THREE.Vector3(0, 1.6, 0),
+            lastHeadYaw: 0,
+            pendingCalibrate: false,
+            lastStatusKey: ''
+          };
 
           this._cameraEl = null;
           this._leftEl = null;
@@ -5543,6 +5768,17 @@
 
           if (oldData && (oldData.height !== this.data.height || oldData.autoScale !== this.data.autoScale)) {
             this._applyScale();
+          }
+
+          if (oldData && oldData.fbt !== this.data.fbt) {
+            if (!this.data.fbt) {
+              this._fbt.active = false;
+              this._fbt.source = 'none';
+              this._fbt.roles = [];
+              this._fbt.trackerCount = 0;
+              this._fbt.activePose = {};
+            }
+            this._emitFbtChangeIfNeeded(true);
           }
         },
 
@@ -5617,6 +5853,8 @@
         _onExitVR: function () {
           this._calibratedVR = false;
           this._standingEyeHeight = this.data.height > 0 ? this.data.height : 1.6;
+          this._fbt.bindings.clear();
+          this._fbt.lastRawSamples = [];
           this._applyScale();
         },
 
@@ -6212,8 +6450,597 @@
             mtoonOutlineCount: this._mtoon ? this._mtoon.outlineMeshes.length : 0,
             expressionCount: this._expressions ? this._expressions.count : 0,
             lookAtType: this._expressions ? this._expressions.lookAtType : 'none',
-            activeExpression: this._expressions ? this._expressions.getActiveExpression() : null
+            activeExpression: this._expressions ? this._expressions.getActiveExpression() : null,
+            fbtActive: this._fbt ? this._fbt.active : false,
+            fbtSource: this._fbt ? this._fbt.source : 'none',
+            fbtRoles: this._fbt ? this._fbt.roles.slice() : []
           };
+        },
+
+        setFbtEnabled: function (enabled) {
+          const val = Boolean(enabled);
+          this.data.fbt = val;
+          if (!val) {
+            this._fbt.active = false;
+            this._fbt.source = 'none';
+            this._fbt.roles = [];
+            this._fbt.trackerCount = 0;
+            this._fbt.activePose = {};
+          }
+          this._emitFbtChangeIfNeeded(true);
+          return this.getFbtStatus();
+        },
+
+        getFbtStatus: function () {
+          return {
+            enabled: Boolean(this.data.fbt),
+            active: this._fbt.active,
+            source: this._fbt.source,
+            calibrated: this._fbt.calibrated,
+            roles: this._fbt.roles.slice(),
+            trackerCount: this._fbt.trackerCount
+          };
+        },
+
+        clearFbtCalibration: function () {
+          this._fbt.bindings.clear();
+          this._fbt.offsets = {};
+          this._fbt.calibrated = false;
+          this._fbt.pendingCalibrate = false;
+          this._emitFbtChangeIfNeeded(true);
+          return this.getFbtStatus();
+        },
+
+        setExternalTrackers: function (map) {
+          if (!map || typeof map !== 'object') {
+            this._fbt.externalTrackers = null;
+            return;
+          }
+          const cleaned = {};
+          let count = 0;
+          for (let i = 0; i < FBT_ROLES.length; i++) {
+            const role = FBT_ROLES[i];
+            if (!map[role]) continue;
+            const norm = this._normalizeExternalEntry(map[role], Boolean(FBT_ORIENTED_ROLES[role]));
+            if (norm) {
+              cleaned[role] = norm;
+              count++;
+            }
+          }
+          this._fbt.externalTrackers = count > 0 ? cleaned : null;
+        },
+
+        setRemoteFbt: function (fbData) {
+          if (!fbData || typeof fbData !== 'object') {
+            this._fbt.remoteTrackers = null;
+            return;
+          }
+          const cleaned = {};
+          let count = 0;
+          const wireKeys = Object.keys(FBT_WIRE_TO_ROLE);
+          for (let i = 0; i < wireKeys.length; i++) {
+            const wk = wireKeys[i];
+            const role = FBT_WIRE_TO_ROLE[wk];
+            const raw = fbData[wk];
+            if (!Array.isArray(raw)) continue;
+            if (FBT_ORIENTED_ROLES[role]) {
+              if (raw.length !== 7) continue;
+              const qLenSq = raw[3] * raw[3] + raw[4] * raw[4] + raw[5] * raw[5] + raw[6] * raw[6];
+              if (!isFinite(raw[0]) || !isFinite(raw[1]) || !isFinite(raw[2]) || !isFinite(qLenSq) || qLenSq < 1e-6) continue;
+              const inv = 1 / Math.sqrt(qLenSq);
+              cleaned[role] = {
+                pos: new THREE.Vector3(raw[0], raw[1], raw[2]),
+                quat: new THREE.Quaternion(raw[3] * inv, raw[4] * inv, raw[5] * inv, raw[6] * inv)
+              };
+              count++;
+            } else {
+              if (raw.length < 3 || !isFinite(raw[0]) || !isFinite(raw[1]) || !isFinite(raw[2])) continue;
+              cleaned[role] = {
+                pos: new THREE.Vector3(raw[0], raw[1], raw[2]),
+                quat: new THREE.Quaternion()
+              };
+              count++;
+            }
+          }
+          this._fbt.remoteTrackers = count > 0 ? cleaned : null;
+        },
+
+        getFbtPose: function () {
+          if (!this.data.fbt || !this._fbt.active) return null;
+          const pose = this._fbt.activePose;
+          const out = {};
+          let count = 0;
+          for (let i = 0; i < FBT_ROLES.length; i++) {
+            const role = FBT_ROLES[i];
+            const entry = pose[role];
+            if (!entry || !entry.pos) continue;
+            const wk = FBT_WIRE_MAP[role];
+            if (FBT_ORIENTED_ROLES[role] && entry.quat) {
+              out[wk] = [
+                roundFbtPos(entry.pos.x),
+                roundFbtPos(entry.pos.y),
+                roundFbtPos(entry.pos.z),
+                roundFbtQuat(entry.quat.x),
+                roundFbtQuat(entry.quat.y),
+                roundFbtQuat(entry.quat.z),
+                roundFbtQuat(entry.quat.w)
+              ];
+            } else {
+              out[wk] = [
+                roundFbtPos(entry.pos.x),
+                roundFbtPos(entry.pos.y),
+                roundFbtPos(entry.pos.z)
+              ];
+            }
+            count++;
+          }
+          return count > 0 ? out : null;
+        },
+
+        calibrateFbt: function () {
+          const headPos = this._fbt.lastHeadPos.clone();
+          if (this._cameraEl) {
+            const hp = new THREE.Vector3();
+            const hq = new THREE.Quaternion();
+            if (this._getLocalPose(this._cameraEl, hp, hq)) {
+              headPos.copy(hp);
+              _e1.setFromQuaternion(hq, 'YXZ');
+              this._fbt.lastHeadPos.copy(hp);
+              this._fbt.lastHeadYaw = _e1.y;
+            }
+          }
+          const uprightYaw = this._fbt.lastHeadYaw;
+          const uprightQuat = new THREE.Quaternion().setFromAxisAngle(_upAxis, uprightYaw);
+
+          this._fbt.bindings.clear();
+          this._fbt.offsets = {};
+
+          if (this._fbt.externalTrackers) {
+            const ext = this._fbt.externalTrackers;
+            const roles = Object.keys(ext);
+            for (let i = 0; i < roles.length; i++) {
+              const role = roles[i];
+              const entry = ext[role];
+              if (!entry) continue;
+              const rotOffset = entry.quat.clone().invert().multiply(uprightQuat);
+              const posYOffset = this._computeFootCalibYOffset(role, entry.pos.y, headPos.y);
+              this._fbt.offsets[role] = { rotOffset, posYOffset };
+            }
+            this._fbt.calibrated = true;
+            this._fbt.pendingCalibrate = false;
+            this._updateFbtState(headPos, uprightYaw);
+            this._emitFbtChangeIfNeeded(true);
+            return this.getFbtStatus();
+          }
+
+          const liveSamples = this._collectXrInputTrackerSamples();
+          const samples = liveSamples.length > 0 ? liveSamples : this._fbt.lastRawSamples;
+          if (samples.length > 0) {
+            this._classifyAndBindSamples(samples, headPos, uprightYaw, true);
+            this._fbt.calibrated = true;
+            this._fbt.pendingCalibrate = false;
+            this._updateFbtState(headPos, uprightYaw);
+            this._emitFbtChangeIfNeeded(true);
+            return this.getFbtStatus();
+          }
+
+          this._fbt.pendingCalibrate = true;
+          this._fbt.calibrated = false;
+          this._emitFbtChangeIfNeeded(true);
+          return this.getFbtStatus();
+        },
+
+        _computeFootCalibYOffset: function (role, rawY, eyeH) {
+          if (role !== 'leftFoot' && role !== 'rightFoot') return 0;
+          const safeEye = Math.max(0.8, eyeH || 1.6);
+          if (rawY > safeEye * 0.35) return 0;
+          const restFoot = this._bind && this._bind.rest[role];
+          const footRestY = (restFoot ? restFoot.worldPos.y : 0.08) * (this._scale || 1);
+          return Math.max(-0.12, Math.min(0.12, footRestY - rawY));
+        },
+
+        _emitFbtChangeIfNeeded: function (force) {
+          const st = this.getFbtStatus();
+          const key = [st.enabled ? 1 : 0, st.active ? 1 : 0, st.source, st.calibrated ? 1 : 0, st.roles.join(',')].join('|');
+          if (!force && key === this._fbt.lastStatusKey) return;
+          this._fbt.lastStatusKey = key;
+          this.el.emit('aw-avatar-fbt-change', st, false);
+        },
+
+        _normalizeExternalEntry: function (entry, needQuat) {
+          if (!entry || typeof entry !== 'object') return null;
+          const p = entry.position || entry.pos;
+          let px, py, pz;
+          if (Array.isArray(p) && p.length >= 3) {
+            px = Number(p[0]);
+            py = Number(p[1]);
+            pz = Number(p[2]);
+          } else if (p && typeof p === 'object') {
+            px = Number(p.x);
+            py = Number(p.y);
+            pz = Number(p.z);
+          } else {
+            return null;
+          }
+          if (!isFinite(px) || !isFinite(py) || !isFinite(pz)) return null;
+          const pos = new THREE.Vector3(px, py, pz);
+          const quat = new THREE.Quaternion();
+          const q = entry.quaternion || entry.quat || entry.orientation;
+          if (q) {
+            let qx, qy, qz, qw;
+            if (Array.isArray(q) && q.length >= 4) {
+              qx = Number(q[0]);
+              qy = Number(q[1]);
+              qz = Number(q[2]);
+              qw = Number(q[3]);
+            } else if (typeof q === 'object') {
+              qx = Number(q.x);
+              qy = Number(q.y);
+              qz = Number(q.z);
+              qw = Number(q.w);
+            }
+            const lenSq = qx * qx + qy * qy + qz * qz + qw * qw;
+            if (isFinite(lenSq) && lenSq > 1e-6) {
+              const inv = 1 / Math.sqrt(lenSq);
+              quat.set(qx * inv, qy * inv, qz * inv, qw * inv);
+            }
+          } else if (needQuat) {
+            quat.identity();
+          }
+          return { pos, quat, raw: Boolean(entry.raw) };
+        },
+
+        _collectXrInputTrackerSamples: function () {
+          const out = [];
+          const xr = this.el.sceneEl && this.el.sceneEl.renderer && this.el.sceneEl.renderer.xr;
+          if (!xr || !xr.isPresenting) return out;
+          const session = typeof xr.getSession === 'function' ? xr.getSession() : null;
+          const frame = typeof xr.getFrame === 'function' ? xr.getFrame() : null;
+          const refSpace = typeof xr.getReferenceSpace === 'function' ? xr.getReferenceSpace() : null;
+          if (!session || !frame || !refSpace || !session.inputSources) return out;
+
+          const leftCtrl = this._findXrInputSource('left', this._leftEl);
+          const rightCtrl = this._findXrInputSource('right', this._rightEl);
+
+          for (let i = 0; i < session.inputSources.length; i++) {
+            const src = session.inputSources[i];
+            if (!isTrackerInputSource(src, leftCtrl, rightCtrl)) continue;
+            const space = src.gripSpace || src.targetRaySpace;
+            if (!space || typeof frame.getPose !== 'function') continue;
+            let pose;
+            try {
+              pose = frame.getPose(space, refSpace);
+            } catch (_err) {
+              pose = null;
+            }
+            if (!pose || !pose.transform || !pose.transform.position || !pose.transform.orientation) continue;
+            const tp = pose.transform.position;
+            const tq = pose.transform.orientation;
+            if (!isFinite(tp.x) || !isFinite(tp.y) || !isFinite(tp.z)) continue;
+            const qLenSq = tq.x * tq.x + tq.y * tq.y + tq.z * tq.z + tq.w * tq.w;
+            if (!isFinite(qLenSq) || qLenSq < 1e-6) continue;
+            const inv = 1 / Math.sqrt(qLenSq);
+            out.push({
+              inputSource: src,
+              profiles: Array.isArray(src.profiles) ? src.profiles : [],
+              pos: new THREE.Vector3(tp.x, tp.y, tp.z),
+              quat: new THREE.Quaternion(tq.x * inv, tq.y * inv, tq.z * inv, tq.w * inv)
+            });
+          }
+          return out;
+        },
+
+        _sampleXrBodyJoints: function () {
+          const out = {};
+          const xr = this.el.sceneEl && this.el.sceneEl.renderer && this.el.sceneEl.renderer.xr;
+          if (!xr || !xr.isPresenting) return out;
+          const frame = typeof xr.getFrame === 'function' ? xr.getFrame() : null;
+          const refSpace = typeof xr.getReferenceSpace === 'function' ? xr.getReferenceSpace() : null;
+          if (!frame || !refSpace || !frame.body) return out;
+
+          const body = frame.body;
+          const getSpace = typeof body.get === 'function'
+            ? function (k) { return body.get(k); }
+            : function (k) { return body[k]; };
+          const readPose = typeof frame.getJointPose === 'function'
+            ? function (sp) { return frame.getJointPose(sp, refSpace); }
+            : (typeof frame.getPose === 'function'
+              ? function (sp) { return frame.getPose(sp, refSpace); }
+              : null);
+          if (!readPose) return out;
+
+          for (let i = 0; i < XR_BODY_JOINT_MAP.length; i++) {
+            const jName = XR_BODY_JOINT_MAP[i][0];
+            const role = XR_BODY_JOINT_MAP[i][1];
+            if (out[role]) continue;
+            const sp = getSpace(jName);
+            if (!sp) continue;
+            let pose;
+            try {
+              pose = readPose(sp);
+            } catch (_err) {
+              pose = null;
+            }
+            if (!pose || !pose.transform || !pose.transform.position || !pose.transform.orientation) continue;
+            const tp = pose.transform.position;
+            const tq = pose.transform.orientation;
+            if (!isFinite(tp.x) || !isFinite(tp.y) || !isFinite(tp.z)) continue;
+            const qLenSq = tq.x * tq.x + tq.y * tq.y + tq.z * tq.z + tq.w * tq.w;
+            if (!isFinite(qLenSq) || qLenSq < 1e-6) continue;
+            const inv = 1 / Math.sqrt(qLenSq);
+            out[role] = {
+              pos: new THREE.Vector3(tp.x, tp.y, tp.z),
+              quat: new THREE.Quaternion(tq.x * inv, tq.y * inv, tq.z * inv, tq.w * inv)
+            };
+          }
+          return out;
+        },
+
+        _classifyAndBindSamples: function (samples, headPos, headYaw, forceRebind) {
+          const activeSources = new Set();
+          for (let i = 0; i < samples.length; i++) {
+            activeSources.add(samples[i].inputSource);
+          }
+
+          if (forceRebind) {
+            this._fbt.bindings.clear();
+          } else {
+            this._fbt.bindings.forEach(function (_role, src) {
+              if (!activeSources.has(src)) {
+                this._fbt.bindings.delete(src);
+              }
+            }, this);
+          }
+
+          const usedRoles = new Set();
+          this._fbt.bindings.forEach(function (role) {
+            usedRoles.add(role);
+          });
+
+          const unbound = [];
+          const uprightQuat = new THREE.Quaternion().setFromAxisAngle(_upAxis, headYaw);
+
+          const bindSample = (sample, role) => {
+            this._fbt.bindings.set(sample.inputSource, role);
+            usedRoles.add(role);
+            if (forceRebind || !this._fbt.offsets[role]) {
+              const rotOffset = sample.quat.clone().invert().multiply(uprightQuat);
+              const posYOffset = this._computeFootCalibYOffset(role, sample.pos.y, headPos.y);
+              this._fbt.offsets[role] = { rotOffset, posYOffset };
+            }
+          };
+
+          for (let i = 0; i < samples.length; i++) {
+            const s = samples[i];
+            if (this._fbt.bindings.has(s.inputSource)) continue;
+            const explicitRole = classifyTrackerRoleFromProfiles(s.profiles);
+            if (explicitRole && !usedRoles.has(explicitRole)) {
+              bindSample(s, explicitRole);
+            } else {
+              unbound.push(s);
+            }
+          }
+
+          if (unbound.length === 0) return;
+
+          const eyeH = Math.max(0.8, headPos.y || 1.6);
+          const headRightX = Math.cos(headYaw);
+          const headRightZ = -Math.sin(headYaw);
+          const annotated = [];
+          for (let i = 0; i < unbound.length; i++) {
+            const s = unbound[i];
+            const dx = s.pos.x - headPos.x;
+            const dz = s.pos.z - headPos.z;
+            annotated.push({
+              sample: s,
+              localX: dx * headRightX + dz * headRightZ,
+              relY: s.pos.y / eyeH,
+              assigned: false
+            });
+          }
+
+          if (!usedRoles.has('leftFoot') || !usedRoles.has('rightFoot')) {
+            const footCands = annotated.filter(function (a) { return !a.assigned && a.relY < 0.35; });
+            footCands.sort(function (a, b) { return a.relY - b.relY; });
+            const chosen = footCands.slice(0, 2);
+            if (chosen.length === 2 && !usedRoles.has('leftFoot') && !usedRoles.has('rightFoot')) {
+              chosen.sort(function (a, b) { return a.localX - b.localX; });
+              bindSample(chosen[0].sample, 'leftFoot');
+              chosen[0].assigned = true;
+              bindSample(chosen[1].sample, 'rightFoot');
+              chosen[1].assigned = true;
+            } else {
+              for (let i = 0; i < chosen.length; i++) {
+                const c = chosen[i];
+                const want = c.localX < 0 ? 'leftFoot' : 'rightFoot';
+                const alt = want === 'leftFoot' ? 'rightFoot' : 'leftFoot';
+                const pick = !usedRoles.has(want) ? want : (!usedRoles.has(alt) ? alt : null);
+                if (pick) {
+                  bindSample(c.sample, pick);
+                  c.assigned = true;
+                }
+              }
+            }
+          }
+
+          if (!usedRoles.has('hips')) {
+            const hipCands = annotated.filter(function (a) {
+              return !a.assigned && a.relY >= 0.35 && a.relY <= 0.72;
+            });
+            if (hipCands.length > 0) {
+              hipCands.sort(function (a, b) {
+                const sa = Math.abs(a.localX) * 1.6 + Math.abs(a.relY - 0.56);
+                const sb = Math.abs(b.localX) * 1.6 + Math.abs(b.relY - 0.56);
+                return sa - sb;
+              });
+              bindSample(hipCands[0].sample, 'hips');
+              hipCands[0].assigned = true;
+            }
+          }
+
+          if (!usedRoles.has('chest')) {
+            const chestCands = annotated.filter(function (a) {
+              return !a.assigned && a.relY > 0.72 && Math.abs(a.localX) < 0.25;
+            });
+            if (chestCands.length > 0) {
+              chestCands.sort(function (a, b) { return Math.abs(a.localX) - Math.abs(b.localX); });
+              bindSample(chestCands[0].sample, 'chest');
+              chestCands[0].assigned = true;
+            }
+          }
+
+          if (!usedRoles.has('leftKnee') || !usedRoles.has('rightKnee')) {
+            const kneeCands = annotated.filter(function (a) {
+              return !a.assigned && a.relY >= 0.18 && a.relY <= 0.52;
+            });
+            kneeCands.sort(function (a, b) { return a.localX - b.localX; });
+            for (let i = 0; i < kneeCands.length; i++) {
+              const c = kneeCands[i];
+              const want = c.localX < 0 ? 'leftKnee' : 'rightKnee';
+              const alt = want === 'leftKnee' ? 'rightKnee' : 'leftKnee';
+              const pick = !usedRoles.has(want) ? want : (!usedRoles.has(alt) ? alt : null);
+              if (pick) {
+                bindSample(c.sample, pick);
+                c.assigned = true;
+              }
+            }
+          }
+
+          if (!usedRoles.has('leftElbow') || !usedRoles.has('rightElbow')) {
+            const elbowCands = annotated.filter(function (a) {
+              return !a.assigned && a.relY > 0.52;
+            });
+            elbowCands.sort(function (a, b) { return a.localX - b.localX; });
+            for (let i = 0; i < elbowCands.length; i++) {
+              const c = elbowCands[i];
+              const want = c.localX < 0 ? 'leftElbow' : 'rightElbow';
+              const alt = want === 'leftElbow' ? 'rightElbow' : 'leftElbow';
+              const pick = !usedRoles.has(want) ? want : (!usedRoles.has(alt) ? alt : null);
+              if (pick) {
+                bindSample(c.sample, pick);
+                c.assigned = true;
+              }
+            }
+          }
+        },
+
+        _updateFbtState: function (headPos, headYaw) {
+          this._fbt.lastHeadPos.copy(headPos);
+          this._fbt.lastHeadYaw = headYaw;
+
+          if (!this.data.fbt || this._standProxy) {
+            this._fbt.active = false;
+            this._fbt.source = 'none';
+            this._fbt.roles = [];
+            this._fbt.trackerCount = 0;
+            this._fbt.activePose = {};
+            this._emitFbtChangeIfNeeded(false);
+            return;
+          }
+
+          const pose = {};
+          let source = 'none';
+          let trackerCount = 0;
+
+          if (this._fbt.remoteTrackers) {
+            source = 'remote';
+            const rKeys = Object.keys(this._fbt.remoteTrackers);
+            for (let i = 0; i < rKeys.length; i++) {
+              const role = rKeys[i];
+              const e = this._fbt.remoteTrackers[role];
+              pose[role] = { pos: e.pos.clone(), quat: e.quat.clone() };
+              trackerCount++;
+            }
+          } else if (this._fbt.externalTrackers) {
+            source = 'external';
+            const ext = this._fbt.externalTrackers;
+            const eKeys = Object.keys(ext);
+            const uprightQuat = new THREE.Quaternion().setFromAxisAngle(_upAxis, headYaw);
+            for (let i = 0; i < eKeys.length; i++) {
+              const role = eKeys[i];
+              const e = ext[role];
+              if (e.raw && !this._fbt.offsets[role]) {
+                const rotOffset = e.quat.clone().invert().multiply(uprightQuat);
+                const posYOffset = this._computeFootCalibYOffset(role, e.pos.y, headPos.y);
+                this._fbt.offsets[role] = { rotOffset, posYOffset };
+              }
+              const off = this._fbt.offsets[role];
+              const p = e.pos.clone();
+              const q = e.quat.clone();
+              if (off) {
+                q.multiply(off.rotOffset).normalize();
+                p.y += off.posYOffset || 0;
+              }
+              pose[role] = { pos: p, quat: q };
+              trackerCount++;
+            }
+          } else {
+            const xrSamples = this._collectXrInputTrackerSamples();
+            if (xrSamples.length > 0) {
+              this._fbt.lastRawSamples = xrSamples;
+              const doCalib = this._fbt.pendingCalibrate;
+              this._classifyAndBindSamples(xrSamples, headPos, headYaw, doCalib);
+              if (doCalib) {
+                this._fbt.calibrated = true;
+                this._fbt.pendingCalibrate = false;
+              }
+              source = 'xr-trackers';
+              for (let i = 0; i < xrSamples.length; i++) {
+                const s = xrSamples[i];
+                const role = this._fbt.bindings.get(s.inputSource);
+                if (!role) continue;
+                const off = this._fbt.offsets[role];
+                const p = s.pos.clone();
+                const q = s.quat.clone();
+                if (off) {
+                  q.multiply(off.rotOffset).normalize();
+                  p.y += off.posYOffset || 0;
+                }
+                pose[role] = { pos: p, quat: q };
+                trackerCount++;
+              }
+            }
+
+            const bodyJoints = this._sampleXrBodyJoints();
+            const bKeys = Object.keys(bodyJoints);
+            if (bKeys.length > 0) {
+              const uprightQuat = new THREE.Quaternion().setFromAxisAngle(_upAxis, headYaw);
+              for (let i = 0; i < bKeys.length; i++) {
+                const role = bKeys[i];
+                if (pose[role]) continue;
+                const j = bodyJoints[role];
+                if (this._fbt.pendingCalibrate || !this._fbt.offsets['body:' + role]) {
+                  this._fbt.offsets['body:' + role] = {
+                    rotOffset: j.quat.clone().invert().multiply(uprightQuat),
+                    posYOffset: 0
+                  };
+                }
+                const off = this._fbt.offsets['body:' + role];
+                pose[role] = {
+                  pos: j.pos.clone(),
+                  quat: j.quat.clone().multiply(off.rotOffset).normalize()
+                };
+                trackerCount++;
+              }
+              if (this._fbt.pendingCalibrate) {
+                this._fbt.calibrated = true;
+                this._fbt.pendingCalibrate = false;
+              }
+              if (source === 'none') source = 'xr-body';
+            }
+          }
+
+          const roles = [];
+          for (let i = 0; i < FBT_ROLES.length; i++) {
+            if (pose[FBT_ROLES[i]]) roles.push(FBT_ROLES[i]);
+          }
+
+          this._fbt.activePose = pose;
+          this._fbt.roles = roles;
+          this._fbt.trackerCount = trackerCount;
+          this._fbt.active = roles.length > 0;
+          this._fbt.source = this._fbt.active ? source : 'none';
+          this._emitFbtChangeIfNeeded(false);
         },
 
         _getLocalPose: function (targetEl, outPos, outQuat) {
@@ -6337,13 +7164,17 @@
           const headQuat = new THREE.Quaternion();
           const hasCam = this._getLocalPose(this._cameraEl, headPos, headQuat);
 
-          const inVR = !!(this.el.sceneEl && this.el.sceneEl.is('vr-mode'));
+          const xrPresenting = !!(this.el.sceneEl && this.el.sceneEl.renderer && this.el.sceneEl.renderer.xr && this.el.sceneEl.renderer.xr.isPresenting);
+          const inVR = !!(this.el.sceneEl && this.el.sceneEl.is('vr-mode')) || xrPresenting;
+          const fbtLocksScale = Boolean(this._fbt && (this._fbt.active || this._fbt.remoteTrackers || this._fbt.externalTrackers));
           if (this.data.autoScale && this.data.height <= 0 && hasCam) {
-            if (inVR && !this._calibratedVR && headPos.y > 0.9 && headPos.y < 2.4) {
-              this._standingEyeHeight = headPos.y;
-              this._calibratedVR = true;
-              this._applyScale();
-            } else if (!inVR && headPos.y > 0.9 && Math.abs(headPos.y - this._standingEyeHeight) > 0.05) {
+            if (inVR || fbtLocksScale) {
+              if (!this._calibratedVR && headPos.y > 1.25 && headPos.y < 2.4) {
+                this._standingEyeHeight = headPos.y;
+                this._calibratedVR = true;
+                this._applyScale();
+              }
+            } else if (headPos.y > 0.9 && Math.abs(headPos.y - this._standingEyeHeight) > 0.05) {
               this._standingEyeHeight = headPos.y;
               this._applyScale();
             }
@@ -6362,23 +7193,6 @@
             return;
           }
 
-          const rigWorldPos = _v1.setFromMatrixPosition(this.el.object3D.matrixWorld);
-          let walkSpeed = 0;
-          if (this._hasPrevRigPos) {
-            const mvx = rigWorldPos.x - this._prevRigWorldPos.x;
-            const mvz = rigWorldPos.z - this._prevRigWorldPos.z;
-            walkSpeed = Math.hypot(mvx, mvz) / dt;
-          }
-          this._prevRigWorldPos.copy(rigWorldPos);
-          this._hasPrevRigPos = true;
-
-          const isMoving = this.data.walkCycle && walkSpeed > 0.15;
-          const targetWalkBlend = isMoving ? Math.min(1, walkSpeed / 1.4) : 0;
-          this._walkBlend += (targetWalkBlend - this._walkBlend) * (1 - Math.exp(-8 * dt));
-          if (this._walkBlend > 0.01) {
-            this._walkPhase += dt * (4.2 + Math.min(3.5, walkSpeed * 1.8));
-          }
-
           _e1.setFromQuaternion(headQuat, 'YXZ');
 
           let headYaw = _e1.y;
@@ -6389,16 +7203,236 @@
           const headPitch = Math.max(-1.25, Math.min(1.25, _e1.x));
           const headRoll = Math.max(-0.7, Math.min(0.7, _e1.z));
 
-          if (!this._hasBodyYaw) {
-            this._bodyYaw = headYaw;
-            this._hasBodyYaw = true;
-          } else {
-            this._bodyYaw = computeBodyYaw(headYaw, this._bodyYaw, 0.55, dt, 7.5, isMoving);
-          }
-          const relYaw = wrapAngle(headYaw - this._bodyYaw);
+          this._updateFbtState(headPos, headYaw);
+          const fb = this._fbt.active ? this._fbt.activePose : null;
+          const hasFbtHips = Boolean(fb && fb.hips);
+          const hasFbtChest = Boolean(fb && fb.chest);
+          const hasFbtLeftFoot = Boolean(fb && fb.leftFoot);
+          const hasFbtRightFoot = Boolean(fb && fb.rightFoot);
+          const hasFbtFeet = hasFbtLeftFoot || hasFbtRightFoot;
 
           const scale = this._scale || 1;
           const invScale = 1 / scale;
+
+          const loco = this._loco;
+          this.el.object3D.updateMatrixWorld(false);
+          const avatarWorldPos = _v1.set(headPos.x, 0, headPos.z).applyMatrix4(this.el.object3D.matrixWorld);
+          const rigWorldY = this.el.object3D.matrixWorld.elements[13];
+          this._prevRigWorldPos.setFromMatrixPosition(this.el.object3D.matrixWorld);
+          this._hasPrevRigPos = true;
+
+          if (!loco.hasPrev) {
+            loco.prevWorldPos.copy(avatarWorldPos);
+            loco.prevRigY = rigWorldY;
+            loco.groundY = rigWorldY;
+            loco.hasPrev = true;
+          } else {
+            const stepDx = avatarWorldPos.x - loco.prevWorldPos.x;
+            const stepDz = avatarWorldPos.z - loco.prevWorldPos.z;
+            const stepDy = rigWorldY - loco.prevRigY;
+            const horizStep = Math.hypot(stepDx, stepDz);
+            if (horizStep > 1.5 || Math.abs(stepDy) > 1.5) {
+              loco.velWorldX = 0;
+              loco.velWorldZ = 0;
+              loco.velY = 0;
+              loco.groundY = rigWorldY;
+              loco.airborneBlend = 0;
+              loco.wasAirborne = false;
+              loco.stableAirTime = 0;
+            } else {
+              let rawVx = stepDx / dt;
+              let rawVz = stepDz / dt;
+              const rawSpeed = Math.hypot(rawVx, rawVz);
+              if (rawSpeed > 6.0) {
+                const cap = 6.0 / rawSpeed;
+                rawVx *= cap;
+                rawVz *= cap;
+              }
+              const rawVy = Math.max(-12, Math.min(12, stepDy / dt));
+              const velAlpha = 1 - Math.exp(-14 * dt);
+              loco.velWorldX += (rawVx - loco.velWorldX) * velAlpha;
+              loco.velWorldZ += (rawVz - loco.velWorldZ) * velAlpha;
+              loco.velY += (rawVy - loco.velY) * velAlpha;
+
+              const heightAboveGround = Math.max(0, rigWorldY - loco.groundY);
+              if (rigWorldY <= loco.groundY + 0.03) {
+                if (loco.wasAirborne && heightAboveGround < 0.05) {
+                  loco.landingBounceRate = Math.max(loco.landingBounceRate, Math.min(0.65, Math.abs(loco.velY) * 0.14 + 0.25));
+                  loco.wasAirborne = false;
+                }
+                loco.groundY = rigWorldY;
+                loco.stableAirTime = 0;
+              } else if (heightAboveGround < 0.12 && Math.abs(rawVy) < 0.55) {
+                loco.groundY += (rigWorldY - loco.groundY) * (1 - Math.exp(-8 * dt));
+                loco.stableAirTime = 0;
+              } else if (Math.abs(rawVy) < 0.08 && heightAboveGround > 0.05) {
+                loco.stableAirTime += dt;
+                if (loco.stableAirTime > 0.95) {
+                  loco.groundY = rigWorldY;
+                  loco.wasAirborne = false;
+                  loco.stableAirTime = 0;
+                }
+              } else {
+                loco.stableAirTime = 0;
+              }
+
+              const curHeight = Math.max(0, rigWorldY - loco.groundY);
+              const isAirborne = !hasFbtFeet && curHeight > 0.12;
+              if (isAirborne) loco.wasAirborne = true;
+              const targetAir = isAirborne ? Math.min(1, (curHeight - 0.10) / 0.24) : 0;
+              loco.airborneBlend += (targetAir - loco.airborneBlend) * (1 - Math.exp(-12 * dt));
+            }
+            loco.prevWorldPos.copy(avatarWorldPos);
+            loco.prevRigY = rigWorldY;
+          }
+
+          if (loco.landingBounce > 1e-4 || Math.abs(loco.landingBounceRate) > 1e-4) {
+            const springF = -140 * loco.landingBounce - 20 * loco.landingBounceRate;
+            loco.landingBounceRate += springF * dt;
+            loco.landingBounce += loco.landingBounceRate * dt;
+            if (loco.landingBounce < 0) {
+              loco.landingBounce = 0;
+              loco.landingBounceRate = 0;
+            } else if (loco.landingBounce > 0.065) {
+              loco.landingBounce = 0.065;
+            }
+          }
+
+          const prevBodyYawForVel = this._hasBodyYaw ? this._bodyYaw : headYaw;
+
+          if (hasFbtHips) {
+            const hipFwdRig = _fwdAxis.clone().applyQuaternion(fb.hips.quat);
+            let hipYaw;
+            if (Math.hypot(hipFwdRig.x, hipFwdRig.z) > 0.25) {
+              hipYaw = Math.atan2(-hipFwdRig.x, -hipFwdRig.z);
+            } else {
+              const hipRightRig = _rightAxis.clone().applyQuaternion(fb.hips.quat);
+              hipYaw = Math.atan2(-hipRightRig.z, hipRightRig.x);
+            }
+            if (!this._hasBodyYaw) {
+              this._bodyYaw = hipYaw;
+              this._hasBodyYaw = true;
+            } else {
+              const yawErr = wrapAngle(hipYaw - this._bodyYaw);
+              this._bodyYaw = wrapAngle(this._bodyYaw + yawErr * (1 - Math.exp(-18 * dt)));
+            }
+          } else if (hasFbtFeet) {
+            let fx = 0;
+            let fz = 0;
+            if (hasFbtLeftFoot) {
+              const lf = _fwdAxis.clone().applyQuaternion(fb.leftFoot.quat);
+              fx += lf.x;
+              fz += lf.z;
+            }
+            if (hasFbtRightFoot) {
+              const rf = _fwdAxis.clone().applyQuaternion(fb.rightFoot.quat);
+              fx += rf.x;
+              fz += rf.z;
+            }
+            const footYaw = Math.hypot(fx, fz) > 0.1 ? Math.atan2(-fx, -fz) : headYaw;
+            const targetYaw = wrapAngle(footYaw + wrapAngle(headYaw - footYaw) * 0.35);
+            if (!this._hasBodyYaw) {
+              this._bodyYaw = targetYaw;
+              this._hasBodyYaw = true;
+            } else {
+              const yawErr = wrapAngle(targetYaw - this._bodyYaw);
+              this._bodyYaw = wrapAngle(this._bodyYaw + yawErr * (1 - Math.exp(-12 * dt)));
+            }
+          } else {
+            const roughSpeed = Math.hypot(loco.velWorldX, loco.velWorldZ);
+            const movingForYaw = this.data.walkCycle && roughSpeed > 0.12 && loco.airborneBlend < 0.5;
+            if (!this._hasBodyYaw) {
+              this._bodyYaw = headYaw;
+              this._hasBodyYaw = true;
+            } else {
+              this._bodyYaw = computeBodyYaw(headYaw, this._bodyYaw, 0.52, dt, 7.5, movingForYaw);
+            }
+          }
+
+          const relYaw = wrapAngle(headYaw - this._bodyYaw);
+          const yawDelta = wrapAngle(this._bodyYaw - prevBodyYawForVel);
+          loco.bodyYawVel += ((yawDelta / dt) - loco.bodyYawVel) * (1 - Math.exp(-10 * dt));
+          loco.prevBodyYaw = this._bodyYaw;
+          loco.hasPrevBodyYaw = true;
+
+          this.el.object3D.getWorldQuaternion(_q1);
+          const worldBodyFwd = new THREE.Vector3(-Math.sin(this._bodyYaw), 0, -Math.cos(this._bodyYaw)).applyQuaternion(_q1);
+          worldBodyFwd.y = 0;
+          if (worldBodyFwd.lengthSq() > 1e-6) worldBodyFwd.normalize();
+          else worldBodyFwd.set(0, 0, -1);
+          const worldBodyRight = new THREE.Vector3(Math.cos(this._bodyYaw), 0, -Math.sin(this._bodyYaw)).applyQuaternion(_q1);
+          worldBodyRight.y = 0;
+          if (worldBodyRight.lengthSq() > 1e-6) worldBodyRight.normalize();
+          else worldBodyRight.set(1, 0, 0);
+
+          loco.vFwd = loco.velWorldX * worldBodyFwd.x + loco.velWorldZ * worldBodyFwd.z;
+          loco.vRight = loco.velWorldX * worldBodyRight.x + loco.velWorldZ * worldBodyRight.z;
+          loco.horizSpeed = Math.hypot(loco.vFwd, loco.vRight);
+
+          if (loco.horizSpeed > 0.08) {
+            loco.dirFwd = loco.vFwd / loco.horizSpeed;
+            loco.dirRight = loco.vRight / loco.horizSpeed;
+          }
+
+          const rawLegLen = (
+            this._bind.segments.leftUpperLeg.len +
+            this._bind.segments.leftLowerLeg.len +
+            this._bind.segments.rightUpperLeg.len +
+            this._bind.segments.rightLowerLeg.len
+          ) * 0.5;
+          const legLenBind = Math.max(0.55, Math.min(1.2, rawLegLen));
+          const legLenWorld = legLenBind * scale;
+          const strideLenWorld = Math.max(
+            0.22 * scale,
+            Math.min(legLenWorld * 0.72, (0.18 + loco.horizSpeed * 0.22) * scale)
+          );
+          loco.halfStrideBind = Math.min(legLenBind * 0.44, (strideLenWorld * 0.55) * invScale);
+          loco.liftHeightBind = Math.min(0.115, 0.045 + Math.min(1, loco.horizSpeed / 2.2) * 0.065);
+
+          const isWalking = this.data.walkCycle && loco.horizSpeed > 0.08 && loco.airborneBlend < 0.5 && !(hasFbtLeftFoot && hasFbtRightFoot);
+          const targetWalkBlend = isWalking ? Math.min(1, (loco.horizSpeed - 0.04) / 0.65) : 0;
+          const blendRate = isWalking ? 9 : 7;
+          loco.walkBlend += (targetWalkBlend - loco.walkBlend) * (1 - Math.exp(-blendRate * dt));
+
+          if (isWalking) {
+            const cycleDist = Math.max(0.35 * scale, strideLenWorld * 2);
+            const phaseAdvance = ((loco.horizSpeed * dt) / cycleDist) * Math.PI * 2;
+            loco.walkPhase = (loco.walkPhase + phaseAdvance) % (Math.PI * 2);
+          } else if (loco.walkBlend > 0.005 && loco.airborneBlend < 0.5) {
+            const gL = evaluateGaitPhase(loco.walkPhase);
+            const gR = evaluateGaitPhase(loco.walkPhase + Math.PI);
+            if (gL.lift > 0.05 || gR.lift > 0.05) {
+              loco.walkPhase = (loco.walkPhase + dt * 3.4) % (Math.PI * 2);
+            }
+          }
+
+          if (loco.stepTimer > 0) {
+            loco.stepTimer = Math.max(0, loco.stepTimer - dt);
+            if (loco.stepTimer <= 0) {
+              loco.stepSide = 0;
+              loco.stepStrength = 0;
+            }
+          }
+          if (!isWalking && loco.horizSpeed < 0.12 && loco.airborneBlend < 0.2 && this.data.walkCycle && !hasFbtFeet) {
+            loco.turnAccum = loco.turnAccum * Math.exp(-1.5 * dt) + yawDelta;
+            if (loco.stepTimer <= 0 && (Math.abs(loco.turnAccum) > 0.28 || Math.abs(loco.bodyYawVel) > 0.65 || Math.abs(relYaw) > 0.44)) {
+              const turnSign = Math.abs(loco.bodyYawVel) > 0.1 ? (loco.bodyYawVel > 0 ? 1 : -1) : (relYaw >= 0 ? 1 : -1);
+              let nextSide = -loco.lastStepSide;
+              if (loco.stepSide === 0 && Math.abs(loco.turnAccum) > 0.25) {
+                nextSide = turnSign > 0 ? 1 : -1;
+              }
+              loco.lastStepSide = nextSide;
+              loco.stepSide = nextSide;
+              loco.stepTimer = loco.stepDuration;
+              loco.stepStrength = Math.min(1, Math.max(0.45, Math.abs(loco.bodyYawVel) * 0.55 + Math.abs(loco.turnAccum) * 0.8));
+              loco.turnAccum *= 0.25;
+            }
+          } else {
+            loco.turnAccum *= Math.exp(-5 * dt);
+          }
+
+          this._walkPhase = loco.walkPhase;
+          this._walkBlend = loco.walkBlend;
 
           const bodyFwd = new THREE.Vector3(-Math.sin(this._bodyYaw), 0, -Math.cos(this._bodyYaw));
           const bodyRight = new THREE.Vector3(Math.cos(this._bodyYaw), 0, -Math.sin(this._bodyYaw));
@@ -6406,73 +7440,177 @@
           const backOffset = this.data.firstPersonHide
             ? (off.z || 0)
             : (this._bind.eyeForwardOffset !== undefined ? this._bind.eyeForwardOffset : 0.05) * scale;
-          this._wrapper.position.set(
-            headPos.x - bodyFwd.x * backOffset + bodyRight.x * (off.x || 0),
-            (off.y || 0),
-            headPos.z - bodyFwd.z * backOffset + bodyRight.z * (off.x || 0)
-          );
+
+          if (hasFbtHips) {
+            this._wrapper.position.set(
+              fb.hips.pos.x,
+              off.y || 0,
+              fb.hips.pos.z
+            );
+          } else if (hasFbtLeftFoot && hasFbtRightFoot) {
+            const feetMidX = 0.5 * (fb.leftFoot.pos.x + fb.rightFoot.pos.x);
+            const feetMidZ = 0.5 * (fb.leftFoot.pos.z + fb.rightFoot.pos.z);
+            this._wrapper.position.set(
+              headPos.x * 0.55 + feetMidX * 0.45 - bodyFwd.x * (backOffset * 0.4),
+              off.y || 0,
+              headPos.z * 0.55 + feetMidZ * 0.45 - bodyFwd.z * (backOffset * 0.4)
+            );
+          } else {
+            this._wrapper.position.set(
+              headPos.x - bodyFwd.x * backOffset + bodyRight.x * (off.x || 0),
+              off.y || 0,
+              headPos.z - bodyFwd.z * backOffset + bodyRight.z * (off.x || 0)
+            );
+          }
           this._wrapper.rotation.set(0, this._bodyYaw, 0);
           this._wrapper.updateMatrixWorld(true);
 
+          const invBodyYawQuat = new THREE.Quaternion().setFromAxisAngle(_upAxis, -this._bodyYaw);
+          const rigToWrapperPos = (rigPos, out) => {
+            return out.copy(rigPos).sub(this._wrapper.position).applyQuaternion(invBodyYawQuat).multiplyScalar(invScale);
+          };
+
           const desiredEyeY = headPos.y * invScale;
-          const maxCrouch = Math.max(0.15, this._bind.hipsY * 0.52);
+          const maxCrouch = Math.max(0.15, this._bind.hipsY * 0.58);
           const crouchDelta = Math.max(0, Math.min(maxCrouch, this._bind.eyeHeight - desiredEyeY));
 
           const breath = this.data.idleAnimation ? Math.sin(this._idleTime * 1.75) : 0;
-          const walkBob = this._walkBlend * Math.abs(Math.sin(this._walkPhase)) * 0.025;
+          const idleDriftX = this.data.idleAnimation ? Math.sin(this._idleTime * 0.55) * 0.008 * (1 - loco.walkBlend) : 0;
+
+          const stepU = loco.stepTimer > 0 ? (1 - loco.stepTimer / loco.stepDuration) : 0;
+          const stepArc = loco.stepTimer > 0 ? Math.sin(stepU * Math.PI) * loco.stepStrength : 0;
+          const stepHipShiftX = loco.stepSide !== 0 ? -loco.stepSide * 0.015 * stepArc : 0;
+
+          const pelvisShiftX = -Math.sin(loco.walkPhase) * 0.028 * loco.walkBlend * (0.4 + 0.6 * Math.abs(loco.dirFwd)) + stepHipShiftX + idleDriftX;
+          const walkBob = -Math.cos(2 * loco.walkPhase) * 0.020 * loco.walkBlend;
+          const contrapposto = Math.cos(loco.walkPhase) * loco.walkBlend * loco.dirFwd;
+          const speedLean = -Math.max(-0.04, Math.min(0.10, loco.vFwd * 0.045)) * loco.walkBlend;
 
           const hipsInfo = this._bind.rest.hips;
-          if (hipsInfo) {
-            const hipsWorldY = this._bind.hipsY - crouchDelta + walkBob;
-
-            const targetHipsWrapper = new THREE.Vector3(
-              hipsInfo.worldPos.x,
-              hipsWorldY,
-              hipsInfo.worldPos.z + crouchDelta * 0.12
-            );
-
-            hipsInfo.bone.parent.updateMatrixWorld(false);
-            const wPos = targetHipsWrapper.clone().applyMatrix4(this._wrapper.matrixWorld);
-            hipsInfo.bone.parent.worldToLocal(wPos);
-            hipsInfo.bone.position.copy(wPos);
-
-            const hipsPitch = -crouchDelta * 0.35;
-            const hipsRoll = this._walkBlend * Math.sin(this._walkPhase) * 0.03;
-            const hipsDelta = new THREE.Quaternion().setFromEuler(new THREE.Euler(hipsPitch, 0, hipsRoll, 'YXZ'));
-            this._setBoneWorldDelta('hips', hipsDelta);
-            hipsInfo.bone.updateMatrixWorld(true);
-          }
-
-          const spineChain = [];
-          if (this._bind.rest.spine) spineChain.push({ key: 'spine', wY: 0.16, wR: 0.10, breath: 0.008 });
-          if (this._bind.rest.chest) spineChain.push({ key: 'chest', wY: 0.22, wR: 0.14, breath: 0.012 });
-          if (this._bind.rest.upperChest) spineChain.push({ key: 'upperChest', wY: 0.18, wR: 0.12, breath: 0.006 });
-          if (this._bind.rest.neck) spineChain.push({ key: 'neck', wY: 0.24, wR: 0.30, breath: 0 });
-
-          let accYaw = 0, accRoll = 0;
+          const hipsWrapDelta = new THREE.Quaternion();
+          const headWrapDelta = invBodyYawQuat.clone().multiply(headQuat).normalize();
           const chestDelta = new THREE.Quaternion();
-          for (let sc = 0; sc < spineChain.length; sc++) {
-            const seg = spineChain[sc];
-            accYaw += relYaw * seg.wY;
-            accRoll += headRoll * seg.wR;
 
-            const bPitch = (seg.key === 'neck' ? headPitch * 0.35 : 0) + breath * seg.breath - crouchDelta * 0.12;
-            const segDelta = new THREE.Quaternion().setFromEuler(
-              new THREE.Euler(bPitch, accYaw, accRoll, 'YXZ')
-            );
-            this._setBoneWorldDelta(seg.key, segDelta);
-            this._bind.rest[seg.key].bone.updateMatrixWorld(true);
-            if (seg.key === 'chest' || seg.key === 'upperChest' || seg.key === 'spine') {
-              chestDelta.copy(segDelta);
+          if (hipsInfo) {
+            if (hasFbtHips) {
+              const hipsWrapPos = rigToWrapperPos(fb.hips.pos, new THREE.Vector3());
+              hipsWrapPos.y = Math.max(0.08, Math.min(this._bind.eyeHeight * 1.15, hipsWrapPos.y));
+              hipsInfo.bone.parent.updateMatrixWorld(false);
+              const wPos = hipsWrapPos.clone().applyMatrix4(this._wrapper.matrixWorld);
+              hipsInfo.bone.parent.worldToLocal(wPos);
+              hipsInfo.bone.position.copy(wPos);
+
+              hipsWrapDelta.copy(invBodyYawQuat).multiply(fb.hips.quat).normalize();
+              this._setBoneWorldDelta('hips', hipsWrapDelta);
+              hipsInfo.bone.updateMatrixWorld(true);
+            } else {
+              const airHipLift = loco.airborneBlend * 0.03;
+              const hipsWorldY = this._bind.hipsY - crouchDelta + walkBob - loco.landingBounce + airHipLift;
+              const targetHipsWrapper = new THREE.Vector3(
+                hipsInfo.worldPos.x + pelvisShiftX,
+                hipsWorldY,
+                hipsInfo.worldPos.z + crouchDelta * 0.12 - loco.walkBlend * loco.dirFwd * 0.018
+              );
+              hipsInfo.bone.parent.updateMatrixWorld(false);
+              const wPos = targetHipsWrapper.clone().applyMatrix4(this._wrapper.matrixWorld);
+              hipsInfo.bone.parent.worldToLocal(wPos);
+              hipsInfo.bone.position.copy(wPos);
+
+              const hipsPitch = -crouchDelta * 0.35 + speedLean * 0.55 - loco.landingBounce * 1.4;
+              const hipsYaw = -contrapposto * 0.07;
+              const hipsRoll = -Math.sin(loco.walkPhase) * 0.032 * loco.walkBlend - loco.stepSide * 0.014 * stepArc;
+              hipsWrapDelta.setFromEuler(new THREE.Euler(hipsPitch, hipsYaw, hipsRoll, 'YXZ'));
+              this._setBoneWorldDelta('hips', hipsWrapDelta);
+              hipsInfo.bone.updateMatrixWorld(true);
             }
           }
 
-          if (this._bind.rest.head) {
-            const headDelta = new THREE.Quaternion().setFromEuler(
-              new THREE.Euler(headPitch, relYaw, headRoll, 'YXZ')
-            );
-            this._setBoneWorldDelta('head', headDelta);
-            this._bind.rest.head.bone.updateMatrixWorld(true);
+          if (hasFbtHips || hasFbtChest) {
+            const torsoGoal = new THREE.Quaternion();
+            if (hasFbtChest) {
+              torsoGoal.copy(invBodyYawQuat).multiply(fb.chest.quat).normalize();
+            } else {
+              torsoGoal.copy(hipsWrapDelta).slerp(headWrapDelta, 0.48);
+              const spineAnchor = new THREE.Vector3();
+              if (!this._getBoneWrapperPos('spine', spineAnchor)) {
+                this._getBoneWrapperPos('hips', spineAnchor);
+              }
+              const headJointTarget = rigToWrapperPos(headPos, new THREE.Vector3());
+              const eyeOffRot = this._bind.eyeOffsetLocal.clone().applyQuaternion(headWrapDelta);
+              headJointTarget.sub(eyeOffRot);
+              const toHead = headJointTarget.sub(spineAnchor);
+              if (toHead.lengthSq() > 0.01) {
+                const desiredDir = toHead.normalize();
+                const curDir = _upAxis.clone().applyQuaternion(torsoGoal).normalize();
+                const leanCorr = new THREE.Quaternion().setFromUnitVectors(curDir, desiredDir);
+                clampQuaternionAngle(leanCorr, 0.75, _v4);
+                torsoGoal.premultiply(leanCorr).normalize();
+              }
+            }
+
+            const spineQ = new THREE.Quaternion();
+            if (this._bind.rest.spine) {
+              spineQ.copy(hipsWrapDelta).slerp(torsoGoal, hasFbtChest ? 0.5 : 0.38);
+              this._setBoneWorldDelta('spine', spineQ);
+              this._bind.rest.spine.bone.updateMatrixWorld(true);
+              chestDelta.copy(spineQ);
+            }
+            if (this._bind.rest.chest) {
+              spineQ.copy(hipsWrapDelta).slerp(torsoGoal, hasFbtChest ? 1.0 : 0.78);
+              this._setBoneWorldDelta('chest', spineQ);
+              this._bind.rest.chest.bone.updateMatrixWorld(true);
+              chestDelta.copy(spineQ);
+            }
+            if (this._bind.rest.upperChest) {
+              this._setBoneWorldDelta('upperChest', torsoGoal);
+              this._bind.rest.upperChest.bone.updateMatrixWorld(true);
+              chestDelta.copy(torsoGoal);
+            }
+            if (this._bind.rest.neck) {
+              spineQ.copy(torsoGoal).slerp(headWrapDelta, 0.55);
+              this._setBoneWorldDelta('neck', spineQ);
+              this._bind.rest.neck.bone.updateMatrixWorld(true);
+            }
+            if (this._bind.rest.head) {
+              this._setBoneWorldDelta('head', headWrapDelta);
+              this._bind.rest.head.bone.updateMatrixWorld(true);
+            }
+          } else {
+            const spineChain = [];
+            if (this._bind.rest.spine) spineChain.push({ key: 'spine', wY: 0.16, wR: 0.10, breath: 0.008, counter: 0.35, lean: 0.45 });
+            if (this._bind.rest.chest) spineChain.push({ key: 'chest', wY: 0.22, wR: 0.14, breath: 0.012, counter: 0.75, lean: 0.75 });
+            if (this._bind.rest.upperChest) spineChain.push({ key: 'upperChest', wY: 0.18, wR: 0.12, breath: 0.006, counter: 1.0, lean: 0.85 });
+            if (this._bind.rest.neck) spineChain.push({ key: 'neck', wY: 0.24, wR: 0.30, breath: 0, counter: 0.25, lean: 0.25 });
+
+            let accYaw = 0;
+            let accRoll = 0;
+            for (let sc = 0; sc < spineChain.length; sc++) {
+              const seg = spineChain[sc];
+              accYaw += relYaw * seg.wY;
+              accRoll += headRoll * seg.wR;
+              const counterYaw = contrapposto * 0.06 * seg.counter;
+              const bPitch = (seg.key === 'neck' ? headPitch * 0.35 : 0) +
+                breath * seg.breath -
+                crouchDelta * 0.12 +
+                speedLean * seg.lean -
+                loco.landingBounce * 0.7;
+              const segDelta = new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(bPitch, accYaw + counterYaw, accRoll, 'YXZ')
+              );
+              this._setBoneWorldDelta(seg.key, segDelta);
+              this._bind.rest[seg.key].bone.updateMatrixWorld(true);
+              if (seg.key === 'chest' || seg.key === 'upperChest' || seg.key === 'spine') {
+                chestDelta.copy(segDelta);
+              }
+            }
+
+            if (this._bind.rest.head) {
+              const headDelta = new THREE.Quaternion().setFromEuler(
+                new THREE.Euler(headPitch, relYaw, headRoll, 'YXZ')
+              );
+              this._setBoneWorldDelta('head', headDelta);
+              this._bind.rest.head.bone.updateMatrixWorld(true);
+            }
           }
 
           if (this._bind.rest.leftShoulder) {
@@ -6488,14 +7626,14 @@
           const chestRight = _rightAxis.clone().applyQuaternion(chestDelta).normalize();
           const chestUp = _upAxis.clone().applyQuaternion(chestDelta).normalize();
 
-          this._updateArm('left', -1, this._leftEl, chestFwd, chestRight, chestUp, breath, dt);
-          this._updateArm('right', 1, this._rightEl, chestFwd, chestRight, chestUp, breath, dt);
+          this._updateArm('left', -1, this._leftEl, chestFwd, chestRight, chestUp, breath, dt, fb, rigToWrapperPos);
+          this._updateArm('right', 1, this._rightEl, chestFwd, chestRight, chestUp, breath, dt, fb, rigToWrapperPos);
 
           this._updateFingers('left', this._leftEl, dt);
           this._updateFingers('right', this._rightEl, dt);
 
-          this._updateLeg('left', -1, _fwdAxis, _rightAxis);
-          this._updateLeg('right', 1, _fwdAxis, _rightAxis);
+          this._updateLeg('left', -1, hipsWrapDelta, fb, rigToWrapperPos, invBodyYawQuat);
+          this._updateLeg('right', 1, hipsWrapDelta, fb, rigToWrapperPos, invBodyYawQuat);
 
           if (this._animMixer) {
             this._animMixer.update(dt);
@@ -6549,7 +7687,7 @@
           }
         },
 
-        _updateArm: function (sideName, sideSign, ctrlEl, chestFwd, chestRight, chestUp, breath, dt) {
+        _updateArm: function (sideName, sideSign, ctrlEl, chestFwd, chestRight, chestUp, breath, dt, fb, rigToWrapperPos) {
           const upperKey = sideName + 'UpperArm';
           const lowerKey = sideName + 'LowerArm';
           const handKey = sideName + 'Hand';
@@ -6571,23 +7709,50 @@
           const shoulderPos = new THREE.Vector3();
           this._getBoneWrapperPos(upperKey, shoulderPos);
           const armLen = this._bind.segments[upperKey].len + this._bind.segments[lowerKey].len;
-          const swing = this._walkBlend * Math.sin(this._walkPhase + (sideSign < 0 ? Math.PI : 0)) * 0.16;
+
+          const loco = this._loco;
+          const fwdScale = loco.dirFwd * Math.abs(loco.dirFwd);
+          const swingVal = Math.cos(loco.walkPhase) * sideSign * fwdScale * loco.walkBlend;
+          const fwdSwing = Math.max(0, swingVal);
+          const backSwing = Math.max(0, -swingVal);
+          const speedAmp = Math.min(1.25, 0.75 + loco.horizSpeed * 0.25);
+          const idleSway = this.data.idleAnimation ? Math.sin(this._idleTime * 1.1 + (sideSign < 0 ? 0 : 1.2)) * 0.012 * (1 - loco.walkBlend) : 0;
+
+          const airLift = loco.airborneBlend * 0.09;
+          const airOut = loco.airborneBlend * 0.08;
+          const lateralOffset = sideSign * (0.068 + breath * 0.005 + airOut - fwdSwing * 0.028);
+          const verticalReach = -(armLen * (0.955 - fwdSwing * 0.045 * speedAmp - backSwing * 0.01)) + airLift + loco.walkBlend * 0.012;
+          const forwardReach = 0.055 + swingVal * 0.19 * speedAmp + idleSway;
 
           const idleTarget = shoulderPos.clone()
-            .addScaledVector(chestRight, sideSign * (0.065 + breath * 0.005))
-            .addScaledVector(chestUp, -(armLen * 0.88))
-            .addScaledVector(chestFwd, 0.08 + swing);
+            .addScaledVector(chestRight, lateralOffset)
+            .addScaledVector(chestUp, verticalReach)
+            .addScaledVector(chestFwd, forwardReach);
 
           const handTarget = idleTarget.clone();
           if (isTracked && hasCtrl) {
             const trackedWrapper = ctrlPos.clone();
-
             trackedWrapper.applyMatrix4(this.el.object3D.matrixWorld);
             this._wrapper.worldToLocal(trackedWrapper);
             handTarget.lerpVectors(idleTarget, trackedWrapper, Math.max(trackBlend, 0.85));
           }
 
-          const pole = computeNaturalElbowPole(sideSign, shoulderPos, handTarget, chestFwd, chestRight, chestUp);
+          let pole = computeNaturalElbowPole(sideSign, shoulderPos, handTarget, chestFwd, chestRight, chestUp);
+          const elbowTracker = fb && fb[sideName + 'Elbow'];
+          if (elbowTracker && rigToWrapperPos) {
+            const elbowWrap = rigToWrapperPos(elbowTracker.pos, new THREE.Vector3());
+            const midX = 0.5 * (shoulderPos.x + handTarget.x);
+            const midY = 0.5 * (shoulderPos.y + handTarget.y);
+            const midZ = 0.5 * (shoulderPos.z + handTarget.z);
+            const px = elbowWrap.x - midX;
+            const py = elbowWrap.y - midY;
+            const pz = elbowWrap.z - midZ;
+            const pLen = Math.hypot(px, py, pz);
+            if (pLen > 1e-4) {
+              pole = { x: px / pLen, y: py / pLen, z: pz / pLen };
+            }
+          }
+
           const lowerDelta = this._solveLimbChain(
             upperKey,
             lowerKey,
@@ -6599,15 +7764,12 @@
 
           if (this._bind.rest[handKey]) {
             if (isTracked && hasCtrl) {
-
               const handBasis = this._bind.handAxes[sideName];
-
               const invBodyYawQuat = new THREE.Quaternion().setFromAxisAngle(_upAxis, -this._bodyYaw);
               const palmRoll = new THREE.Quaternion().setFromAxisAngle(_fwdAxis, sideSign * 0.55);
               const desiredHandDelta = invBodyYawQuat.multiply(ctrlQuat).multiply(palmRoll).multiply(handBasis.invBasisQuat);
               this._setBoneWorldDelta(handKey, desiredHandDelta);
             } else if (lowerDelta) {
-
               this._setBoneWorldDelta(handKey, lowerDelta);
             }
           }
@@ -6740,32 +7902,128 @@
           }
         },
 
-        _updateLeg: function (sideName, sideSign, bodyFwd, bodyRight) {
+        _updateLeg: function (sideName, sideSign, hipsWrapDelta, fb, rigToWrapperPos, invBodyYawQuat) {
           const upperKey = sideName + 'UpperLeg';
           const lowerKey = sideName + 'LowerLeg';
           const footKey = sideName + 'Foot';
+          const toeKey = sideName + 'Toes';
           if (!this._bind.rest[upperKey] || !this._bind.rest[lowerKey]) return;
 
           const restFoot = this._bind.rest[footKey];
+          const restToes = this._bind.rest[toeKey];
           const footRestY = restFoot ? restFoot.worldPos.y : 0.08;
           const footRestZ = restFoot ? restFoot.worldPos.z : 0;
           const stanceX = this._bind.footStanceX;
 
-          const phase = this._walkPhase + (sideSign < 0 ? 0 : Math.PI);
-          const strideFwd = this._walkBlend * Math.sin(phase) * 0.22;
-          const strideLift = this._walkBlend * Math.max(0, Math.cos(phase)) * 0.08;
+          const footTracker = fb && fb[sideName + 'Foot'];
+          if (footTracker && rigToWrapperPos && invBodyYawQuat) {
+            const footTarget = rigToWrapperPos(footTracker.pos, new THREE.Vector3());
+            footTarget.y = Math.max(footRestY * 0.35, footTarget.y);
 
-          const footTarget = new THREE.Vector3(
-            bodyRight.x * (sideSign * stanceX) + bodyFwd.x * strideFwd,
-            footRestY + strideLift,
-            footRestZ + bodyRight.z * (sideSign * stanceX) + bodyFwd.z * strideFwd
+            const hipPos = new THREE.Vector3();
+            this._getBoneWrapperPos(upperKey, hipPos);
+            const footWrapDelta = invBodyYawQuat.clone().multiply(footTracker.quat).normalize();
+
+            let kneePole;
+            const kneeTracker = fb[sideName + 'Knee'];
+            if (kneeTracker) {
+              const kneeWrap = rigToWrapperPos(kneeTracker.pos, new THREE.Vector3());
+              const midX = 0.5 * (hipPos.x + footTarget.x);
+              const midY = 0.5 * (hipPos.y + footTarget.y);
+              const midZ = 0.5 * (hipPos.z + footTarget.z);
+              const kx = kneeWrap.x - midX;
+              const ky = kneeWrap.y - midY;
+              const kz = kneeWrap.z - midZ;
+              const kLen = Math.hypot(kx, ky, kz);
+              if (kLen > 1e-4) {
+                kneePole = { x: kx / kLen, y: ky / kLen, z: kz / kLen };
+              }
+            }
+            if (!kneePole) {
+              const hipFwdWrap = _fwdAxis.clone().applyQuaternion(hipsWrapDelta);
+              const hipRightWrap = _rightAxis.clone().applyQuaternion(hipsWrapDelta);
+              const footFwdWrap = _fwdAxis.clone().applyQuaternion(footWrapDelta);
+              kneePole = computeNaturalKneePole(
+                sideSign,
+                hipPos,
+                footTarget,
+                hipFwdWrap,
+                hipRightWrap,
+                footFwdWrap,
+                _upAxis,
+                footRestY
+              );
+            }
+
+            this._solveLimbChain(
+              upperKey,
+              lowerKey,
+              this._bind.segments[upperKey],
+              this._bind.segments[lowerKey],
+              footTarget,
+              kneePole,
+              -1
+            );
+
+            if (restFoot) {
+              this._setBoneWorldDelta(footKey, footWrapDelta);
+              restFoot.bone.updateMatrixWorld(true);
+            }
+            if (restToes) {
+              this._setBoneWorldDelta(toeKey, footWrapDelta);
+              restToes.bone.updateMatrixWorld(true);
+            }
+            return;
+          }
+
+          const loco = this._loco;
+          const phase = loco.walkPhase + (sideSign < 0 ? 0 : Math.PI);
+          const gait = evaluateGaitPhase(phase);
+
+          const lateralDamp = 0.72;
+          const strideDist = gait.stridePos * loco.halfStrideBind * loco.walkBlend;
+          let targetX = sideSign * stanceX + loco.dirRight * strideDist * lateralDamp;
+          let targetZ = footRestZ - loco.dirFwd * strideDist;
+          let targetY = footRestY + gait.lift * loco.liftHeightBind * loco.walkBlend;
+
+          if (sideSign < 0) {
+            targetX = Math.min(-0.03, targetX);
+          } else {
+            targetX = Math.max(0.03, targetX);
+          }
+
+          let stepAnkleOffset = 0;
+          if (loco.stepSide === sideSign && loco.stepTimer > 0 && loco.walkBlend < 0.25) {
+            const u = 1 - loco.stepTimer / loco.stepDuration;
+            const arc = Math.sin(u * Math.PI) * loco.stepStrength;
+            const sway = Math.sin(u * Math.PI * 2) * loco.stepStrength;
+            targetY += arc * 0.048;
+            targetZ += sway * 0.028;
+            targetX += sideSign * arc * 0.016;
+            stepAnkleOffset = -0.09 * arc;
+          }
+
+          const air = loco.airborneBlend;
+          if (air > 0.005) {
+            const stagger = sideSign < 0 ? -0.035 : 0.035;
+            targetY += air * (0.14 + (sideSign < 0 ? 0.025 : 0));
+            targetZ += air * (0.09 + stagger);
+            targetX += sideSign * air * 0.018;
+          }
+
+          const footTarget = new THREE.Vector3(targetX, targetY, targetZ);
+          const hipPos = new THREE.Vector3();
+          this._getBoneWrapperPos(upperKey, hipPos);
+          const kneePole = computeNaturalKneePole(
+            sideSign,
+            hipPos,
+            footTarget,
+            _fwdAxis,
+            _rightAxis,
+            _fwdAxis,
+            _upAxis,
+            footRestY
           );
-
-          const kneePole = {
-            x: bodyFwd.x + bodyRight.x * sideSign * 0.15,
-            y: 0.15,
-            z: bodyFwd.z + bodyRight.z * sideSign * 0.15
-          };
 
           this._solveLimbChain(
             upperKey,
@@ -6777,10 +8035,23 @@
             -1
           );
 
+          const fwdAlign = loco.dirFwd >= 0 ? loco.dirFwd : loco.dirFwd * 0.55;
+          const footPitch = gait.anklePitch * fwdAlign * loco.walkBlend + stepAnkleOffset - air * 0.34;
+          const footRoll = -loco.dirRight * gait.stridePos * 0.075 * loco.walkBlend;
+          const footDelta = new THREE.Quaternion().setFromEuler(new THREE.Euler(footPitch, 0, footRoll, 'YXZ'));
+
           if (restFoot) {
-            const footPitch = this._walkBlend * Math.max(0, Math.cos(phase)) * -0.25;
-            const footDelta = new THREE.Quaternion().setFromEuler(new THREE.Euler(footPitch, 0, 0, 'YXZ'));
             this._setBoneWorldDelta(footKey, footDelta);
+            restFoot.bone.updateMatrixWorld(true);
+          }
+
+          if (restToes) {
+            const toeCounter = gait.toePitch * Math.max(0, loco.dirFwd) * loco.walkBlend;
+            const toeDelta = new THREE.Quaternion().setFromEuler(
+              new THREE.Euler(footPitch + toeCounter, 0, footRoll, 'YXZ')
+            );
+            this._setBoneWorldDelta(toeKey, toeDelta);
+            restToes.bone.updateMatrixWorld(true);
           }
         }
       });
@@ -7620,8 +8891,11 @@
     validateHumanoidRig,
     detectFacingYaw,
     computeAutoScale,
+    FBT_ROLES,
+    evaluateGaitPhase,
     solveTwoBoneIK,
     computeNaturalElbowPole,
+    computeNaturalKneePole,
     computeBodyYaw,
     wrapAngle,
     classifyHeadTriangles,

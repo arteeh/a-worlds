@@ -7,6 +7,23 @@
   const KB_CANVAS_H = 380;
   const CANVAS_DPR = 2;
   const MAX_VISIBLE_TABS = 5;
+  const VR_HINT_CANVAS_W = 256;
+  const VR_HINT_CANVAS_H = 96;
+  const VR_HINT_WORLD_W = 0.12;
+  const VR_HINT_WORLD_H = 0.045;
+  const VR_CONTROLLER_COMPONENTS = [
+    'laser-controls',
+    'hand-controls',
+    'meta-touch-controls',
+    'oculus-touch-controls',
+    'pico-controls',
+    'valve-index-controls',
+    'windows-motion-controls',
+    'hp-mixed-reality-controls',
+    'vive-controls',
+    'tracked-controls',
+    'tracked-controls-webxr'
+  ];
 
   const CORE_EXPRESSION_PRESETS = [
     { name: 'happy', label: 'Happy' },
@@ -667,6 +684,84 @@
     ctx.restore();
   }
 
+  function drawKeycapIcon(ctx, cx, cy, size, label, theme) {
+    const c = theme.colors;
+    const fonts = theme.fonts;
+    const w = size;
+    const h = size;
+    const x = cx - w / 2;
+    const y = cy - h / 2 - 1;
+    const lip = Math.max(2, Math.round(size * 0.09));
+    const radius = Math.max(5, Math.round(size * 0.22));
+    ctx.save();
+    fillRoundRect(ctx, x, y + lip, w, h, radius, 'rgba(2, 6, 23, 0.72)', null, 0);
+    fillRoundRect(ctx, x, y, w, h, radius, c.surfaceElevated, c.panelBorder, 1.8);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y + 1.5);
+    ctx.lineTo(x + w - radius, y + 1.5);
+    ctx.stroke();
+    ctx.fillStyle = c.text;
+    ctx.font = '700 ' + Math.round(size * 0.5) + 'px ' + fonts.mono;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label || 'M', cx, y + h / 2 + 1);
+    ctx.restore();
+  }
+
+  function drawVrButtonIcon(ctx, cx, cy, radius, label, theme) {
+    const c = theme.colors;
+    const fonts = theme.fonts;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy + Math.max(1.5, radius * 0.08), radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = c.surfaceElevated;
+    ctx.fill();
+    ctx.lineWidth = Math.max(2, radius * 0.12);
+    ctx.strokeStyle = c.text;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius - Math.max(2, radius * 0.14), -Math.PI * 0.82, -Math.PI * 0.18);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = Math.max(1.2, radius * 0.08);
+    ctx.stroke();
+
+    ctx.fillStyle = c.text;
+    ctx.font = '700 ' + Math.round(radius * 1.15) + 'px ' + fonts.sans;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label || 'Y', cx, cy + 1);
+    ctx.restore();
+  }
+
+  function getControllerHand(el) {
+    if (!el || typeof el.getAttribute !== 'function') return null;
+    for (let i = 0; i < VR_CONTROLLER_COMPONENTS.length; i++) {
+      const name = VR_CONTROLLER_COMPONENTS[i];
+      const comp = el.components && el.components[name];
+      if (comp && comp.data && (comp.data.hand === 'left' || comp.data.hand === 'right')) {
+        return comp.data.hand;
+      }
+      const attr = el.getAttribute(name);
+      if (!attr) continue;
+      if (typeof attr === 'object' && (attr.hand === 'left' || attr.hand === 'right')) {
+        return attr.hand;
+      }
+      if (typeof attr === 'string') {
+        const match = attr.match(/(?:^|;)\s*hand\s*:\s*(left|right)\b/i);
+        if (match) return match[1].toLowerCase();
+      }
+    }
+    return null;
+  }
+
   function drawCheckmark(ctx, x, y, size, color) {
     ctx.save();
     ctx.strokeStyle = color;
@@ -958,8 +1053,17 @@
       this._dirtyKeyboard = true;
       this._canvas = null;
       this._hudButton = null;
+      this._hudLabelEl = null;
+      this._hudKeycapEl = null;
       this._hudObserver = null;
       this._hudRepositionRaf = 0;
+      this._vrHintEl = null;
+      this._vrHintParent = null;
+      this._vrHintCanvas = null;
+      this._vrHintCtx = null;
+      this._vrHintMeshBundle = null;
+      this._vrHintVisible = false;
+      this._vrHintLastCheck = 0;
       this._inXr = false;
       this._basePose = null;
       this._lastFlatYawRad = 0;
@@ -997,6 +1101,7 @@
       this._onHudButtonClick = this._onHudButtonClick.bind(this);
       this._onHudButtonEnter = this._onHudButtonEnter.bind(this);
       this._onHudButtonLeave = this._onHudButtonLeave.bind(this);
+      this._onVrHintClick = this._onVrHintClick.bind(this);
       this._onMainRayEnter = this._makeRayEnterHandler('main');
       this._onMainRayLeave = this._makeRayLeaveHandler('main');
       this._onMainXrClick = this._makeXrClickHandler('main');
@@ -1008,6 +1113,7 @@
 
       this._buildEntities();
       this._syncHudButton();
+      this._syncVrHintBadge();
 
       this.el.addEventListener('aw-menu-toggle', this._onMenuToggleEvent);
       this.el.addEventListener('renderstart', this._onRenderStart);
@@ -1044,9 +1150,14 @@
       }
       if (oldData.showButton !== this.data.showButton) {
         this._syncHudButton();
+        this._syncVrHintBadge();
+      }
+      if (oldData.toggleKey !== this.data.toggleKey) {
+        this._updateHudButtonState();
       }
       if (oldData.hitClass !== this.data.hitClass) {
         this._updateHitTargets(oldData.hitClass);
+        this._syncVrHintBadge(oldData.hitClass);
       }
       if (oldData.width !== this.data.width || oldData.height !== this.data.height) {
         this._updatePlaneDimensions();
@@ -1059,6 +1170,13 @@
 
     tick: function () {
       if (!this.isOpen) {
+        if (this._isInXr() && this.data.showButton && (!this._vrHintEl || !this._vrHintParent || !this._vrHintParent.parentNode)) {
+          const now = Date.now();
+          if (now - this._vrHintLastCheck >= 250) {
+            this._vrHintLastCheck = now;
+            this._syncVrHintBadge();
+          }
+        }
         return;
       }
       if (!this._isInXr()) {
@@ -1102,6 +1220,7 @@
 
       this._detachCanvasListeners();
       this._removeHudButton();
+      this._destroyVrHintBadge();
       this._destroyEntities();
       this._clearImageCache();
     },
@@ -1452,6 +1571,7 @@
         this._backMeshBundle.material.color.set(this._theme.colors.backPlane);
       }
       this._applyHudButtonTheme();
+      this._renderVrHintBadge();
       this._markDirty(true, true);
       if (this.isOpen) {
         this._renderMain();
@@ -1565,6 +1685,7 @@
       }
       this._updateHitTargets();
       this._updateHudButtonState();
+      this._syncVrHintBadge();
       this._markDirty(true, true);
       this._renderMain();
       if (this._isKeyboardActive()) {
@@ -1608,6 +1729,7 @@
       this._updateHitTargets();
       this._resetCanvasCursor();
       this._updateHudButtonState();
+      this._syncVrHintBadge();
       if (closingModal && closingModal.onClose) {
         closingModal.onClose('menu-close', this);
       }
@@ -2410,6 +2532,7 @@
         if (lc) {
           if ('mouseDown' in lc) lc.mouseDown = false;
           if ('touchStarted' in lc) lc.touchStarted = false;
+          if ('pointerLocked' in lc) lc.pointerLocked = false;
         }
         if (typeof el.setAttribute === 'function') {
           el.setAttribute('look-controls', 'enabled', false);
@@ -2453,12 +2576,15 @@
       }
       this._controlsSuspended = false;
 
+      const doc = global.document;
+      const pointerLockedNow = Boolean(doc && doc.pointerLockElement);
       for (let i = 0; i < this._suspendedLookControls.length; i++) {
         const el = this._suspendedLookControls[i];
         const lc = el && el.components && el.components['look-controls'];
         if (lc) {
           if ('mouseDown' in lc) lc.mouseDown = false;
           if ('touchStarted' in lc) lc.touchStarted = false;
+          if ('pointerLocked' in lc) lc.pointerLocked = pointerLockedNow;
         }
         if (el && typeof el.setAttribute === 'function') {
           el.setAttribute('look-controls', 'enabled', true);
@@ -2559,6 +2685,22 @@
       }
     },
 
+    _getToggleKeyLabel: function () {
+      const raw = typeof this.data.toggleKey === 'string' ? this.data.toggleKey.trim() : '';
+      return (raw || 'm').toUpperCase();
+    },
+
+    _isCoarseTouchOnly: function () {
+      if (typeof global.matchMedia !== 'function') {
+        return false;
+      }
+      try {
+        return Boolean(global.matchMedia('(hover: none) and (pointer: coarse)').matches);
+      } catch (_err) {
+        return false;
+      }
+    },
+
     _applyHudButtonTheme: function () {
       if (!this._hudButton) {
         return;
@@ -2568,6 +2710,13 @@
       this._hudButton.style.background = c.hudBg;
       this._hudButton.style.color = c.hudText;
       this._hudButton.style.fontFamily = this._theme.fonts.sans;
+      if (this._hudKeycapEl) {
+        this._hudKeycapEl.style.border = '1px solid ' + c.hudBorder;
+        this._hudKeycapEl.style.background = c.surfaceElevated;
+        this._hudKeycapEl.style.color = c.hudText;
+        this._hudKeycapEl.style.fontFamily = this._theme.fonts.mono;
+        this._hudKeycapEl.style.boxShadow = '0 2px 0 rgba(2, 6, 23, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.16)';
+      }
     },
 
     _syncHudButton: function () {
@@ -2582,7 +2731,6 @@
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.className = 'aw-menu-toggle-btn';
-      btn.textContent = 'Menu';
       btn.setAttribute('aria-label', 'Open menu');
       btn.setAttribute('aria-expanded', 'false');
       btn.style.position = 'fixed';
@@ -2594,8 +2742,9 @@
       btn.style.display = 'inline-flex';
       btn.style.alignItems = 'center';
       btn.style.justifyContent = 'center';
+      btn.style.gap = '8px';
       btn.style.height = '36px';
-      btn.style.padding = '0 16px';
+      btn.style.padding = '0 12px 0 15px';
       btn.style.boxSizing = 'border-box';
       btn.style.borderRadius = '999px';
       btn.style.fontSize = '14px';
@@ -2608,11 +2757,37 @@
       btn.style.touchAction = 'manipulation';
       btn.style.transition = 'background-color 120ms ease, border-color 120ms ease';
 
+      const labelEl = doc.createElement('span');
+      labelEl.className = 'aw-menu-toggle-label';
+      labelEl.textContent = 'Menu';
+
+      const keycapEl = doc.createElement('kbd');
+      keycapEl.className = 'aw-menu-keycap';
+      keycapEl.setAttribute('aria-hidden', 'true');
+      keycapEl.textContent = this._getToggleKeyLabel();
+      keycapEl.style.display = 'inline-flex';
+      keycapEl.style.alignItems = 'center';
+      keycapEl.style.justifyContent = 'center';
+      keycapEl.style.minWidth = '20px';
+      keycapEl.style.height = '20px';
+      keycapEl.style.padding = '0 4px';
+      keycapEl.style.boxSizing = 'border-box';
+      keycapEl.style.borderRadius = '5px';
+      keycapEl.style.fontSize = '11px';
+      keycapEl.style.fontWeight = '700';
+      keycapEl.style.lineHeight = '1';
+      keycapEl.style.transform = 'translateY(-0.5px)';
+
+      btn.appendChild(labelEl);
+      btn.appendChild(keycapEl);
+
       btn.addEventListener('click', this._onHudButtonClick);
       btn.addEventListener('pointerenter', this._onHudButtonEnter);
       btn.addEventListener('pointerleave', this._onHudButtonLeave);
       doc.body.appendChild(btn);
       this._hudButton = btn;
+      this._hudLabelEl = labelEl;
+      this._hudKeycapEl = keycapEl;
       this._applyHudButtonTheme();
       this._observeVrButtons();
       this._updateHudButtonState();
@@ -2763,7 +2938,17 @@
         return;
       }
       const hidden = this._isInXr() || this.isOpen;
-      this._hudButton.textContent = 'Menu';
+      const showKeycap = !this._isCoarseTouchOnly();
+      const keyLabel = this._getToggleKeyLabel();
+      if (this._hudLabelEl) {
+        this._hudLabelEl.textContent = 'Menu';
+      }
+      if (this._hudKeycapEl) {
+        this._hudKeycapEl.textContent = keyLabel;
+        this._hudKeycapEl.style.display = showKeycap ? 'inline-flex' : 'none';
+      }
+      this._hudButton.style.padding = showKeycap ? '0 12px 0 15px' : '0 16px';
+      this._hudButton.setAttribute('aria-label', showKeycap ? ('Open menu (' + keyLabel + ')') : 'Open menu');
       this._hudButton.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
       this._hudButton.style.display = hidden ? 'none' : 'inline-flex';
       if (!hidden) {
@@ -2793,6 +2978,220 @@
         this._hudButton.parentNode.removeChild(this._hudButton);
       }
       this._hudButton = null;
+      this._hudLabelEl = null;
+      this._hudKeycapEl = null;
+    },
+
+    _findLeftControllerEl: function () {
+      const rootEl = this.el || global.document;
+      if (!rootEl || typeof rootEl.querySelector !== 'function') {
+        return null;
+      }
+      const idSelectors = ['#left', '#left-hand'];
+      for (let i = 0; i < idSelectors.length; i++) {
+        let found;
+        try {
+          found = rootEl.querySelector(idSelectors[i]);
+        } catch (_err) {
+          found = null;
+        }
+        if (found) {
+          const hand = getControllerHand(found);
+          if (!hand || hand === 'left') {
+            return found;
+          }
+        }
+      }
+      if (typeof rootEl.querySelectorAll !== 'function') {
+        return null;
+      }
+      const attrSelector = VR_CONTROLLER_COMPONENTS.map(function (c) {
+        return '[' + c + ']';
+      }).join(',');
+      let candidates;
+      try {
+        candidates = rootEl.querySelectorAll(attrSelector);
+      } catch (_err) {
+        candidates = [];
+      }
+      for (let j = 0; j < candidates.length; j++) {
+        if (getControllerHand(candidates[j]) === 'left') {
+          return candidates[j];
+        }
+      }
+      return null;
+    },
+
+    _renderVrHintBadge: function () {
+      const ctx = this._vrHintCtx;
+      if (!ctx) {
+        return;
+      }
+      const w = VR_HINT_CANVAS_W;
+      const h = VR_HINT_CANVAS_H;
+      const c = this._theme.colors;
+      ctx.clearRect(0, 0, w, h);
+
+      fillRoundRect(ctx, 4, 6, w - 8, h - 12, (h - 12) / 2, c.hudBg, c.hudBorder, 3);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(48, 8);
+      ctx.lineTo(w - 48, 8);
+      ctx.stroke();
+
+      ctx.fillStyle = c.hudText;
+      ctx.font = '600 34px ' + this._theme.fonts.sans;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Menu', 36, h / 2 + 1);
+
+      drawVrButtonIcon(ctx, 196, h / 2, 26, 'Y', this._theme);
+
+      if (this._vrHintMeshBundle && this._vrHintMeshBundle.texture) {
+        this._vrHintMeshBundle.texture.needsUpdate = true;
+      }
+    },
+
+    _ensureVrHintBadge: function (parentEl) {
+      const doc = global.document;
+      if (!doc || !parentEl) {
+        return null;
+      }
+      if (!this._vrHintEl) {
+        const el = doc.createElement('a-entity');
+        el.setAttribute('data-aw-menu-vr-hint', '');
+        el.setAttribute('position', '0.03 0.055 0.02');
+        el.setAttribute('rotation', '-35 18 0');
+        el.setAttribute('visible', false);
+
+        const canvas = doc.createElement('canvas');
+        canvas.width = VR_HINT_CANVAS_W;
+        canvas.height = VR_HINT_CANVAS_H;
+        const ctx = canvas.getContext('2d');
+
+        this._vrHintEl = el;
+        this._vrHintCanvas = canvas;
+        this._vrHintCtx = ctx;
+
+        const THREE = this._THREE;
+        if (THREE) {
+          const texture = new THREE.CanvasTexture(canvas);
+          if (THREE.SRGBColorSpace !== undefined) {
+            texture.colorSpace = THREE.SRGBColorSpace;
+          } else if (THREE.sRGBEncoding !== undefined) {
+            texture.encoding = THREE.sRGBEncoding;
+          }
+          if (THREE.LinearFilter !== undefined) {
+            texture.minFilter = THREE.LinearFilter;
+            texture.magFilter = THREE.LinearFilter;
+          }
+          texture.generateMipmaps = false;
+
+          const geometry = new THREE.PlaneGeometry(VR_HINT_WORLD_W, VR_HINT_WORLD_H);
+          const material = new THREE.MeshBasicMaterial({
+            map: texture,
+            depthTest: true,
+            depthWrite: false,
+            transparent: true,
+            side: THREE.DoubleSide
+          });
+          const mesh = new THREE.Mesh(geometry, material);
+          mesh.renderOrder = 10;
+          this._vrHintMeshBundle = { texture, geometry, material, mesh };
+          el.setObject3D('mesh', mesh);
+        }
+
+        el.addEventListener('click', this._onVrHintClick);
+        this._renderVrHintBadge();
+      }
+
+      if (this._vrHintParent !== parentEl || this._vrHintEl.parentNode !== parentEl) {
+        if (this._vrHintEl.parentNode) {
+          this._vrHintEl.parentNode.removeChild(this._vrHintEl);
+        }
+        parentEl.appendChild(this._vrHintEl);
+        this._vrHintParent = parentEl;
+      }
+      return this._vrHintEl;
+    },
+
+    _syncVrHintBadge: function (previousHitClass) {
+      if (!this.data.showButton) {
+        this._destroyVrHintBadge();
+        return;
+      }
+      const hitClass = this.data.hitClass || 'aw-hit';
+      if (this._vrHintEl && previousHitClass && previousHitClass !== hitClass && this._vrHintEl.classList) {
+        this._vrHintEl.classList.remove(previousHitClass);
+      }
+      const shouldShow = this._isInXr() && !this.isOpen && this.data.showButton;
+      if (shouldShow) {
+        const leftCtrl = this._findLeftControllerEl();
+        if (!leftCtrl) {
+          return;
+        }
+        const el = this._ensureVrHintBadge(leftCtrl);
+        if (!el) {
+          return;
+        }
+        const changed = !this._vrHintVisible;
+        this._vrHintVisible = true;
+        el.setAttribute('visible', true);
+        if (el.object3D) {
+          el.object3D.visible = true;
+        }
+        if (el.classList && hitClass) {
+          el.classList.add(hitClass);
+        }
+        if (changed) {
+          this._refreshSceneRaycasters();
+        }
+      } else if (this._vrHintEl) {
+        const changed = this._vrHintVisible;
+        this._vrHintVisible = false;
+        this._vrHintEl.setAttribute('visible', false);
+        if (this._vrHintEl.object3D) {
+          this._vrHintEl.object3D.visible = false;
+        }
+        if (this._vrHintEl.classList && hitClass) {
+          this._vrHintEl.classList.remove(hitClass);
+        }
+        if (changed) {
+          this._refreshSceneRaycasters();
+        }
+      }
+    },
+
+    _onVrHintClick: function (evt) {
+      if (!this._isInXr() || this.isOpen) {
+        return;
+      }
+      if (evt) {
+        if (typeof evt.preventDefault === 'function') evt.preventDefault();
+        if (typeof evt.stopPropagation === 'function') evt.stopPropagation();
+      }
+      this.open();
+    },
+
+    _destroyVrHintBadge: function () {
+      const hadVisible = this._vrHintVisible;
+      this._vrHintVisible = false;
+      if (this._vrHintEl) {
+        this._vrHintEl.removeEventListener('click', this._onVrHintClick);
+        this._disposeBundle(this._vrHintEl, this._vrHintMeshBundle);
+        if (this._vrHintEl.parentNode) {
+          this._vrHintEl.parentNode.removeChild(this._vrHintEl);
+        }
+      }
+      this._vrHintEl = null;
+      this._vrHintParent = null;
+      this._vrHintCanvas = null;
+      this._vrHintCtx = null;
+      this._vrHintMeshBundle = null;
+      if (hadVisible) {
+        this._refreshSceneRaycasters();
+      }
     },
 
     _onHudButtonClick: function (evt) {
@@ -2841,12 +3240,15 @@
       this._restoreFlatScreenControls();
       this._resetCanvasCursor();
       this._updateHudButtonState();
+      this._syncVrHintBadge();
       if (this.isOpen) {
         this._positionKeyboardRelative();
         if (this._backEl) {
           this._backEl.setAttribute('visible', true);
         }
         this._positionInFrontOfCamera();
+        this._markDirty(true, false);
+        this._renderMain();
       }
     },
 
@@ -2858,6 +3260,7 @@
       this._lastActivation = { time: 0, regionId: null, source: null };
       this._clearXrRayListeners();
       this._updateHudButtonState();
+      this._syncVrHintBadge();
       if (this.isOpen) {
         this._suspendFlatScreenControls();
         this._positionKeyboardRelative();
@@ -2865,6 +3268,8 @@
           this._backEl.setAttribute('visible', false);
         }
         this._syncFlatScreenPose();
+        this._markDirty(true, false);
+        this._renderMain();
       }
     },
 
@@ -4922,9 +5327,12 @@
       const visibleCount = overflow ? MAX_VISIBLE_TABS : panels.length;
       const end = Math.min(start + visibleCount, panels.length);
 
+      const inXr = this._isInXr();
+      const showShortcutHint = inXr || !this._isCoarseTouchOnly();
       let tabX = overflow ? 80 : 26;
       const tabGap = overflow ? 8 : 10;
-      const stripRight = overflow ? 874 : 928;
+      const nextBtnX = showShortcutHint ? 830 : 882;
+      const stripRight = overflow ? (nextBtnX - 8) : (showShortcutHint ? 878 : 928);
       const available = stripRight - tabX;
       const tabW = Math.min(200, Math.floor((available + tabGap) / Math.max(1, end - start)) - tabGap);
 
@@ -4945,7 +5353,7 @@
         });
         this._drawButton(ctx, 'main', {
           id: 'btn-tabs-next',
-          x: 882,
+          x: nextBtnX,
           y: 20,
           w: 46,
           h: 48,
@@ -4973,6 +5381,14 @@
           payload: panel.id
         });
         tabX += tabW + tabGap;
+      }
+
+      if (showShortcutHint) {
+        if (inXr) {
+          drawVrButtonIcon(ctx, 908, 44, 17, 'Y', this._theme);
+        } else {
+          drawKeycapIcon(ctx, 908, 44, 34, this._getToggleKeyLabel(), this._theme);
+        }
       }
 
       this._drawButton(ctx, 'main', {

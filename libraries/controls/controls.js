@@ -29,6 +29,7 @@
   const DOUBLE_TAP_MAX_INTERVAL_MS = 320;
   const DOUBLE_TAP_MAX_DISTANCE_PX = 48;
   const DOUBLE_TAP_IGNORE_SELECTOR = '#joy, button, a, input, textarea, select, label, [role="button"], .aw-menu-toggle-btn, .a-enter-vr-button, .a-enter-ar-button';
+  const RETICLE_STYLE_ID = 'aw-controls-reticle-style';
 
   function clamp(value, min, max) {
     return value < min ? min : (value > max ? max : value);
@@ -218,7 +219,13 @@
       this._onKeyUp = this._onKeyUp.bind(this);
       this._onBlur = this._onBlur.bind(this);
       this._onVisibilityChange = this._onVisibilityChange.bind(this);
+      this._inXr = Boolean(this.el.sceneEl && typeof this.el.sceneEl.is === 'function' && this.el.sceneEl.is('vr-mode'));
+      this._reticleEl = null;
+
       this._onMenuChange = this._onMenuChange.bind(this);
+      this._onPointerLockChange = this._onPointerLockChange.bind(this);
+      this._onEnterVr = this._onEnterVr.bind(this);
+      this._onExitVr = this._onExitVr.bind(this);
       this._onChildAttached = this._onChildAttached.bind(this);
       this._onSceneLoaded = this._onSceneLoaded.bind(this);
       this._onDomReady = this._onDomReady.bind(this);
@@ -250,6 +257,7 @@
       }
       if (root.document && typeof root.document.addEventListener === 'function') {
         root.document.addEventListener('visibilitychange', this._onVisibilityChange);
+        root.document.addEventListener('pointerlockchange', this._onPointerLockChange);
         root.document.addEventListener('touchstart', this._onTouchStart, { passive: true });
         root.document.addEventListener('touchmove', this._onTouchMove, { passive: true });
         root.document.addEventListener('touchend', this._onTouchEnd, { passive: true });
@@ -265,12 +273,17 @@
       if (typeof this.el.addEventListener === 'function') {
         this.el.addEventListener('child-attached', this._onChildAttached);
       }
-      if (sceneEl && !sceneEl.hasLoaded && typeof sceneEl.addEventListener === 'function') {
-        this._waitingForSceneLoad = true;
-        sceneEl.addEventListener('loaded', this._onSceneLoaded);
+      if (sceneEl && typeof sceneEl.addEventListener === 'function') {
+        sceneEl.addEventListener('enter-vr', this._onEnterVr);
+        sceneEl.addEventListener('exit-vr', this._onExitVr);
+        if (!sceneEl.hasLoaded) {
+          this._waitingForSceneLoad = true;
+          sceneEl.addEventListener('loaded', this._onSceneLoaded);
+        }
       }
 
       this.rebind();
+      this._syncReticle();
 
       if (!this._joyPad && this.data.joystick && root.document && root.document.readyState === 'loading') {
         this._waitingForDom = true;
@@ -281,8 +294,9 @@
     update(oldData) {
       if (!oldData) return;
 
-      if (oldData.enabled !== undefined && oldData.enabled !== this.data.enabled && !this.data.enabled) {
-        this.resetInputs();
+      if (oldData.enabled !== undefined && oldData.enabled !== this.data.enabled) {
+        if (!this.data.enabled) this.resetInputs();
+        this._syncReticle();
       }
       if (oldData.snapTurn !== undefined && oldData.snapTurn !== this.data.snapTurn && !this.data.snapTurn) {
         this._snapLatched = false;
@@ -314,10 +328,12 @@
     pause() {
       this._paused = true;
       this.resetInputs();
+      this._syncReticle();
     },
 
     play() {
       this._paused = false;
+      this._syncReticle();
     },
 
     remove() {
@@ -337,6 +353,7 @@
       }
       if (root.document && typeof root.document.removeEventListener === 'function') {
         root.document.removeEventListener('visibilitychange', this._onVisibilityChange);
+        root.document.removeEventListener('pointerlockchange', this._onPointerLockChange);
         root.document.removeEventListener('touchstart', this._onTouchStart);
         root.document.removeEventListener('touchmove', this._onTouchMove);
         root.document.removeEventListener('touchend', this._onTouchEnd);
@@ -353,10 +370,15 @@
       if (typeof this.el.removeEventListener === 'function') {
         this.el.removeEventListener('child-attached', this._onChildAttached);
       }
-      if (this._waitingForSceneLoad && this.el.sceneEl && typeof this.el.sceneEl.removeEventListener === 'function') {
-        this.el.sceneEl.removeEventListener('loaded', this._onSceneLoaded);
-        this._waitingForSceneLoad = false;
+      if (this.el.sceneEl && typeof this.el.sceneEl.removeEventListener === 'function') {
+        this.el.sceneEl.removeEventListener('enter-vr', this._onEnterVr);
+        this.el.sceneEl.removeEventListener('exit-vr', this._onExitVr);
+        if (this._waitingForSceneLoad) {
+          this.el.sceneEl.removeEventListener('loaded', this._onSceneLoaded);
+          this._waitingForSceneLoad = false;
+        }
       }
+      this._destroyReticle();
     },
 
     constrain(_from, to) {
@@ -704,6 +726,102 @@
       if (e.type === 'aw-portal-confirm-change') this._confirmOpen = e.detail.open;
       else this._menuOpen = e.detail.open;
       if (e.detail.open) this.resetInputs();
+      this._syncReticle();
+    },
+
+    _isInXr() {
+      if (this._inXr) return true;
+      return Boolean(this.el.sceneEl && typeof this.el.sceneEl.is === 'function' && this.el.sceneEl.is('vr-mode'));
+    },
+
+    _onEnterVr() {
+      this._inXr = true;
+      this._syncReticle();
+    },
+
+    _onExitVr() {
+      this._inXr = false;
+      this._syncReticle();
+    },
+
+    _onPointerLockChange() {
+      this._syncReticle();
+    },
+
+    _ensureReticle() {
+      const doc = root.document;
+      if (!doc || !doc.body) return null;
+      if (!doc.getElementById(RETICLE_STYLE_ID)) {
+        const style = doc.createElement('style');
+        style.id = RETICLE_STYLE_ID;
+        style.textContent = [
+          '.aw-reticle {',
+          '  position: fixed;',
+          '  left: 50%;',
+          '  top: 50%;',
+          '  width: 6px;',
+          '  height: 6px;',
+          '  margin-left: -3px;',
+          '  margin-top: -3px;',
+          '  border-radius: 50%;',
+          '  pointer-events: none;',
+          '  z-index: 9980;',
+          '  background: rgba(255, 255, 255, 0.88);',
+          '  box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.55), 0 0 6px rgba(0, 0, 0, 0.35);',
+          '  transform: scale(1);',
+          '  transition: transform 110ms ease, background-color 110ms ease, box-shadow 110ms ease;',
+          '  display: none;',
+          '}',
+          '.aw-reticle[data-hover="1"], .aw-reticle[data-aw-reticle-hover="true"] {',
+          '  transform: scale(1.65);',
+          '  background: #5ef5cf;',
+          '  box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.72), 0 0 10px rgba(94, 245, 207, 0.75);',
+          '}'
+        ].join('\n');
+        (doc.head || doc.documentElement || doc.body).appendChild(style);
+      }
+      if (!this._reticleEl) {
+        const el = doc.createElement('div');
+        el.className = 'aw-reticle';
+        el.setAttribute('aria-hidden', 'true');
+        doc.body.appendChild(el);
+        this._reticleEl = el;
+      }
+      return this._reticleEl;
+    },
+
+    _syncReticle() {
+      const doc = root.document;
+      if (!doc) return;
+      const canvas = this.el.sceneEl && this.el.sceneEl.canvas;
+      const locked = Boolean(doc.pointerLockElement && (!canvas || doc.pointerLockElement === canvas));
+      const show = locked && !this._isInXr() && !this._menuOpen && !this._confirmOpen && !this._paused && this.data.enabled;
+      if (show) {
+        const el = this._ensureReticle();
+        if (el) {
+          el.style.display = 'block';
+          el.setAttribute('data-visible', 'true');
+        }
+      } else if (this._reticleEl) {
+        this._reticleEl.style.display = 'none';
+        this._reticleEl.removeAttribute('data-visible');
+        delete this._reticleEl.dataset.hover;
+        this._reticleEl.removeAttribute('data-aw-reticle-hover');
+      }
+    },
+
+    _destroyReticle() {
+      if (this._reticleEl && this._reticleEl.parentNode) {
+        this._reticleEl.parentNode.removeChild(this._reticleEl);
+      }
+      this._reticleEl = null;
+      const doc = root.document;
+      if (doc && typeof doc.querySelector === 'function' && !doc.querySelector('.aw-reticle')) {
+        const style = doc.getElementById(RETICLE_STYLE_ID);
+        if (style && style.parentNode) {
+          style.parentNode.removeChild(style);
+        }
+      }
     },
 
     _onChildAttached() {
@@ -718,6 +836,7 @@
         this.el.sceneEl.removeEventListener('loaded', this._onSceneLoaded);
       }
       this.rebind();
+      this._syncReticle();
     },
 
     _onDomReady() {

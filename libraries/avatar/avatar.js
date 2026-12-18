@@ -4231,13 +4231,13 @@
     if (!Array.isArray(profiles) || profiles.length === 0) return null;
     const joined = profiles.join(' ').toLowerCase();
     if (/(?:waist|pelvis|hip)/.test(joined)) return 'hips';
-    if (/(?:left[s_-]*(?:foot|ankle)|(?:foot|ankle)[s_-]*left)/.test(joined)) return 'leftFoot';
-    if (/(?:right[s_-]*(?:foot|ankle)|(?:foot|ankle)[s_-]*right)/.test(joined)) return 'rightFoot';
+    if (/(?:left[\s_-]*(?:foot|ankle)|(?:foot|ankle)[\s_-]*left)/.test(joined)) return 'leftFoot';
+    if (/(?:right[\s_-]*(?:foot|ankle)|(?:foot|ankle)[\s_-]*right)/.test(joined)) return 'rightFoot';
     if (/(?:chest|torso|spine)/.test(joined)) return 'chest';
-    if (/(?:left[s_-]*knee|knee[s_-]*left)/.test(joined)) return 'leftKnee';
-    if (/(?:right[s_-]*knee|knee[s_-]*right)/.test(joined)) return 'rightKnee';
-    if (/(?:left[s_-]*elbow|elbow[s_-]*left)/.test(joined)) return 'leftElbow';
-    if (/(?:right[s_-]*elbow|elbow[s_-]*right)/.test(joined)) return 'rightElbow';
+    if (/(?:left[\s_-]*knee|knee[\s_-]*left)/.test(joined)) return 'leftKnee';
+    if (/(?:right[\s_-]*knee|knee[\s_-]*right)/.test(joined)) return 'rightKnee';
+    if (/(?:left[\s_-]*elbow|elbow[\s_-]*left)/.test(joined)) return 'leftElbow';
+    if (/(?:right[\s_-]*elbow|elbow[\s_-]*right)/.test(joined)) return 'rightElbow';
     return null;
   }
 

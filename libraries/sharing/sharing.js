@@ -2937,65 +2937,80 @@
       };
       if (ac) init.signal = ac.signal;
 
-      return Promise.resolve().then(function () {
-        return fetchImpl(urlCheck.url, init);
-      }).then(function (response) {
-        if (!response || !response.ok) {
-          const statusCode = response && typeof response.status === 'number' ? response.status : 0;
-          return { ok: false, code: 'FETCH_HTTP', reason: 'Could not download avatar (HTTP ' + statusCode + ').' };
-        }
-        const clHeader = response.headers && typeof response.headers.get === 'function'
-          ? response.headers.get('content-length')
-          : null;
-        if (clHeader !== null && clHeader !== '') {
-          const cl = Number(clHeader);
-          if (isFinite(cl) && cl > byteCap) {
-            if (ac) {
-              try { ac.abort(); } catch (_e) {}
+      const awAvatar = global && global.AWorldsAvatar ? global.AWorldsAvatar : null;
+      const cachedAb = !fOpts.forceReload && awAvatar && typeof awAvatar.getCachedBuffer === 'function'
+        ? awAvatar.getCachedBuffer(urlCheck.url)
+        : null;
+      const useCached = Boolean(
+        cachedAb &&
+        cachedAb.byteLength >= 20 &&
+        cachedAb.byteLength <= byteCap &&
+        (expectedBytes === null || cachedAb.byteLength === expectedBytes)
+      );
+
+      function fetchFromNetwork() {
+        return Promise.resolve().then(function () {
+          return fetchImpl(urlCheck.url, init);
+        }).then(function (response) {
+          if (!response || !response.ok) {
+            const statusCode = response && typeof response.status === 'number' ? response.status : 0;
+            return { ok: false, code: 'FETCH_HTTP', reason: 'Could not download avatar (HTTP ' + statusCode + ').' };
+          }
+          const clHeader = response.headers && typeof response.headers.get === 'function'
+            ? response.headers.get('content-length')
+            : null;
+          if (clHeader !== null && clHeader !== '') {
+            const cl = Number(clHeader);
+            if (isFinite(cl) && cl > byteCap) {
+              if (ac) {
+                try { ac.abort(); } catch (_e) {}
+              }
+              return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeds byte limit.' };
             }
-            return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeds byte limit.' };
           }
-        }
-        if (response.body && typeof response.body.getReader === 'function') {
-          const reader = response.body.getReader();
-          const parts = [];
-          let total = 0;
-          function readLoop() {
-            return reader.read().then(function (step) {
-              if (!step || step.done) {
-                const merged = new Uint8Array(total);
-                let off = 0;
-                for (let pi = 0; pi < parts.length; pi++) {
-                  merged.set(parts[pi], off);
-                  off += parts[pi].byteLength;
-                }
-                return { ok: true, bytes: merged };
-              }
-              const chunk = toUint8Array(step.value);
-              if (chunk && chunk.byteLength > 0) {
-                total += chunk.byteLength;
-                if (total > byteCap) {
-                  try { reader.cancel(); } catch (_e) {}
-                  if (ac) {
-                    try { ac.abort(); } catch (_e2) {}
+          if (response.body && typeof response.body.getReader === 'function') {
+            const reader = response.body.getReader();
+            const parts = [];
+            let total = 0;
+            function readLoop() {
+              return reader.read().then(function (step) {
+                if (!step || step.done) {
+                  const merged = new Uint8Array(total);
+                  let off = 0;
+                  for (let pi = 0; pi < parts.length; pi++) {
+                    merged.set(parts[pi], off);
+                    off += parts[pi].byteLength;
                   }
-                  return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeded byte limit while downloading.' };
+                  return { ok: true, bytes: merged, fromCache: false };
                 }
-                parts.push(chunk);
-              }
-              return readLoop();
-            });
+                const chunk = toUint8Array(step.value);
+                if (chunk && chunk.byteLength > 0) {
+                  total += chunk.byteLength;
+                  if (total > byteCap) {
+                    try { reader.cancel(); } catch (_e) {}
+                    if (ac) {
+                      try { ac.abort(); } catch (_e2) {}
+                    }
+                    return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeded byte limit while downloading.' };
+                  }
+                  parts.push(chunk);
+                }
+                return readLoop();
+              });
+            }
+            return readLoop();
           }
-          return readLoop();
-        }
-        return response.arrayBuffer().then(function (ab) {
-          const buf = new Uint8Array(ab);
-          if (buf.byteLength > byteCap) {
-            return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeds byte limit.' };
-          }
-          return { ok: true, bytes: buf };
+          return response.arrayBuffer().then(function (ab) {
+            const buf = new Uint8Array(ab);
+            if (buf.byteLength > byteCap) {
+              return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeds byte limit.' };
+            }
+            return { ok: true, bytes: buf, fromCache: false };
+          });
         });
-      }).then(function (readRes) {
+      }
+
+      function validateReadRes(readRes) {
         if (!readRes || !readRes.ok) return readRes || { ok: false, code: 'FETCH_FAILED', reason: 'Download failed.' };
         const bytes = readRes.bytes;
         if (bytes.byteLength < 20) {
@@ -3004,16 +3019,37 @@
         if (expectedBytes !== null && bytes.byteLength !== expectedBytes) {
           return { ok: false, code: 'SIZE_MISMATCH', reason: 'Avatar byte length mismatch.' };
         }
+        function storeInAvatarCache() {
+          if (!readRes.fromCache && awAvatar && typeof awAvatar.setCachedBuffer === 'function') {
+            try {
+              const ab = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+                ? bytes.buffer
+                : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+              awAvatar.setCachedBuffer(urlCheck.url, ab);
+            } catch (_e) {}
+          }
+        }
         if (typeof fOpts.expectedSha256 === 'string') {
           return sha256Hex(bytes).then(function (actualHash) {
             if (actualHash !== fOpts.expectedSha256) {
+              if (readRes.fromCache) {
+                return fetchFromNetwork().then(validateReadRes);
+              }
               return { ok: false, code: 'HASH_MISMATCH', reason: 'SHA-256 content hash mismatch.' };
             }
+            storeInAvatarCache();
             return { ok: true, bytes, sha256: actualHash, url: urlCheck.url };
           });
         }
+        storeInAvatarCache();
         return { ok: true, bytes, url: urlCheck.url };
-      }).catch(function (err) {
+      }
+
+      const initialRead = useCached
+        ? Promise.resolve({ ok: true, bytes: new Uint8Array(cachedAb), fromCache: true })
+        : fetchFromNetwork();
+
+      return initialRead.then(validateReadRes).catch(function (err) {
         if (externalAborted) {
           return { ok: false, code: 'ABORTED', reason: 'Aborted.' };
         }
@@ -3395,7 +3431,8 @@
         });
       }
       return fetchHostedAvatarBytes(normUrl, {
-        timeoutMs: transferTimeoutMs
+        timeoutMs: transferTimeoutMs,
+        forceReload: Boolean(uOpts.forceReload)
       }).then(function (fRes) {
         if (!fRes || !fRes.ok) {
           return { ok: false, error: (fRes && fRes.reason) || 'Could not download avatar.' };

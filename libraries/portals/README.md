@@ -9,7 +9,7 @@ A portal starts with one validated HTTPS URL — no menu, multiplayer server, or
 
 ## Visual design & `/portal.glb` convention
 
-Every portal occupies a canonical **1.85 m wide × 2.5 m tall** vertical oval hovering **8 cm (`0.08 m`) above the ground** above a subtle ground light pad (`Y = 0.015 m`, uniformly scaled by `size` when set), with a frosted-glass destination pill floating above it (`Y = 2.84 m`). Both procedural light rims (whose lower glow fades before `Y = 0`) and custom `/portal.glb` models (aligned by bounding box `min.y` to `Y = 0.08 m`) float cleanly without clipping into the floor.
+Every portal occupies a canonical **1.85 m wide × 2.5 m tall** vertical oval hovering **8 cm (`0.08 m`) above the ground** above a subtle ground light pad (`Y = 0.015 m`, uniformly scaled by `size` when set), with a frosted-glass destination pill floating above it (`Y = 2.84 m`). Procedural light rims hover cleanly at `Y = 0.08 m` (with lower glow fading before `Y = 0`) so they never clip into the floor, while custom `/portal.glb` models preserve their authored `Y = 0` ground plane so pedestal/stand-based portals sit solidly on the floor (only sunken models with `min.y < -0.12 m` are lifted to `Y = 0`).
 
 When placed, `aw-portals` renders its procedural light portal immediately (with an optional `preview` image rendered inside the glowing oval with aspect-fit, viewpoint parallax, and swirling glowing rim) and resolves a custom glTF model asynchronously according to `model`:
 

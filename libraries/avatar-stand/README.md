@@ -59,7 +59,7 @@ See [examples/avatar-stand/index.html](../../examples/avatar-stand/index.html) f
 | `resolution` | `int` | `0` | Optional cap on the live target's long edge (`256`–`2048`); `0` follows the scene mirror budget. |
 | `renderDistance` | `number` | `10` | Maximum camera distance (meters) at which reflections re-render. |
 | `preload` | `boolean` | `false` | Queue at startup regardless of distance and count in scene progress. |
-| `loadDistance` | `number` | `18` | Maximum camera distance (meters) before lazy-loading the avatar asset. |
+| `loadDistance` | `number` | `28` | Maximum camera distance (meters) before lazy-loading the avatar asset. |
 | `activeDistance` | `number` | `7.5` | Forward distance threshold for live visitor pose mirroring. |
 | `rigSelector` | `string` | `#rig` | Selector for the local visitor's avatar rig. |
 | `cameraSelector` | `string` | `#camera` | Selector for the visitor's active camera. |
@@ -84,14 +84,14 @@ See [examples/avatar-stand/index.html](../../examples/avatar-stand/index.html) f
 
 ### Gallery loading
 
-Set `preload: true` on each participating stand. Read `window.AWorldsAvatarStand.getPreloadStatus(sceneEl)` to initialize a progress indicator, and subscribe to these events on the scene:
+Stands stream lazily nearest- and view-frustum-first within `loadDistance` (displaying a subtle procedural loading ring in the mirror glass until GPU-ready) and report combined progress via `window.AWorldsAvatarStand.getPreloadStatus(sceneEl)` (or scoped to `preload: true` stands when explicitly set) and scene events:
 
 - `aw-avatar-stands-progress`: the same `{ loaded, failed, total, done, ready }` as the status call. Each completed load or failure increments `done`.
 - `aw-avatar-stands-ready`: `{ loaded, failed, total }` once every participating stand has settled. `ready` means a nonempty set has finished, not that every file succeeded.
 
 ## Architecture & multi-stand performance
 
-- **Scene coordinator:** manages all stands in an `<a-scene>` through a shared load queue (up to six concurrent loads for preload stands, otherwise three nearest-first within `loadDistance`), shared desktop canvas pointer hover/click raycasting (paired with `.aw-hit` entities for WebXR `laser-controls`), and reflection render budgeting.
+- **Scene coordinator:** manages all stands in an `<a-scene>` through a shared load queue (up to four concurrent off-thread loads prioritized by view frustum and distance within `loadDistance`, feeding the serialized frame-budgeted avatar assembly pipeline), shared desktop canvas pointer hover/click raycasting (paired with `.aw-hit` entities for WebXR `laser-controls`), and reflection render budgeting.
 - **Reflection scheduling:** stands share the graphics-tier mirror budget with `aw-mirror` (see the [avatar README](../avatar/README.md#clean-removal)). A live stand shows the room; it shows the visitor at the real rig position, including head, hands, jump and gait. The camera and rig must be in front of the glass, within range, and the line from reflected eye to rig must cross the mirror width plus a 0.55 m shoulder margin. Stepping aside stops pose and live render work; no idle model replaces the visitor.
 - **Other mirrors:** the shared [mirror pipeline](../avatar/README.md#aw-mirror-attach-to-any-positioned-a-entity) switches glass outside the budget to a blurred, avatar-free room capture. Other mirrors only show this backdrop inside a reflection.
 - **Clean removal:** `el.removeAttribute('aw-avatar-stand')` unregisters from the scene coordinator, removes the internal proxy rig and UI entities, removes listeners, and disposes render targets, canvas textures, geometries, and materials.

@@ -1251,6 +1251,12 @@
       if (!this._isInXr() && typeof global.open === 'function') {
         try {
           global.open(url, '_blank', 'noopener,noreferrer');
+          const doc = global.document;
+          if (doc && doc.pointerLockElement && typeof doc.exitPointerLock === 'function') {
+            try {
+              doc.exitPointerLock();
+            } catch {}
+          }
           return true;
         } catch (_err) {
           this._setStatus('Could not open ' + url, 'warn');

@@ -49,9 +49,11 @@ Shared locomotion and input component (`aw-controls`) for A-Worlds player rigs. 
 
 Controller discovery auto-detects `#left`/`#right`, `#left-hand`/`#right-hand`, or entities with standard A-Frame controller components (`laser-controls`, `hand-controls`, etc.) matching `hand: left` / `hand: right`.
 
-### Desktop pointer-lock reticle
+### Desktop pointer-lock & reticle
 
-When `document.pointerLockElement` locks to the scene canvas on desktop (for example with `look-controls="pointerLockEnabled: true"`), `aw-controls` displays a subtle 6 px centered `.aw-reticle` dot (`pointer-events: none; z-index: 9980`). Interactive scene libraries can highlight it by setting `data-hover="1"` or `data-aw-reticle-hover="true"`. The reticle hides immediately when pointer lock exits, a menu or portal confirm dialog opens, controls pause, or the scene enters VR, and is removed cleanly on component teardown.
+When the camera's `look-controls` uses `pointerLockEnabled: true`, `aw-controls` manages desktop mouse pointer lock directly so clicking the scene canvas enters FPS mouselook immediately without desktop drag-to-look (while keeping touch drag-to-look intact on mobile and touch devices). Before locking an unlocked click, `aw-controls` dispatches a cancelable `aw-pointer-lock-request` event on `a-scene` so unlocked in-world buttons or portals can claim the click without fighting pointer lock.
+
+While `document.pointerLockElement` is locked to the canvas, `aw-controls` displays a subtle 6 px centered `.aw-reticle` dot (`pointer-events: none; z-index: 9980`). Interactive scene libraries can register hover state cleanly via `window.AWorldsControls.setReticleHover(sceneEl, source, active)` (or `data-hover="1"`). The reticle hides immediately when pointer lock exits (`Escape` or `M`), a menu or portal confirm dialog opens, controls pause, or the scene enters VR, and is removed cleanly on component teardown.
 
 ## Schema
 

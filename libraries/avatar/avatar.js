@@ -4147,55 +4147,73 @@
     return Math.round(n * 10000) / 10000;
   }
 
-  function evaluateGaitPhase(phaseRad) {
+  function smoothstep01(edge0, edge1, x) {
+    if (edge1 <= edge0) return x >= edge1 ? 1 : 0;
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  function evaluateGaitPhase(phaseRad, runBlend) {
     const twoPi = Math.PI * 2;
     const t = (((phaseRad % twoPi) + twoPi) % twoPi) / twoPi;
-    const stanceFrac = 0.55;
+    const rb = Math.max(0, Math.min(1, Number.isFinite(runBlend) ? runBlend : 0));
+    const stanceFrac = 0.58 - rb * 0.24;
     let stridePos;
     let lift;
     let anklePitch;
     let toePitch;
     let stanceWeight;
+    let rearKick = 0;
 
     if (t < stanceFrac) {
       const u = t / stanceFrac;
       stridePos = 1 - 2 * u;
       lift = 0;
       stanceWeight = 1;
+      const strikePitch = 0.17 * (1 - rb * 0.72);
+      const pushPitch = -(0.26 + rb * 0.18);
       if (u < 0.18) {
         const k = u / 0.18;
         const s = k * k * (3 - 2 * k);
-        anklePitch = 0.18 * (1 - s);
+        anklePitch = strikePitch * (1 - s);
         toePitch = 0;
-      } else if (u < 0.72) {
+      } else if (u < 0.70) {
         anklePitch = 0;
         toePitch = 0;
       } else {
-        const v = (u - 0.72) / 0.28;
+        const v = (u - 0.70) / 0.30;
         const sv = Math.sin(v * Math.PI * 0.5);
-        anklePitch = -0.28 * sv;
-        toePitch = 0.30 * sv;
+        anklePitch = pushPitch * sv;
+        toePitch = (0.28 + rb * 0.12) * sv;
       }
     } else {
       const u = (t - stanceFrac) / (1 - stanceFrac);
       const smoothU = u * u * (3 - 2 * u);
-      stridePos = -1 + 2 * smoothU;
-      lift = Math.pow(Math.sin(u * Math.PI), 1.2);
+      const runU = Math.pow(u, 0.88);
+      const swingU = smoothU * (1 - rb) + (runU * runU * (3 - 2 * runU)) * rb;
+      stridePos = -1 + 2 * swingU;
+      const walkLift = Math.pow(Math.sin(u * Math.PI), 1.18);
+      const earlyPeak = Math.sin(Math.pow(u, 0.76) * Math.PI);
+      const runLift = Math.pow(Math.max(0, earlyPeak), 1.05);
+      lift = walkLift * (1 - rb) + runLift * rb;
+      rearKick = rb * Math.sin(Math.min(1, u / 0.62) * Math.PI) * (1 - u * 0.55);
       stanceWeight = 0;
-      if (u < 0.35) {
-        const k = u / 0.35;
+      const pushPitch = -(0.26 + rb * 0.18);
+      const strikePitch = 0.17 * (1 - rb * 0.72);
+      if (u < 0.36) {
+        const k = u / 0.36;
         const s = k * k * (3 - 2 * k);
-        anklePitch = -0.28 + 0.32 * s;
-        toePitch = 0.30 * (1 - s);
+        anklePitch = pushPitch + (0.04 - pushPitch) * s;
+        toePitch = (0.28 + rb * 0.12) * (1 - s);
       } else {
-        const k = (u - 0.35) / 0.65;
+        const k = (u - 0.36) / 0.64;
         const s = k * k * (3 - 2 * k);
-        anklePitch = 0.04 + 0.14 * s;
+        anklePitch = 0.04 + (strikePitch - 0.04) * s;
         toePitch = 0;
       }
     }
 
-    return { t, stridePos, lift, anklePitch, toePitch, stanceWeight };
+    return { t, stridePos, lift, anklePitch, toePitch, stanceWeight, rearKick };
   }
 
   function computeNaturalKneePole(sideSign, hipPos, footTarget, hipFwd, hipRight, footFwd, upAxis, footRestY) {
@@ -4329,7 +4347,16 @@
       }
     });
 
-    textures.forEach(function (tex) { if (tex.dispose) tex.dispose(); });
+    const bitmaps = new Set();
+    textures.forEach(function (tex) {
+      if (tex && tex.image && typeof tex.image.close === 'function') {
+        bitmaps.add(tex.image);
+      }
+      if (tex && tex.dispose) tex.dispose();
+    });
+    bitmaps.forEach(function (bmp) {
+      try { bmp.close(); } catch (_err) {}
+    });
     materials.forEach(function (mat) { if (mat.dispose) mat.dispose(); });
     geometries.forEach(function (geo) { if (geo.dispose) geo.dispose(); });
   }
@@ -4926,7 +4953,7 @@
       hipsY,
       headToHipsY: headY - hipsY,
       shoulderWidth,
-      footStanceX: Math.max(0.08, footStanceX),
+      footStanceX: Math.max(0.072, Math.min(0.112, Math.min(footStanceX, shoulderWidth * 0.34))),
       rest,
       segments,
       handAxes,
@@ -5123,6 +5150,58 @@
     return entries;
   }
 
+  const AVATAR_MEM_CACHE_MAX_ENTRIES = 16;
+  const AVATAR_MEM_CACHE_MAX_BYTES = 80 * 1024 * 1024;
+  const AVATAR_MEM_CACHE_ITEM_MAX = 16 * 1024 * 1024;
+  const avatarBufferCache = new Map();
+  let avatarBufferCacheBytes = 0;
+
+  function normalizeAvatarCacheKey(url) {
+    if (typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (!trimmed) return '';
+    if (trimmed.indexOf('blob:') === 0 || trimmed.indexOf('data:') === 0) return trimmed;
+    try {
+      if (typeof URL === 'function') {
+        const base = typeof window !== 'undefined' && window.location && window.location.href
+          ? window.location.href
+          : undefined;
+        return new URL(trimmed, base).href;
+      }
+    } catch (_err) {}
+    return trimmed;
+  }
+
+  function getCachedAvatarBuffer(url) {
+    const key = normalizeAvatarCacheKey(url);
+    if (!key || !avatarBufferCache.has(key)) return null;
+    const buf = avatarBufferCache.get(key);
+    avatarBufferCache.delete(key);
+    avatarBufferCache.set(key, buf);
+    return buf.slice(0);
+  }
+
+  function setCachedAvatarBuffer(url, buffer) {
+    const key = normalizeAvatarCacheKey(url);
+    if (!key || !buffer || !(buffer instanceof ArrayBuffer)) return;
+    if (key.indexOf('blob:') === 0 || key.indexOf('data:') === 0) return;
+    if (buffer.byteLength <= 0 || buffer.byteLength > AVATAR_MEM_CACHE_ITEM_MAX) return;
+    const copy = buffer.slice(0);
+    if (avatarBufferCache.has(key)) {
+      avatarBufferCacheBytes -= avatarBufferCache.get(key).byteLength;
+      avatarBufferCache.delete(key);
+    }
+    avatarBufferCache.set(key, copy);
+    avatarBufferCacheBytes += copy.byteLength;
+    while (avatarBufferCache.size > AVATAR_MEM_CACHE_MAX_ENTRIES || avatarBufferCacheBytes > AVATAR_MEM_CACHE_MAX_BYTES) {
+      const oldestKey = avatarBufferCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldBuf = avatarBufferCache.get(oldestKey);
+      avatarBufferCache.delete(oldestKey);
+      avatarBufferCacheBytes -= oldBuf ? oldBuf.byteLength : 0;
+    }
+  }
+
   function registerComponents(AF, THREE) {
     if (!AF || !THREE) return;
 
@@ -5217,8 +5296,425 @@
       return meshoptLoadPromise;
     }
 
-    function createVrmAwareLoader() {
+
+    function getAvatarMaxTextureDim(sceneEl) {
+      try {
+        if (typeof window !== 'undefined' && window.AWorldsGraphics && typeof window.AWorldsGraphics.getController === 'function') {
+          const ctrl = window.AWorldsGraphics.getController(sceneEl);
+          const q = ctrl && typeof ctrl.getQuality === 'function' ? ctrl.getQuality() : '';
+          if (q === 'low') return 512;
+          if (q === 'medium') return 1024;
+          if (q === 'high') return 2048;
+          if (q === 'ultra') return 2048;
+        }
+      } catch (_err) {}
+      return 2048;
+    }
+
+    function nextAnimationFrame() {
+      return new Promise(function (resolve) {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(function () { resolve(); });
+        } else {
+          setTimeout(resolve, 0);
+        }
+      });
+    }
+
+    function closeBitmapMap(bitmapMap) {
+      if (!bitmapMap || typeof bitmapMap.forEach !== 'function') return;
+      bitmapMap.forEach(function (bmp) {
+        if (bmp && typeof bmp.close === 'function') {
+          try { bmp.close(); } catch (_err) {}
+        }
+      });
+      bitmapMap.clear();
+    }
+
+    let avatarWorkerPool = null;
+    let avatarWorkerPoolDisabled = false;
+
+    function buildAvatarWorkerSource() {
+      return [
+        '"use strict";',
+        'const CACHE_NAME = "aw-avatar-v1";',
+        'const MAX_CACHE_BYTES = 42 * 1024 * 1024;',
+        'function decodeBase64ToBytes(b64) {',
+        '  const bin = atob(b64);',
+        '  const out = new Uint8Array(bin.length);',
+        '  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);',
+        '  return out;',
+        '}',
+        'function parseGlbContainer(buffer) {',
+        '  const bytes = new Uint8Array(buffer);',
+        '  if (bytes.byteLength < 20) return null;',
+        '  const view = new DataView(buffer);',
+        '  if (view.getUint32(0, true) === 0x46546c67) {',
+        '    const jsonLen = view.getUint32(12, true);',
+        '    const jsonType = view.getUint32(16, true);',
+        '    if (jsonType !== 0x4e4f534a || 20 + jsonLen > bytes.byteLength) return null;',
+        '    const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen)));',
+        '    let binOffset = 0;',
+        '    let binLength = 0;',
+        '    const c1 = 20 + jsonLen;',
+        '    if (c1 + 8 <= bytes.byteLength) {',
+        '      const len1 = view.getUint32(c1, true);',
+        '      const type1 = view.getUint32(c1 + 4, true);',
+        '      if (type1 === 0x004e4942 && c1 + 8 + len1 <= bytes.byteLength) {',
+        '        binOffset = c1 + 8;',
+        '        binLength = len1;',
+        '      }',
+        '    }',
+        '    return { json, binOffset, binLength };',
+        '  }',
+        '  if (bytes[0] === 0x7b) {',
+        '    return { json: JSON.parse(new TextDecoder().decode(bytes)), binOffset: 0, binLength: 0 };',
+        '  }',
+        '  return null;',
+        '}',
+        'function inspectCompression(json) {',
+        '  const out = { draco: false, meshopt: false, ktx2: false, extensions: [] };',
+        '  if (!json) return out;',
+        '  const seen = new Set();',
+        '  const lists = [json.extensionsUsed, json.extensionsRequired];',
+        '  for (let l = 0; l < lists.length; l++) {',
+        '    const arr = lists[l];',
+        '    if (!Array.isArray(arr)) continue;',
+        '    for (let i = 0; i < arr.length; i++) {',
+        '      if (typeof arr[i] === "string") seen.add(arr[i]);',
+        '    }',
+        '  }',
+        '  out.extensions = Array.from(seen);',
+        '  out.draco = seen.has("KHR_draco_mesh_compression");',
+        '  out.meshopt = seen.has("EXT_meshopt_compression");',
+        '  out.ktx2 = seen.has("KHR_texture_basisu");',
+        '  return out;',
+        '}',
+        'async function fetchWithCache(url, useCache) {',
+        '  const canCache = Boolean(useCache && typeof caches !== "undefined" && typeof url === "string" && url.indexOf("https://") === 0);',
+        '  if (canCache) {',
+        '    try {',
+        '      const cache = await caches.open(CACHE_NAME);',
+        '      const hit = await cache.match(url);',
+        '      if (hit && hit.ok) return await hit.arrayBuffer();',
+        '    } catch (_e) {}',
+        '  }',
+        '  const resp = await fetch(url);',
+        '  if (!resp.ok) throw new Error("HTTP " + resp.status);',
+        '  const buf = await resp.arrayBuffer();',
+        '  if (canCache && buf.byteLength > 0 && buf.byteLength <= MAX_CACHE_BYTES) {',
+        '    caches.open(CACHE_NAME).then(function (cache) {',
+        '      const ct = resp.headers.get("content-type") || "model/gltf-binary";',
+        '      return cache.put(url, new Response(buf.slice(0), { status: 200, headers: { "content-type": ct } }));',
+        '    }).catch(function () {});',
+        '  }',
+        '  return buf;',
+        '}',
+        'async function decodeImageFromSpec(imgDef, json, buffer, binOffset, binLength, maxTexSize) {',
+        '  if (!imgDef || typeof createImageBitmap !== "function") return null;',
+        '  const mime = typeof imgDef.mimeType === "string" ? imgDef.mimeType.toLowerCase() : "";',
+        '  if (mime === "image/ktx2" || mime === "image/basis") return null;',
+        '  let blob = null;',
+        '  if (typeof imgDef.bufferView === "number" && binLength > 0 && Array.isArray(json.bufferViews)) {',
+        '    const bv = json.bufferViews[imgDef.bufferView];',
+        '    if (!bv || !Number.isFinite(bv.byteLength) || bv.byteLength <= 0) return null;',
+        '    const off = binOffset + (Number.isFinite(bv.byteOffset) ? bv.byteOffset : 0);',
+        '    if (off < binOffset || off + bv.byteLength > buffer.byteLength) return null;',
+        '    blob = new Blob([new Uint8Array(buffer, off, bv.byteLength)], { type: mime || "application/octet-stream" });',
+        '  } else if (typeof imgDef.uri === "string" && imgDef.uri.indexOf("data:image/") === 0) {',
+        '    const comma = imgDef.uri.indexOf(",");',
+        '    if (comma < 0) return null;',
+        '    const meta = imgDef.uri.slice(5, comma);',
+        '    const dataMime = meta.split(";")[0] || mime || "image/png";',
+        '    if (dataMime.indexOf("ktx2") >= 0 || dataMime.indexOf("basis") >= 0) return null;',
+        '    if (meta.indexOf(";base64") < 0) return null;',
+        '    blob = new Blob([decodeBase64ToBytes(imgDef.uri.slice(comma + 1))], { type: dataMime });',
+        '  }',
+        '  if (!blob) return null;',
+        '  const opts = { premultiplyAlpha: "none", colorSpaceConversion: "none" };',
+        '  let bmp;',
+        '  try {',
+        '    bmp = await createImageBitmap(blob, opts);',
+        '  } catch (_err) {',
+        '    bmp = await createImageBitmap(blob);',
+        '  }',
+        '  if (maxTexSize > 0 && bmp && (bmp.width > maxTexSize || bmp.height > maxTexSize)) {',
+        '    const scale = maxTexSize / Math.max(bmp.width, bmp.height);',
+        '    const rw = Math.max(4, Math.round(bmp.width * scale));',
+        '    const rh = Math.max(4, Math.round(bmp.height * scale));',
+        '    try {',
+        '      const resized = await createImageBitmap(bmp, { resizeWidth: rw, resizeHeight: rh, resizeQuality: "medium", premultiplyAlpha: "none", colorSpaceConversion: "none" });',
+        '      bmp.close();',
+        '      bmp = resized;',
+        '    } catch (_resizeErr) {}',
+        '  }',
+        '  return bmp;',
+        '}',
+        'self.onmessage = async function (evt) {',
+        '  const msg = evt.data || {};',
+        '  const id = msg.id;',
+        '  let buffer = msg.buffer || null;',
+        '  try {',
+        '    if (!buffer) {',
+        '      buffer = await fetchWithCache(msg.url, msg.useCache !== false);',
+        '    }',
+        '  } catch (err) {',
+        '    self.postMessage({ id, ok: false, fetchFailed: true, error: err && err.message ? err.message : "fetch-failed" });',
+        '    return;',
+        '  }',
+        '  try {',
+        '    const parsed = parseGlbContainer(buffer);',
+        '    const comp = inspectCompression(parsed ? parsed.json : null);',
+        '    const bitmaps = [];',
+        '    const transfer = [buffer];',
+        '    if (parsed && parsed.json && Array.isArray(parsed.json.images) && typeof createImageBitmap === "function") {',
+        '      const imgs = parsed.json.images;',
+        '      for (let i = 0; i < imgs.length; i++) {',
+        '        try {',
+        '          const bmp = await decodeImageFromSpec(imgs[i], parsed.json, buffer, parsed.binOffset, parsed.binLength, msg.maxTexSize || 0);',
+        '          if (bmp) {',
+        '            bitmaps.push({ index: i, bitmap: bmp });',
+        '            transfer.push(bmp);',
+        '          }',
+        '        } catch (_imgErr) {}',
+        '      }',
+        '    }',
+        '    self.postMessage({ id, ok: true, buffer, comp, bitmaps }, transfer);',
+        '  } catch (err) {',
+        '    try {',
+        '      self.postMessage({ id, ok: true, buffer, comp: { draco: false, meshopt: false, ktx2: false, extensions: [] }, bitmaps: [] }, [buffer]);',
+        '    } catch (_postErr) {',
+        '      self.postMessage({ id, ok: false, error: err && err.message ? err.message : "decode-failed" });',
+        '    }',
+        '  }',
+        '};'
+      ].join('\n');
+    }
+
+    function getAvatarWorkerPool() {
+      if (avatarWorkerPool) return avatarWorkerPool;
+      if (avatarWorkerPoolDisabled) return null;
+      if (typeof Worker !== 'function' || typeof Blob !== 'function' || typeof URL !== 'function' || typeof URL.createObjectURL !== 'function') {
+        avatarWorkerPoolDisabled = true;
+        return null;
+      }
+      try {
+        const blob = new Blob([buildAvatarWorkerSource()], { type: 'application/javascript' });
+        const scriptUrl = URL.createObjectURL(blob);
+        const hc = typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
+        const size = Math.max(2, Math.min(4, Math.floor(hc / 2) || 2));
+        const workers = [];
+        const pending = new Map();
+        const queue = [];
+        let nextJobId = 1;
+
+        function dispatchNext() {
+          while (queue.length > 0) {
+            let free = null;
+            for (let i = 0; i < workers.length; i++) {
+              if (!workers[i].busy) {
+                free = workers[i];
+                break;
+              }
+            }
+            if (!free) return;
+            queue.sort(function (a, b) { return a.getPriority() - b.getPriority(); });
+            const job = queue.shift();
+            if (job.isCancelled && job.isCancelled()) {
+              job.resolve(null);
+              continue;
+            }
+            free.busy = true;
+            free.jobId = job.id;
+            pending.set(job.id, { job, slot: free });
+            const payload = {
+              id: job.id,
+              url: job.url,
+              buffer: job.buffer || null,
+              maxTexSize: job.maxTexSize || 0,
+              useCache: job.useCache !== false
+            };
+            const transfer = job.buffer ? [job.buffer] : [];
+            try {
+              free.worker.postMessage(payload, transfer);
+            } catch (err) {
+              free.busy = false;
+              free.jobId = 0;
+              pending.delete(job.id);
+              job.reject(err);
+            }
+          }
+        }
+
+        for (let i = 0; i < size; i++) {
+          const worker = new Worker(scriptUrl);
+          const slot = { worker, busy: false, jobId: 0 };
+          worker.onmessage = function (evt) {
+            const data = evt.data || {};
+            const entry = pending.get(data.id);
+            slot.busy = false;
+            slot.jobId = 0;
+            if (entry) {
+              pending.delete(data.id);
+              if (data.ok) {
+                entry.job.resolve(data);
+              } else {
+                const err = new Error(data.error || 'worker-error');
+                err.fetchFailed = Boolean(data.fetchFailed);
+                entry.job.reject(err);
+              }
+            }
+            dispatchNext();
+          };
+          worker.onerror = function (errEvt) {
+            const entry = slot.jobId ? pending.get(slot.jobId) : null;
+            slot.busy = false;
+            slot.jobId = 0;
+            if (entry) {
+              pending.delete(entry.job.id);
+              entry.job.reject(new Error(errEvt && errEvt.message ? errEvt.message : 'worker-crashed'));
+            }
+            dispatchNext();
+          };
+          workers.push(slot);
+        }
+
+        avatarWorkerPool = {
+          submit(opts) {
+            return new Promise(function (resolve, reject) {
+              const id = nextJobId++;
+              queue.push({
+                id,
+                url: opts.url || '',
+                buffer: opts.buffer || null,
+                maxTexSize: opts.maxTexSize || 0,
+                useCache: opts.useCache !== false,
+                getPriority: typeof opts.getPriority === 'function' ? opts.getPriority : function () { return 100; },
+                isCancelled: typeof opts.isCancelled === 'function' ? opts.isCancelled : null,
+                resolve,
+                reject
+              });
+              dispatchNext();
+            });
+          }
+        };
+        return avatarWorkerPool;
+      } catch (_err) {
+        avatarWorkerPoolDisabled = true;
+        return null;
+      }
+    }
+
+    const sceneAssemblyQueues = new WeakMap();
+
+    function enqueueAvatarAssembly(sceneEl, getPriority, isCancelled, taskFn) {
+      if (!sceneEl) {
+        return isCancelled && isCancelled() ? Promise.resolve() : Promise.resolve().then(taskFn);
+      }
+      let q = sceneAssemblyQueues.get(sceneEl);
+      if (!q) {
+        q = { running: false, items: [] };
+        sceneAssemblyQueues.set(sceneEl, q);
+      }
+      return new Promise(function (resolve, reject) {
+        q.items.push({
+          getPriority: typeof getPriority === 'function' ? getPriority : function () { return 100; },
+          isCancelled: typeof isCancelled === 'function' ? isCancelled : null,
+          taskFn,
+          resolve,
+          reject
+        });
+        if (!q.running) {
+          q.running = true;
+          const drain = function () {
+            if (q.items.length === 0) {
+              q.running = false;
+              return;
+            }
+            q.items.sort(function (a, b) { return a.getPriority() - b.getPriority(); });
+            const item = q.items.shift();
+            if (item.isCancelled && item.isCancelled()) {
+              item.resolve(null);
+              drain();
+              return;
+            }
+            nextAnimationFrame().then(function () {
+              if (item.isCancelled && item.isCancelled()) return null;
+              return item.taskFn();
+            }).then(function (res) {
+              item.resolve(res);
+              drain();
+            }, function (err) {
+              item.reject(err);
+              drain();
+            });
+          };
+          drain();
+        }
+      });
+    }
+
+    const GLTF_FILTER_MAP = {
+      9728: THREE.NearestFilter,
+      9729: THREE.LinearFilter,
+      9984: THREE.NearestMipmapNearestFilter,
+      9985: THREE.LinearMipmapNearestFilter,
+      9986: THREE.NearestMipmapLinearFilter,
+      9987: THREE.LinearMipmapLinearFilter
+    };
+
+    const GLTF_WRAP_MAP = {
+      33071: THREE.ClampToEdgeWrapping,
+      33648: THREE.MirroredRepeatWrapping,
+      10497: THREE.RepeatWrapping
+    };
+
+    function createVrmAwareLoader(predecodedBitmaps) {
       const loader = new THREE.GLTFLoader();
+      if (predecodedBitmaps && predecodedBitmaps.size > 0) {
+        loader.register(function (parser) {
+          const texCache = new Map();
+          return {
+            name: 'aw_predecoded_textures',
+            loadTexture: function (textureIndex) {
+              const json = parser.json;
+              const textureDef = json && json.textures ? json.textures[textureIndex] : null;
+              if (!textureDef) return null;
+              if (textureDef.extensions && textureDef.extensions.KHR_texture_basisu) return null;
+              let sourceIndex = textureDef.source;
+              if (sourceIndex === undefined && textureDef.extensions) {
+                if (textureDef.extensions.EXT_texture_webp && textureDef.extensions.EXT_texture_webp.source !== undefined) {
+                  sourceIndex = textureDef.extensions.EXT_texture_webp.source;
+                } else if (textureDef.extensions.EXT_texture_avif && textureDef.extensions.EXT_texture_avif.source !== undefined) {
+                  sourceIndex = textureDef.extensions.EXT_texture_avif.source;
+                }
+              }
+              if (sourceIndex === undefined || !predecodedBitmaps.has(sourceIndex)) return null;
+              const samplerKey = textureDef.sampler !== undefined ? textureDef.sampler : -1;
+              const cacheKey = sourceIndex + ':' + samplerKey;
+              if (texCache.has(cacheKey)) return texCache.get(cacheKey);
+              const bmp = predecodedBitmaps.get(sourceIndex);
+              const tex = new THREE.Texture(bmp);
+              tex.flipY = false;
+              const sourceDef = json.images ? json.images[sourceIndex] : null;
+              tex.name = textureDef.name || (sourceDef && sourceDef.name) || '';
+              const sampler = (json.samplers && textureDef.sampler !== undefined) ? (json.samplers[textureDef.sampler] || {}) : {};
+              tex.magFilter = GLTF_FILTER_MAP[sampler.magFilter] || THREE.LinearFilter;
+              tex.minFilter = GLTF_FILTER_MAP[sampler.minFilter] || THREE.LinearMipmapLinearFilter;
+              tex.wrapS = GLTF_WRAP_MAP[sampler.wrapS] || THREE.RepeatWrapping;
+              tex.wrapT = GLTF_WRAP_MAP[sampler.wrapT] || THREE.RepeatWrapping;
+              tex.generateMipmaps = tex.minFilter !== THREE.NearestFilter && tex.minFilter !== THREE.LinearFilter;
+              tex.needsUpdate = true;
+              if (parser.associations && typeof parser.associations.set === 'function') {
+                parser.associations.set(tex, { textures: textureIndex });
+              }
+              const promise = Promise.resolve(tex);
+              texCache.set(cacheKey, promise);
+              return promise;
+            }
+          };
+        });
+      }
       const vrmExts = ['VRM', 'VRMC_vrm', 'VRMC_materials_mtoon', 'VRMC_springBone', 'VRMC_springBone_extended_collider', 'VRMC_node_constraint'];
       for (let i = 0; i < vrmExts.length; i++) {
         (function (extName) {
@@ -5228,8 +5724,8 @@
       return loader;
     }
 
-    function createConfiguredLoader(sceneEl, compFlags) {
-      const loader = createVrmAwareLoader();
+    function createConfiguredLoader(sceneEl, compFlags, predecodedBitmaps) {
+      const loader = createVrmAwareLoader(predecodedBitmaps);
       if (!compFlags) return Promise.resolve(loader);
       const tasks = [];
 
@@ -5721,7 +6217,10 @@
             turnAccum: 0,
             lastStepSide: -1,
             halfStrideBind: 0.22,
-            liftHeightBind: 0.08
+            liftHeightBind: 0.08,
+            runBlend: 0,
+            sprintBlend: 0,
+            cadenceHz: 0
           };
           this._fbt = {
             active: false,
@@ -5888,6 +6387,25 @@
           this._hasBodyYaw = false;
         },
 
+        _getStreamPriority: function () {
+          if (!this._standProxy && (!this.el || !this.el.hasAttribute || !this.el.hasAttribute('data-aw-remote'))) {
+            return 0;
+          }
+          const sceneEl = this.el && this.el.sceneEl;
+          const cam = sceneEl && sceneEl.camera;
+          if (!cam || !this.el || !this.el.object3D) return 20;
+          const camPos = new THREE.Vector3();
+          const objPos = new THREE.Vector3();
+          const camDir = new THREE.Vector3();
+          cam.getWorldPosition(camPos);
+          this.el.object3D.getWorldPosition(objPos);
+          const dist = camPos.distanceTo(objPos);
+          cam.getWorldDirection(camDir);
+          const toObj = objPos.sub(camPos);
+          const inFront = toObj.lengthSq() > 1e-6 ? toObj.normalize().dot(camDir) : 1;
+          return Math.max(1, dist - (inFront > 0.25 ? 6 : 0));
+        },
+
         load: function (src) {
           const self = this;
           const gen = ++this._loadGen;
@@ -5898,58 +6416,172 @@
             return;
           }
 
-          function handleLoaded(gltf) {
-            if (gen !== self._loadGen) {
-              if (gltf && gltf.scene) disposeObject3D(gltf.scene);
-              return;
-            }
-            const json = (gltf && gltf.parser && gltf.parser.json) ? gltf.parser.json : null;
-            const parsedMToon = parseMToonFromGltfJson(json);
-            if (parsedMToon.count === 0) {
-              self._onGltfLoaded(url, gltf, parsedMToon, null);
-              return;
-            }
-            loadMToonTextures(THREE, gltf, parsedMToon).then(function (resolvedTextures) {
-              if (gen !== self._loadGen) {
-                if (gltf && gltf.scene) disposeObject3D(gltf.scene);
-                return;
-              }
-              self._onGltfLoaded(url, gltf, parsedMToon, resolvedTextures);
-            });
-          }
+          const isStale = function () {
+            return gen !== self._loadGen || !self.el || !self.el.isConnected;
+          };
+          const getPriority = function () {
+            return self._getStreamPriority();
+          };
 
           function handleError(err) {
-            if (gen !== self._loadGen) return;
+            if (isStale()) return;
             const reason = (err && err.message) ? err.message : 'load-error';
             self._activateRobot(url, true, reason);
           }
 
           if (typeof fetch !== 'function') {
-            this._loader.load(url, handleLoaded, undefined, handleError);
+            this._loader.load(url, function (gltf) {
+              if (isStale()) {
+                if (gltf && gltf.scene) disposeObject3D(gltf.scene);
+                return;
+              }
+              const json = (gltf && gltf.parser && gltf.parser.json) ? gltf.parser.json : null;
+              const parsedMToon = parseMToonFromGltfJson(json);
+              if (parsedMToon.count === 0) {
+                self._onGltfLoaded(url, gltf, parsedMToon, null, gen);
+                return;
+              }
+              loadMToonTextures(THREE, gltf, parsedMToon).then(function (resolvedTextures) {
+                if (isStale()) {
+                  if (gltf && gltf.scene) disposeObject3D(gltf.scene);
+                  return;
+                }
+                self._onGltfLoaded(url, gltf, parsedMToon, resolvedTextures, gen);
+              });
+            }, undefined, handleError);
             return;
           }
 
-          fetch(url).then(function (resp) {
-            if (!resp.ok) throw new Error('HTTP ' + resp.status);
-            return resp.arrayBuffer();
-          }).then(function (buffer) {
-            if (gen !== self._loadGen) return;
-            const comp = inspectGltfCompressionExtensions(buffer);
-            return createConfiguredLoader(self.el.sceneEl, comp).then(function (loader) {
-              if (gen !== self._loadGen) return;
-              const resourcePath = THREE.LoaderUtils && typeof THREE.LoaderUtils.extractUrlBase === 'function'
-                ? THREE.LoaderUtils.extractUrlBase(url)
-                : '';
-              loader.parse(buffer, resourcePath, handleLoaded, handleError);
+          const tierMaxTex = getAvatarMaxTextureDim(self.el.sceneEl);
+          const maxTexSize = self._standProxy ? Math.min(tierMaxTex, 1024) : tierMaxTex;
+          const cachedBuf = getCachedAvatarBuffer(url);
+          const pool = getAvatarWorkerPool();
+
+          function acquireDecoded() {
+            if (pool) {
+              return pool.submit({
+                url,
+                buffer: cachedBuf,
+                maxTexSize,
+                useCache: true,
+                getPriority,
+                isCancelled: isStale
+              }).catch(function (err) {
+                if (isStale()) return null;
+                if (err && err.fetchFailed && !cachedBuf) {
+                  return fetch(url).then(function (resp) {
+                    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                    return resp.arrayBuffer();
+                  }).then(function (buf) {
+                    if (isStale()) return null;
+                    setCachedAvatarBuffer(url, buf);
+                    return pool.submit({
+                      url,
+                      buffer: buf,
+                      maxTexSize,
+                      useCache: false,
+                      getPriority,
+                      isCancelled: isStale
+                    }).catch(function () {
+                      return { buffer: getCachedAvatarBuffer(url) || buf, comp: null, bitmaps: [] };
+                    });
+                  });
+                }
+                if (cachedBuf) {
+                  return { buffer: getCachedAvatarBuffer(url), comp: null, bitmaps: [] };
+                }
+                return fetch(url).then(function (resp) {
+                  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                  return resp.arrayBuffer();
+                }).then(function (buf) {
+                  setCachedAvatarBuffer(url, buf);
+                  return { buffer: buf, comp: null, bitmaps: [] };
+                });
+              });
+            }
+            if (cachedBuf) {
+              return Promise.resolve({ buffer: cachedBuf, comp: null, bitmaps: [] });
+            }
+            return fetch(url).then(function (resp) {
+              if (!resp.ok) throw new Error('HTTP ' + resp.status);
+              return resp.arrayBuffer();
+            }).then(function (buf) {
+              setCachedAvatarBuffer(url, buf);
+              return { buffer: buf, comp: null, bitmaps: [] };
+            });
+          }
+
+          acquireDecoded().then(function (decoded) {
+            if (!decoded || !decoded.buffer || isStale()) {
+              if (decoded && Array.isArray(decoded.bitmaps)) {
+                for (let i = 0; i < decoded.bitmaps.length; i++) {
+                  const b = decoded.bitmaps[i] && decoded.bitmaps[i].bitmap;
+                  if (b && typeof b.close === 'function') {
+                    try { b.close(); } catch (_err) {}
+                  }
+                }
+              }
+              return;
+            }
+            if (!cachedBuf) {
+              setCachedAvatarBuffer(url, decoded.buffer);
+            }
+            const bitmapMap = new Map();
+            if (Array.isArray(decoded.bitmaps)) {
+              for (let i = 0; i < decoded.bitmaps.length; i++) {
+                const item = decoded.bitmaps[i];
+                if (item && item.bitmap) bitmapMap.set(item.index, item.bitmap);
+              }
+            }
+            const comp = decoded.comp || inspectGltfCompressionExtensions(decoded.buffer);
+            return enqueueAvatarAssembly(self.el.sceneEl, getPriority, isStale, function () {
+              if (isStale()) {
+                closeBitmapMap(bitmapMap);
+                return null;
+              }
+              return createConfiguredLoader(self.el.sceneEl, comp, bitmapMap).then(function (loader) {
+                if (isStale()) {
+                  closeBitmapMap(bitmapMap);
+                  return null;
+                }
+                const resourcePath = THREE.LoaderUtils && typeof THREE.LoaderUtils.extractUrlBase === 'function'
+                  ? THREE.LoaderUtils.extractUrlBase(url)
+                  : '';
+                return new Promise(function (resolve, reject) {
+                  loader.parse(decoded.buffer, resourcePath, resolve, reject);
+                });
+              }).then(function (gltf) {
+                if (!gltf || isStale()) {
+                  if (gltf && gltf.scene) disposeObject3D(gltf.scene);
+                  else closeBitmapMap(bitmapMap);
+                  return null;
+                }
+                const json = (gltf && gltf.parser && gltf.parser.json) ? gltf.parser.json : null;
+                const parsedMToon = parseMToonFromGltfJson(json);
+                const mtoonPromise = parsedMToon.count === 0
+                  ? Promise.resolve(null)
+                  : loadMToonTextures(THREE, gltf, parsedMToon);
+                return mtoonPromise.then(function (resolvedTextures) {
+                  if (isStale()) {
+                    if (gltf && gltf.scene) disposeObject3D(gltf.scene);
+                    return null;
+                  }
+                  return self._onGltfLoaded(url, gltf, parsedMToon, resolvedTextures, gen);
+                });
+              });
             });
           }).catch(handleError);
         },
 
-        _onGltfLoaded: function (src, gltf, preParsedMToon, resolvedMToonTextures) {
+        _onGltfLoaded: function (src, gltf, preParsedMToon, resolvedMToonTextures, expectedGen) {
+          const self = this;
+          const isStale = function () {
+            return (expectedGen !== undefined && expectedGen !== self._loadGen) || !self.el || !self.el.isConnected;
+          };
           const sceneRoot = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
           if (!sceneRoot) {
             this._activateRobot(src, true, 'empty-scene');
-            return;
+            return Promise.resolve();
           }
 
           let hasMesh = false;
@@ -5957,7 +6589,7 @@
           if (!hasMesh) {
             disposeObject3D(sceneRoot);
             this._activateRobot(src, true, 'no-meshes');
-            return;
+            return Promise.resolve();
           }
 
           const json = (gltf.parser && gltf.parser.json) ? gltf.parser.json : null;
@@ -5968,114 +6600,153 @@
           if (!check.valid) {
             disposeObject3D(sceneRoot);
             this._activateRobot(src, true, 'unsupported-non-humanoid');
-            return;
+            return Promise.resolve();
           }
 
-          this._clearCurrentModel();
-          this._modelRoot = sceneRoot;
-          this._bones = resolved.bones;
-          this._format = parsed.format;
-          this._isFallback = false;
-
-          const measurement = new THREE.Group();
-          measurement.add(this._modelRoot);
-          this._bind = captureBindPose(THREE, measurement, this._modelRoot, this._bones, parsed.firstPerson, parsed.format);
-          this._wrapper.quaternion.identity();
-          this._wrapper.add(this._modelRoot);
-          this._constraints = buildRuntimeConstraints(THREE, parseNodeConstraintsFromGltfJson(json), resolved.nodeMap);
-          this._springBones = buildRuntimeSpringBones(THREE, parseSpringBonesFromGltfJson(json), resolved.nodeMap, this._wrapper);
-          if (this._springBones) {
-            registerSpringAvatar(this.el.sceneEl, this);
-          }
-
-          const parsedMToon = preParsedMToon || parseMToonFromGltfJson(json);
-          this._mtoon = applyMToonMaterialsToModel(
-            THREE,
-            this._modelRoot,
-            gltf,
-            parsedMToon,
-            resolvedMToonTextures || { srgb: {}, linear: {} }
-          );
-
-          this._fpState = setupFirstPersonVisibility(
-            THREE,
-            this._modelRoot,
-            this._bones,
-            parsed.firstPerson,
-            resolved.nodeMap,
-            resolved.meshNodeMap,
-            this.data.thirdPersonLayer,
-            this.data.firstPersonOnlyLayer,
-            this.data.firstPersonHide
-          );
-
-          if (this._mtoon) {
-            attachMToonOutlinesToModel(THREE, this._modelRoot, this._mtoon, this._fpState);
-            remapMaterialMapsForMToon(resolved.materialMap, resolved.materialNameMap, this._mtoon);
-            registerMToonAvatar(this.el.sceneEl, this);
-          }
-
-          this._expressions = buildRuntimeExpressions(
-            THREE,
-            parseExpressionsFromGltfJson(json),
-            parseLookAtFromGltfJson(json),
-            this._bones,
-            this._bind,
-            resolved.nodeMap,
-            resolved.meshNodeMap,
-            resolved.materialMap,
-            resolved.materialNameMap,
-            this._fpState ? this._fpState.splitClones : null,
-            this._mtoon ? this._mtoon.outlineBySurface : null
-          );
-          if (this._pendingExpression) {
-            this._expressions.setExpression(this._pendingExpression.name, this._pendingExpression.weight);
-          }
-          if (this._pendingLookTarget) {
-            this._expressions.setLookTarget(this._pendingLookTarget);
-          }
-
-          this._setupNonHumanoidAnimations(gltf);
-          this._toggles = discoverAvatarToggles(this._modelRoot, this._bones, this._fpState, this._mtoon);
-
-          this._applyScale();
-
-          const sceneEl = this.el.sceneEl;
-          if (sceneEl && sceneEl.renderer && sceneEl.camera && this._modelRoot) {
-            const hasParallel = Boolean(
-              typeof sceneEl.renderer.compileAsync === 'function' &&
-              sceneEl.renderer.extensions &&
-              sceneEl.renderer.extensions.has('KHR_parallel_shader_compile')
+          return nextAnimationFrame().then(function () {
+            if (isStale()) {
+              disposeObject3D(sceneRoot);
+              return null;
+            }
+            const measurement = new THREE.Group();
+            measurement.add(sceneRoot);
+            const bind = captureBindPose(THREE, measurement, sceneRoot, resolved.bones, parsed.firstPerson, parsed.format);
+            const constraints = buildRuntimeConstraints(THREE, parseNodeConstraintsFromGltfJson(json), resolved.nodeMap);
+            const parsedMToon = preParsedMToon || parseMToonFromGltfJson(json);
+            const mtoonState = applyMToonMaterialsToModel(
+              THREE,
+              sceneRoot,
+              gltf,
+              parsedMToon,
+              resolvedMToonTextures || { srgb: {}, linear: {} }
             );
-            if (hasParallel) {
-              try {
-                const warm = sceneEl.renderer.compileAsync(this._modelRoot, sceneEl.camera, sceneEl.object3D);
-                if (warm && typeof warm.catch === 'function') {
-                  warm.catch(function () {});
-                }
-              } catch (_err) {}
-            }
-            if (mirrors && typeof mirrors.compileForMirror === 'function') {
-              mirrors.compileForMirror(sceneEl, this._modelRoot);
-            }
-          }
+            return nextAnimationFrame().then(function () {
+              if (isStale()) {
+                disposeObject3D(sceneRoot);
+                return null;
+              }
+              const fpState = setupFirstPersonVisibility(
+                THREE,
+                sceneRoot,
+                resolved.bones,
+                parsed.firstPerson,
+                resolved.nodeMap,
+                resolved.meshNodeMap,
+                self.data.thirdPersonLayer,
+                self.data.firstPersonOnlyLayer,
+                self.data.firstPersonHide
+              );
+              if (mtoonState) {
+                attachMToonOutlinesToModel(THREE, sceneRoot, mtoonState, fpState);
+                remapMaterialMapsForMToon(resolved.materialMap, resolved.materialNameMap, mtoonState);
+              }
+              const expressions = buildRuntimeExpressions(
+                THREE,
+                parseExpressionsFromGltfJson(json),
+                parseLookAtFromGltfJson(json),
+                resolved.bones,
+                bind,
+                resolved.nodeMap,
+                resolved.meshNodeMap,
+                resolved.materialMap,
+                resolved.materialNameMap,
+                fpState ? fpState.splitClones : null,
+                mtoonState ? mtoonState.outlineBySurface : null
+              );
 
-          this.el.emit('aw-avatar-loaded', {
-            src,
-            format: this._format,
-            isFallback: false,
-            boneCount: Object.keys(this._bones).length,
-            fingerBoneCount: this._bind.fingerBoneCount || 0,
-            springJointCount: this._springBones ? this._springBones.joints.length : 0,
-            mtoonMaterialCount: this._mtoon ? this._mtoon.materials.length : 0,
-            mtoonOutlineCount: this._mtoon ? this._mtoon.outlineMeshes.length : 0,
-            expressionCount: this._expressions ? this._expressions.count : 0,
-            lookAtType: this._expressions ? this._expressions.lookAtType : 'none',
-            animationTrackCount: this._animationTrackCount,
-            toggleCount: this._toggles.length,
-            eyeHeight: this._bind.eyeHeight,
-            scale: this._scale
-          }, true);
+              self._clearCurrentModel();
+              self._modelRoot = sceneRoot;
+              self._bones = resolved.bones;
+              self._format = parsed.format;
+              self._isFallback = false;
+              self._bind = bind;
+              self._wrapper.quaternion.identity();
+              self._wrapper.add(self._modelRoot);
+              self._constraints = constraints;
+              self._springBones = buildRuntimeSpringBones(THREE, parseSpringBonesFromGltfJson(json), resolved.nodeMap, self._wrapper);
+              if (self._springBones) {
+                registerSpringAvatar(self.el.sceneEl, self);
+              }
+              self._mtoon = mtoonState;
+              if (self._mtoon) {
+                registerMToonAvatar(self.el.sceneEl, self);
+              }
+              self._fpState = fpState;
+              self._expressions = expressions;
+              if (self._pendingExpression) {
+                self._expressions.setExpression(self._pendingExpression.name, self._pendingExpression.weight);
+              }
+              if (self._pendingLookTarget) {
+                self._expressions.setLookTarget(self._pendingLookTarget);
+              }
+
+              self._setupNonHumanoidAnimations(gltf);
+              self._toggles = discoverAvatarToggles(self._modelRoot, self._bones, self._fpState, self._mtoon);
+              self._applyScale();
+
+              const sceneEl = self.el.sceneEl;
+              const hideUntilWarm = !self._standProxy && Boolean(sceneEl && sceneEl.renderer);
+              if (hideUntilWarm) {
+                self._modelRoot.visible = false;
+              }
+
+              let warmPromise = Promise.resolve();
+              if (sceneEl && sceneEl.renderer && sceneEl.camera && self._modelRoot) {
+                const renderer = sceneEl.renderer;
+                const texWarm = warmObjectTextures(renderer, self._modelRoot, 4.0);
+                warmPromise = texWarm.then(function () {
+                  if (isStale()) return;
+                  const tasks = [];
+                  const hasParallel = Boolean(
+                    typeof renderer.compileAsync === 'function' &&
+                    renderer.extensions &&
+                    renderer.extensions.has('KHR_parallel_shader_compile')
+                  );
+                  if (hasParallel && !self._standProxy) {
+                    const prevVis = self._modelRoot.visible;
+                    self._modelRoot.visible = true;
+                    try {
+                      const mainWarm = renderer.compileAsync(self._modelRoot, sceneEl.camera, sceneEl.object3D);
+                      if (mainWarm && typeof mainWarm.then === 'function') {
+                        tasks.push(withSoftTimeout(mainWarm, 450));
+                      }
+                    } catch (_err) {
+                    } finally {
+                      self._modelRoot.visible = prevVis;
+                    }
+                  }
+                  if (mirrors && typeof mirrors.compileForMirror === 'function') {
+                    tasks.push(mirrors.compileForMirror(sceneEl, self._modelRoot, { skipTextures: true }));
+                  }
+                  return Promise.all(tasks);
+                });
+              }
+
+              return warmPromise.then(function () {
+                if (isStale()) return;
+                if (hideUntilWarm && self._modelRoot) {
+                  self._modelRoot.visible = true;
+                }
+                self.el.emit('aw-avatar-loaded', {
+                  src,
+                  format: self._format,
+                  isFallback: false,
+                  boneCount: Object.keys(self._bones).length,
+                  fingerBoneCount: self._bind.fingerBoneCount || 0,
+                  springJointCount: self._springBones ? self._springBones.joints.length : 0,
+                  mtoonMaterialCount: self._mtoon ? self._mtoon.materials.length : 0,
+                  mtoonOutlineCount: self._mtoon ? self._mtoon.outlineMeshes.length : 0,
+                  expressionCount: self._expressions ? self._expressions.count : 0,
+                  lookAtType: self._expressions ? self._expressions.lookAtType : 'none',
+                  animationTrackCount: self._animationTrackCount,
+                  toggleCount: self._toggles.length,
+                  eyeHeight: self._bind.eyeHeight,
+                  scale: self._scale,
+                  gpuWarmed: true
+                }, true);
+              });
+            });
+          });
         },
 
         _activateRobot: function (src, isFallback, reason) {
@@ -7243,8 +7914,8 @@
               let rawVx = stepDx / dt;
               let rawVz = stepDz / dt;
               const rawSpeed = Math.hypot(rawVx, rawVz);
-              if (rawSpeed > 6.0) {
-                const cap = 6.0 / rawSpeed;
+              if (rawSpeed > 9.5) {
+                const cap = 9.5 / rawSpeed;
                 rawVx *= cap;
                 rawVz *= cap;
               }
@@ -7382,25 +8053,41 @@
           ) * 0.5;
           const legLenBind = Math.max(0.55, Math.min(1.2, rawLegLen));
           const legLenWorld = legLenBind * scale;
-          const strideLenWorld = Math.max(
-            0.22 * scale,
-            Math.min(legLenWorld * 0.72, (0.18 + loco.horizSpeed * 0.22) * scale)
-          );
-          loco.halfStrideBind = Math.min(legLenBind * 0.44, (strideLenWorld * 0.55) * invScale);
-          loco.liftHeightBind = Math.min(0.115, 0.045 + Math.min(1, loco.horizSpeed / 2.2) * 0.065);
+          const vNorm = loco.horizSpeed / Math.max(0.45, scale);
+          const fwdGate = Math.max(0, Math.min(1, loco.dirFwd * 1.35));
+          const targetRun = smoothstep01(2.05, 3.85, vNorm) * fwdGate;
+          const targetSprint = smoothstep01(3.85, 5.85, vNorm) * fwdGate;
+          const gaitRate = 1 - Math.exp(-8 * dt);
+          loco.runBlend += (targetRun - loco.runBlend) * gaitRate;
+          loco.sprintBlend += (targetSprint - loco.sprintBlend) * gaitRate;
+          const rb = loco.runBlend;
+          const sb = loco.sprintBlend;
 
-          const isWalking = this.data.walkCycle && loco.horizSpeed > 0.08 && loco.airborneBlend < 0.5 && !(hasFbtLeftFoot && hasFbtRightFoot);
-          const targetWalkBlend = isWalking ? Math.min(1, (loco.horizSpeed - 0.04) / 0.65) : 0;
+          const walkStepWorld = legLenWorld * Math.max(0.28, Math.min(1.05, 0.32 + vNorm * 0.34));
+          const walkCadenceHz = Math.min(1.38, loco.horizSpeed / Math.max(0.44 * scale, walkStepWorld * 2));
+          const runCadenceHz = 1.38 + Math.min(0.44, Math.max(0, vNorm - 2.2) * 0.095);
+          const cadenceHz = Math.max(0.32, Math.min(1.88, walkCadenceHz * (1 - rb) + runCadenceHz * rb));
+          loco.cadenceHz = cadenceHz;
+
+          const halfStrideWalk = Math.max(legLenBind * 0.14, Math.min(legLenBind * 0.42, (walkStepWorld * 0.52) * invScale));
+          const halfStrideRun = legLenBind * (0.46 + 0.15 * sb);
+          loco.halfStrideBind = halfStrideWalk * (1 - rb) + halfStrideRun * rb;
+
+          const liftWalk = legLenBind * (0.042 + Math.min(1, vNorm / 2.2) * 0.062);
+          const liftRun = legLenBind * (0.22 + 0.12 * sb);
+          loco.liftHeightBind = liftWalk * (1 - rb) + liftRun * rb;
+
+          const isWalking = this.data.walkCycle && loco.horizSpeed > 0.06 && loco.airborneBlend < 0.5 && !(hasFbtLeftFoot && hasFbtRightFoot);
+          const targetWalkBlend = isWalking ? Math.min(1, (loco.horizSpeed - 0.03) / 0.45) : 0;
           const blendRate = isWalking ? 9 : 7;
           loco.walkBlend += (targetWalkBlend - loco.walkBlend) * (1 - Math.exp(-blendRate * dt));
 
           if (isWalking) {
-            const cycleDist = Math.max(0.35 * scale, strideLenWorld * 2);
-            const phaseAdvance = ((loco.horizSpeed * dt) / cycleDist) * Math.PI * 2;
+            const phaseAdvance = cadenceHz * dt * Math.PI * 2;
             loco.walkPhase = (loco.walkPhase + phaseAdvance) % (Math.PI * 2);
           } else if (loco.walkBlend > 0.005 && loco.airborneBlend < 0.5) {
-            const gL = evaluateGaitPhase(loco.walkPhase);
-            const gR = evaluateGaitPhase(loco.walkPhase + Math.PI);
+            const gL = evaluateGaitPhase(loco.walkPhase, rb);
+            const gR = evaluateGaitPhase(loco.walkPhase + Math.PI, rb);
             if (gL.lift > 0.05 || gR.lift > 0.05) {
               loco.walkPhase = (loco.walkPhase + dt * 3.4) % (Math.PI * 2);
             }
@@ -7481,10 +8168,17 @@
           const stepArc = loco.stepTimer > 0 ? Math.sin(stepU * Math.PI) * loco.stepStrength : 0;
           const stepHipShiftX = loco.stepSide !== 0 ? -loco.stepSide * 0.015 * stepArc : 0;
 
-          const pelvisShiftX = -Math.sin(loco.walkPhase) * 0.028 * loco.walkBlend * (0.4 + 0.6 * Math.abs(loco.dirFwd)) + stepHipShiftX + idleDriftX;
-          const walkBob = -Math.cos(2 * loco.walkPhase) * 0.020 * loco.walkBlend;
-          const contrapposto = Math.cos(loco.walkPhase) * loco.walkBlend * loco.dirFwd;
-          const speedLean = -Math.max(-0.04, Math.min(0.10, loco.vFwd * 0.045)) * loco.walkBlend;
+          const legScale = legLenBind / 0.86;
+          const latSwayAmp = (0.022 * (1 - rb * 0.68)) * legScale;
+          const pelvisShiftX = -Math.sin(loco.walkPhase) * latSwayAmp * loco.walkBlend * (0.35 + 0.65 * Math.abs(loco.dirFwd)) + stepHipShiftX + idleDriftX;
+          const walkBobPendulum = -Math.cos(2 * loco.walkPhase) * (0.018 + Math.min(0.010, vNorm * 0.004)) * legScale;
+          const runBobSpring = -Math.sin(2 * loco.walkPhase - 0.35) * (0.042 + sb * 0.024) * legScale;
+          const runCrouchDrop = -(0.020 * rb + 0.024 * sb) * legScale;
+          const walkBob = (walkBobPendulum * (1 - rb) + runBobSpring * rb + runCrouchDrop) * loco.walkBlend;
+          const contrapposto = Math.cos(loco.walkPhase) * loco.walkBlend * loco.dirFwd * (1 + rb * 0.55);
+          const walkLeanAmt = Math.max(-0.035, Math.min(0.045, loco.vFwd * 0.022));
+          const runLeanAmt = (0.115 * rb + 0.145 * sb) * Math.max(0, loco.dirFwd);
+          const speedLean = -(walkLeanAmt * (1 - rb) + (0.045 + runLeanAmt) * rb) * loco.walkBlend;
 
           const hipsInfo = this._bind.rest.hips;
           const hipsWrapDelta = new THREE.Quaternion();
@@ -7516,9 +8210,9 @@
               hipsInfo.bone.parent.worldToLocal(wPos);
               hipsInfo.bone.position.copy(wPos);
 
-              const hipsPitch = -crouchDelta * 0.35 + speedLean * 0.55 - loco.landingBounce * 1.4;
-              const hipsYaw = -contrapposto * 0.07;
-              const hipsRoll = -Math.sin(loco.walkPhase) * 0.032 * loco.walkBlend - loco.stepSide * 0.014 * stepArc;
+              const hipsPitch = -crouchDelta * 0.35 + speedLean * (0.48 + rb * 0.18) - loco.landingBounce * 1.4;
+              const hipsYaw = -contrapposto * (0.055 + rb * 0.035);
+              const hipsRoll = -Math.sin(loco.walkPhase) * (0.026 + rb * 0.012) * loco.walkBlend - loco.stepSide * 0.014 * stepArc;
               hipsWrapDelta.setFromEuler(new THREE.Euler(hipsPitch, hipsYaw, hipsRoll, 'YXZ'));
               this._setBoneWorldDelta('hips', hipsWrapDelta);
               hipsInfo.bone.updateMatrixWorld(true);
@@ -7711,18 +8405,50 @@
           const armLen = this._bind.segments[upperKey].len + this._bind.segments[lowerKey].len;
 
           const loco = this._loco;
-          const fwdScale = loco.dirFwd * Math.abs(loco.dirFwd);
-          const swingVal = Math.cos(loco.walkPhase) * sideSign * fwdScale * loco.walkBlend;
-          const fwdSwing = Math.max(0, swingVal);
-          const backSwing = Math.max(0, -swingVal);
-          const speedAmp = Math.min(1.25, 0.75 + loco.horizSpeed * 0.25);
-          const idleSway = this.data.idleAnimation ? Math.sin(this._idleTime * 1.1 + (sideSign < 0 ? 0 : 1.2)) * 0.012 * (1 - loco.walkBlend) : 0;
+          const upperLen = this._bind.segments[upperKey].len;
+          const lowerLen = this._bind.segments[lowerKey].len;
+          const wb = loco.walkBlend;
+          const rb = loco.runBlend || 0;
+          const sb = loco.sprintBlend || 0;
+          const scaleSafe = Math.max(0.45, this._scale || 1);
+          const vNormArm = loco.horizSpeed / scaleSafe;
+          const dirScale = loco.dirFwd >= 0 ? Math.min(1, loco.dirFwd * 1.15) : loco.dirFwd * 0.5;
+          const swingWave = Math.cos(loco.walkPhase) * sideSign * dirScale * wb;
+          const fwdSwing = Math.max(0, swingWave);
+          const backSwing = Math.max(0, -swingWave);
+          const idleSway = this.data.idleAnimation ? Math.sin(this._idleTime * 1.1 + (sideSign < 0 ? 0 : 1.2)) * 0.010 * (1 - wb) : 0;
 
-          const airLift = loco.airborneBlend * 0.09;
-          const airOut = loco.airborneBlend * 0.08;
-          const lateralOffset = sideSign * (0.068 + breath * 0.005 + airOut - fwdSwing * 0.028);
-          const verticalReach = -(armLen * (0.955 - fwdSwing * 0.045 * speedAmp - backSwing * 0.01)) + airLift + loco.walkBlend * 0.012;
-          const forwardReach = 0.055 + swingVal * 0.19 * speedAmp + idleSway;
+          const walkFwdAmp = 0.14 + Math.min(0.18, vNormArm * 0.09);
+          const walkBackAmp = 0.18 + Math.min(0.24, vNormArm * 0.11);
+          const runFwdAmp = 0.30 + sb * 0.14;
+          const runBackAmp = 0.54 + sb * 0.22;
+          const fwdAmp = walkFwdAmp * (1 - rb) + runFwdAmp * rb;
+          const backAmp = walkBackAmp * (1 - rb) + runBackAmp * rb;
+          const shoulderPitch = (fwdSwing * fwdAmp - backSwing * backAmp) - rb * (0.16 + sb * 0.08) * wb;
+
+          const idleBend = 0.18;
+          const walkBend = 0.20 + fwdSwing * (0.24 + Math.min(0.12, vNormArm * 0.05)) + backSwing * 0.06;
+          const runBend = 1.18 + sb * 0.26 + fwdSwing * 0.20 - backSwing * 0.18;
+          const activeBend = walkBend * (1 - rb) + runBend * rb;
+          const elbowBend = idleBend * (1 - wb) + activeBend * wb;
+
+          const forePitch = shoulderPitch + elbowBend;
+          const upperFwd = Math.sin(shoulderPitch) * upperLen;
+          const upperDown = Math.cos(shoulderPitch) * upperLen;
+          const foreFwd = Math.sin(forePitch) * lowerLen;
+          const foreDown = Math.cos(forePitch) * lowerLen;
+
+          const airLift = loco.airborneBlend * 0.11;
+          const airOut = loco.airborneBlend * 0.07;
+          const armScale = armLen / 0.56;
+          const baseClearance = (0.068 - rb * 0.010) * armScale;
+          const inwardCross = fwdSwing * (0.018 + rb * 0.034 + sb * 0.012) * armScale;
+          const backClear = backSwing * (0.012 + rb * 0.014) * armScale;
+          const minLat = (0.028 + (1 - rb) * 0.018) * armScale;
+          const lateralMag = Math.max(minLat, baseClearance + breath * 0.004 + airOut + backClear - inwardCross);
+          const lateralOffset = sideSign * lateralMag;
+          const verticalReach = -(upperDown + foreDown) + airLift;
+          const forwardReach = upperFwd + foreFwd + 0.018 * (1 - wb) + idleSway;
 
           const idleTarget = shoulderPos.clone()
             .addScaledVector(chestRight, lateralOffset)
@@ -7737,7 +8463,19 @@
             handTarget.lerpVectors(idleTarget, trackedWrapper, Math.max(trackBlend, 0.85));
           }
 
-          let pole = computeNaturalElbowPole(sideSign, shoulderPos, handTarget, chestFwd, chestRight, chestUp);
+          let pole;
+          if (!isTracked || trackBlend < 0.05) {
+            const backW = 0.82 + rb * 0.58;
+            const outW = 0.44 - rb * 0.16 + loco.airborneBlend * 0.22;
+            const downW = 0.38 - rb * 0.18;
+            const px = -chestFwd.x * backW + chestRight.x * (sideSign * outW) - chestUp.x * downW;
+            const py = -chestFwd.y * backW + chestRight.y * (sideSign * outW) - chestUp.y * downW;
+            const pz = -chestFwd.z * backW + chestRight.z * (sideSign * outW) - chestUp.z * downW;
+            const pLen = Math.hypot(px, py, pz) || 1;
+            pole = { x: px / pLen, y: py / pLen, z: pz / pLen };
+          } else {
+            pole = computeNaturalElbowPole(sideSign, shoulderPos, handTarget, chestFwd, chestRight, chestUp);
+          }
           const elbowTracker = fb && fb[sideName + 'Elbow'];
           if (elbowTracker && rigToWrapperPos) {
             const elbowWrap = rigToWrapperPos(elbowTracker.pos, new THREE.Vector3());
@@ -7877,6 +8615,14 @@
               source = 'gamepad';
             }
           }
+          if (source === 'gesture' && st.gesture === 'neutral' && this._loco && this._loco.runBlend > 0.02) {
+            const rc = this._loco.runBlend * (0.42 + (this._loco.sprintBlend || 0) * 0.22) * this._loco.walkBlend;
+            desired.thumb = Math.max(desired.thumb, rc * 0.65);
+            desired.index = Math.max(desired.index, rc * 0.88);
+            desired.middle = Math.max(desired.middle, rc);
+            desired.ring = Math.max(desired.ring, rc);
+            desired.little = Math.max(desired.little, rc);
+          }
           st.source = source;
 
           const alpha = 1 - Math.exp(-16 * dt);
@@ -7977,19 +8723,23 @@
           }
 
           const loco = this._loco;
+          const rb = loco.runBlend || 0;
           const phase = loco.walkPhase + (sideSign < 0 ? 0 : Math.PI);
-          const gait = evaluateGaitPhase(phase);
+          const gait = evaluateGaitPhase(phase, rb);
 
+          const trackNarrow = 1 - loco.walkBlend * (0.36 + rb * 0.24) * Math.abs(loco.dirFwd);
+          const activeStanceX = stanceX * Math.max(0.36, trackNarrow);
           const lateralDamp = 0.72;
           const strideDist = gait.stridePos * loco.halfStrideBind * loco.walkBlend;
-          let targetX = sideSign * stanceX + loco.dirRight * strideDist * lateralDamp;
-          let targetZ = footRestZ - loco.dirFwd * strideDist;
+          const rearKickPull = gait.rearKick * loco.halfStrideBind * 0.22 * loco.walkBlend;
+          let targetX = sideSign * activeStanceX + loco.dirRight * strideDist * lateralDamp;
+          let targetZ = footRestZ - loco.dirFwd * (strideDist - rearKickPull);
           let targetY = footRestY + gait.lift * loco.liftHeightBind * loco.walkBlend;
 
           if (sideSign < 0) {
-            targetX = Math.min(-0.03, targetX);
+            targetX = Math.min(-0.028, targetX);
           } else {
-            targetX = Math.max(0.03, targetX);
+            targetX = Math.max(0.028, targetX);
           }
 
           let stepAnkleOffset = 0;
@@ -8102,7 +8852,12 @@
         all: new Set(),
         blur,
         scratch: new THREE.WebGLRenderTarget(256, 256, { depthBuffer: false, type: rtType }),
+        warmTarget: new THREE.WebGLRenderTarget(16, 16, { depthBuffer: true, type: rtType }),
+        warmCam: new THREE.PerspectiveCamera(45, 1, 0.1, 20),
         liveTargets: [],
+        frameCounter: 0,
+        lastBackdropFrame: -10,
+        lastGpuWarmFrame: -10,
         rtType,
         camera: new THREE.PerspectiveCamera(),
         frustum: new THREE.Frustum(),
@@ -8143,6 +8898,9 @@
           tBackdrop: { value: null },
           uBackdropReady: { value: false },
           uLiveMix: { value: 0 },
+          uLoading: { value: 0 },
+          uTime: { value: 0 },
+          uAccent: { value: new THREE.Color(owner.data.accentColor || '#5eead4') },
           uTint: { value: new THREE.Color(owner.data.tint) },
           uTextureMatrix: { value: owner._textureMatrix }
         },
@@ -8160,6 +8918,9 @@
           uniform sampler2D tBackdrop;
           uniform bool uBackdropReady;
           uniform float uLiveMix;
+          uniform float uLoading;
+          uniform float uTime;
+          uniform vec3 uAccent;
           uniform vec3 uTint;
           varying vec4 vUv;
           varying vec2 vPlaneUv;
@@ -8167,7 +8928,18 @@
             vec3 base = vec3(.12, .16, .21);
             if(uBackdropReady) base = mix(base, texture2D(tBackdrop, vPlaneUv).rgb, .87);
             if(uLiveMix > 0. && vUv.w > .0001) base = mix(base, texture2DProj(tDiffuse, vUv).rgb, uLiveMix);
-            gl_FragColor = vec4(base * uTint, 1.);
+            vec3 col = base * uTint;
+            if (uLoading > 0.005) {
+              vec2 p = (vPlaneUv - vec2(0.5, 0.52)) * vec2(1.0, 1.48);
+              float d = length(p);
+              float track = smoothstep(0.015, 0.004, abs(d - 0.11));
+              float ang = atan(p.y, p.x);
+              float spin = fract((ang - uTime * 3.1) / 6.2831853);
+              float arc = smoothstep(0.28, 0.96, spin) * smoothstep(0.017, 0.004, abs(d - 0.11));
+              float halo = exp(-abs(d - 0.11) * 26.0) * 0.22;
+              col += uAccent * (track * 0.16 + arc * 0.88 + halo) * uLoading * (1.0 - uLiveMix * 0.85);
+            }
+            gl_FragColor = vec4(col, 1.);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
           }`
@@ -8196,6 +8968,7 @@
         }
         state.liveTargets.length = 0;
         state.scratch.dispose();
+        if (state.warmTarget) state.warmTarget.dispose();
         state.blur.material.dispose();
         state.blur.geometry.dispose();
         mirrorScenes.delete(owner.el.sceneEl);
@@ -8375,9 +9148,12 @@
         owner._live = true;
         owner._liveRank = mirrors + stands - 1;
       }
+      state.frameCounter = (state.frameCounter || 0) + 1;
       const step = Math.min(1, (delta || 16) / 180);
+      const sec = (time || 0) * 0.001;
       for (const owner of state.all) {
         const uniforms = owner._mirrorMesh.material.uniforms;
+        if (uniforms.uTime) uniforms.uTime.value = sec;
         const mix = uniforms.uLiveMix;
         if (owner._live) {
           owner._lastLiveTime = time;
@@ -8388,7 +9164,20 @@
           mix.value = 0;
         }
       }
-      if (capture && !first) captureBackdrop(capture);
+      const warmedRecently = state.frameCounter - (state.lastGpuWarmFrame || -10) <= 1;
+      if (capture && !first && !warmedRecently && (state.frameCounter - (state.lastBackdropFrame || -10) >= 2)) {
+        state.lastBackdropFrame = state.frameCounter;
+        captureBackdrop(capture);
+      } else if (!first && !warmedRecently && state.liveTargets.length < Math.min(4, budget.maxLiveTotal || 1)) {
+        const drawSz = scene.renderer.getDrawingBufferSize(new THREE.Vector2());
+        const side = Math.max(256, Math.min(budget.maxResolution || 1024, 1024));
+        if (drawSz.x > 0 && drawSz.y > 0) {
+          const ratio = Math.min(1, side / Math.max(drawSz.x, drawSz.y));
+          const pw = Math.max(1, Math.round(drawSz.x * ratio));
+          const ph = Math.max(1, Math.round(drawSz.y * ratio));
+          acquireLiveTarget(state, state.liveTargets.length, pw, ph);
+        }
+      }
     }
 
     function recaptureBackdrop() {
@@ -8639,20 +9428,26 @@
       return found;
     }
 
-    function warmObjectTextures(renderer, object3D) {
+    function warmObjectTextures(renderer, object3D, budgetMs) {
       if (!renderer || typeof renderer.initTexture !== 'function' || !object3D) {
         return Promise.resolve();
       }
       const list = collectObjectTextures(object3D);
       if (list.length === 0) return Promise.resolve();
+      const limitMs = Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : 4.0;
       return new Promise(function (resolve) {
         let idx = 0;
         const step = function () {
-          const end = Math.min(list.length, idx + 2);
-          for (; idx < end; idx++) {
+          const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          let uploaded = 0;
+          while (idx < list.length) {
             try {
               renderer.initTexture(list[idx]);
             } catch (_err) {}
+            idx++;
+            uploaded++;
+            const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+            if (elapsed >= limitMs || uploaded >= 6) break;
           }
           if (idx >= list.length) {
             resolve();
@@ -8672,50 +9467,168 @@
       });
     }
 
-    function compileForMirror(sceneEl, object3D) {
-      const state = mirrorScenes.get(sceneEl);
+    function withSoftTimeout(promise, ms) {
+      if (!promise || typeof promise.then !== 'function') return Promise.resolve();
+      return new Promise(function (resolve) {
+        let settled = false;
+        const done = function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(done, ms);
+        promise.then(done, done);
+      });
+    }
+
+    function warmObjectGpuDraw(sceneEl, object3D, state) {
+      const renderer = sceneEl && sceneEl.renderer;
+      const rootScene = sceneEl && sceneEl.object3D;
+      if (!renderer || !rootScene || !object3D || !state || !state.warmTarget || !state.warmCam) {
+        return;
+      }
+      const ancestors = new Set();
+      const restoredVis = [];
+      let cur = object3D;
+      while (cur) {
+        ancestors.add(cur);
+        if (!cur.visible) {
+          restoredVis.push([cur, false]);
+          cur.visible = true;
+        }
+        cur = cur.parent;
+      }
+      const hiddenSiblings = [];
+      for (let i = 0; i < rootScene.children.length; i++) {
+        const ch = rootScene.children[i];
+        if (!ch || !ch.visible || ancestors.has(ch) || ch.isLight) continue;
+        let hasLight = false;
+        ch.traverse(function (n) { if (n.isLight) hasLight = true; });
+        if (hasLight) continue;
+        hiddenSiblings.push(ch);
+        ch.visible = false;
+      }
+      const restoredFrustum = [];
+      object3D.traverse(function (o) {
+        if (o.isMesh && o.frustumCulled) {
+          restoredFrustum.push(o);
+          o.frustumCulled = false;
+        }
+      });
+      const prevTarget = renderer.getRenderTarget();
+      const prevXr = renderer.xr ? renderer.xr.enabled : false;
+      const prevShadowAuto = renderer.shadowMap ? renderer.shadowMap.autoUpdate : false;
+      const prevAutoClear = renderer.autoClear;
+      const savedVp = new THREE.Vector4();
+      renderer.getCurrentViewport(savedVp);
+      const gfxCtrl = typeof window !== 'undefined' && window.AWorldsGraphics && typeof window.AWorldsGraphics.getController === 'function'
+        ? window.AWorldsGraphics.getController(sceneEl)
+        : null;
+      setMirrorRendering(true);
+      if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+        gfxCtrl.setParallaxSuspended(true);
+      }
+      try {
+        object3D.updateMatrixWorld(true);
+        const pos = new THREE.Vector3();
+        object3D.getWorldPosition(pos);
+        const wCam = state.warmCam;
+        wCam.position.set(pos.x, pos.y + 1.0, pos.z + 2.5);
+        wCam.lookAt(pos.x, pos.y + 1.0, pos.z);
+        wCam.layers.enable(0);
+        wCam.layers.enable(THIRD_PERSON_LAYER_DEFAULT);
+        wCam.updateMatrixWorld(true);
+        if (renderer.xr) renderer.xr.enabled = false;
+        if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false;
+        renderer.autoClear = true;
+        renderer.setRenderTarget(state.warmTarget);
+        renderer.render(rootScene, wCam);
+        state.lastGpuWarmFrame = state.frameCounter || 0;
+      } catch (_err) {
+      } finally {
+        if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+          gfxCtrl.setParallaxSuspended(false);
+        }
+        setMirrorRendering(false);
+        for (let i = 0; i < restoredFrustum.length; i++) restoredFrustum[i].frustumCulled = true;
+        for (let i = 0; i < hiddenSiblings.length; i++) hiddenSiblings[i].visible = true;
+        for (let i = restoredVis.length - 1; i >= 0; i--) restoredVis[i][0].visible = restoredVis[i][1];
+        renderer.autoClear = prevAutoClear;
+        if (renderer.shadowMap) renderer.shadowMap.autoUpdate = prevShadowAuto;
+        if (renderer.xr) renderer.xr.enabled = prevXr;
+        renderer.setRenderTarget(prevTarget);
+        renderer.state.viewport(savedVp);
+      }
+    }
+
+    function compileForMirror(sceneEl, object3D, opts) {
       const renderer = sceneEl && sceneEl.renderer;
       const camera = sceneEl && sceneEl.camera;
-      if (!state || !renderer || !camera || !object3D) {
+      if (!sceneEl || !renderer || !camera || !object3D) {
         return Promise.resolve();
       }
-      const hasParallel = Boolean(
-        typeof renderer.compileAsync === 'function' &&
-        renderer.extensions &&
-        renderer.extensions.has('KHR_parallel_shader_compile')
-      );
-      let compilePromise = Promise.resolve();
-      if (hasParallel) {
-        const prevTarget = renderer.getRenderTarget();
-        const prevXr = renderer.xr ? renderer.xr.enabled : false;
-        const prevLayers = camera.layers.mask;
-        const gfxCtrl = typeof window !== 'undefined' && window.AWorldsGraphics && typeof window.AWorldsGraphics.getController === 'function'
-          ? window.AWorldsGraphics.getController(sceneEl)
-          : null;
-        try {
-          if (renderer.xr) renderer.xr.enabled = false;
-          camera.layers.enable(0);
-          camera.layers.enable(THIRD_PERSON_LAYER_DEFAULT);
-          if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
-            gfxCtrl.setParallaxSuspended(true);
-          }
-          renderer.setRenderTarget(state.scratch);
-          compilePromise = renderer.compileAsync(object3D, camera, sceneEl.object3D);
-        } catch (_err) {
-          compilePromise = Promise.resolve();
-        } finally {
-          if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
-            gfxCtrl.setParallaxSuspended(false);
-          }
-          camera.layers.mask = prevLayers;
-          if (renderer.xr) renderer.xr.enabled = prevXr;
-          renderer.setRenderTarget(prevTarget);
-        }
+      let state = mirrorScenes.get(sceneEl);
+      if (!state) {
+        state = createMirrorScene(sceneEl);
+        mirrorScenes.set(sceneEl, state);
       }
-      const safeCompile = compilePromise && typeof compilePromise.catch === 'function'
-        ? compilePromise.catch(function () {})
-        : Promise.resolve();
-      return Promise.all([safeCompile, warmObjectTextures(renderer, object3D)]).then(function () {});
+      const skipTextures = Boolean(opts && opts.skipTextures);
+      const texPromise = skipTextures ? Promise.resolve() : warmObjectTextures(renderer, object3D, 1);
+
+      return texPromise.then(function () {
+        if (!sceneEl.isConnected) return;
+        const hasParallel = Boolean(
+          typeof renderer.compileAsync === 'function' &&
+          renderer.extensions &&
+          renderer.extensions.has('KHR_parallel_shader_compile')
+        );
+        let compilePromise = Promise.resolve();
+        if (hasParallel) {
+          const restoredVis = [];
+          let cur = object3D;
+          while (cur) {
+            if (!cur.visible) {
+              restoredVis.push([cur, false]);
+              cur.visible = true;
+            }
+            cur = cur.parent;
+          }
+          const prevTarget = renderer.getRenderTarget();
+          const prevXr = renderer.xr ? renderer.xr.enabled : false;
+          const prevLayers = camera.layers.mask;
+          const gfxCtrl = typeof window !== 'undefined' && window.AWorldsGraphics && typeof window.AWorldsGraphics.getController === 'function'
+            ? window.AWorldsGraphics.getController(sceneEl)
+            : null;
+          try {
+            if (renderer.xr) renderer.xr.enabled = false;
+            camera.layers.enable(0);
+            camera.layers.enable(THIRD_PERSON_LAYER_DEFAULT);
+            if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+              gfxCtrl.setParallaxSuspended(true);
+            }
+            renderer.setRenderTarget(state.warmTarget);
+            compilePromise = renderer.compileAsync(object3D, camera, sceneEl.object3D);
+          } catch (_err) {
+            compilePromise = Promise.resolve();
+          } finally {
+            if (gfxCtrl && typeof gfxCtrl.setParallaxSuspended === 'function') {
+              gfxCtrl.setParallaxSuspended(false);
+            }
+            camera.layers.mask = prevLayers;
+            if (renderer.xr) renderer.xr.enabled = prevXr;
+            renderer.setRenderTarget(prevTarget);
+            for (let i = restoredVis.length - 1; i >= 0; i--) restoredVis[i][0].visible = restoredVis[i][1];
+          }
+        }
+        const safeCompile = withSoftTimeout(compilePromise, 450);
+        return safeCompile.then(function () {
+          return nextAnimationFrame().then(function () {
+            if (!sceneEl.isConnected) return;
+            warmObjectGpuDraw(sceneEl, object3D, state);
+          });
+        });
+      });
     }
 
     Object.assign(mirrors, {
@@ -8903,6 +9816,8 @@
     mirrors,
     springBones,
     mtoon,
+    getCachedBuffer: getCachedAvatarBuffer,
+    setCachedBuffer: setCachedAvatarBuffer,
     isMirrorRendering,
     setMirrorRendering,
     registerComponents

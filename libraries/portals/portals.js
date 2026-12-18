@@ -1663,6 +1663,7 @@
       this._onContextMenu = this._handleContextMenu.bind(this);
       this._onPageShow = this._handlePageShow.bind(this);
       this._onPageHide = this._handlePageHide.bind(this);
+      this._onPointerLockRequest = this._handlePointerLockRequest.bind(this);
 
       this._controllerListeners = [];
 
@@ -1670,6 +1671,7 @@
       this.el.addEventListener('aw-menu-change', this._onMenuChange);
       this.el.addEventListener('enter-vr', this._onEnterVR);
       this.el.addEventListener('exit-vr', this._onExitVR);
+      this.el.addEventListener('aw-pointer-lock-request', this._onPointerLockRequest);
 
       if (typeof window !== 'undefined') {
         window.addEventListener('keydown', this._onKeyDown);
@@ -1726,6 +1728,7 @@
       this.el.removeEventListener('aw-menu-change', this._onMenuChange);
       this.el.removeEventListener('enter-vr', this._onEnterVR);
       this.el.removeEventListener('exit-vr', this._onExitVR);
+      this.el.removeEventListener('aw-pointer-lock-request', this._onPointerLockRequest);
       if (this._pendingTitleProbes) this._pendingTitleProbes.clear();
 
       if (typeof window !== 'undefined') {
@@ -3275,8 +3278,8 @@
       if (!cloned) return;
       cloned.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(cloned);
-      if (Number.isFinite(box.min.y)) {
-        cloned.position.y += PORTAL_GROUND_CLEARANCE - box.min.y;
+      if (Number.isFinite(box.min.y) && box.min.y < -0.12) {
+        cloned.position.y += -box.min.y;
         cloned.updateMatrixWorld(true);
       }
       portal.customScene = cloned;
@@ -4398,6 +4401,27 @@
         try {
           document.exitPointerLock();
         } catch {}
+      }
+    },
+
+    _handlePointerLockRequest: function (evt) {
+      if (!evt || evt.defaultPrevented || this._isInVR() || this._menuOpen) return;
+      if (this._placing || this._confirmPortalId) {
+        evt.preventDefault();
+        return;
+      }
+      if (this._portals.size === 0) return;
+      const canvas = this._getCanvas();
+      const detail = evt.detail || {};
+      if (!canvas || !Number.isFinite(detail.clientX) || !Number.isFinite(detail.clientY)) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      const ndc = {
+        x: ((detail.clientX - rect.left) / rect.width) * 2 - 1,
+        y: -((detail.clientY - rect.top) / rect.height) * 2 + 1
+      };
+      if (this._raycastPortalsDesktop(ndc)) {
+        evt.preventDefault();
       }
     },
 

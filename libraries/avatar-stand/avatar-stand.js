@@ -14,7 +14,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (AFRAME, THREE_GLOBAL, globalRoot) {
   'use strict';
 
-  const MAX_CONCURRENT_LOADS = 3;
+  const MAX_CONCURRENT_LOADS = 4;
   const MAX_PRELOAD_LOADS = 6;
   const DEFAULT_PROXY_Z = 1.55;
   const PLINTH_HEIGHT = 0.14;
@@ -26,8 +26,16 @@
     let failed = 0;
     let total = 0;
     if (coordinator) {
+      let hasExplicitPreload = false;
       for (const stand of coordinator.stands) {
-        if (!stand.data.preload) continue;
+        if (stand.data.preload) {
+          hasExplicitPreload = true;
+          break;
+        }
+      }
+      for (const stand of coordinator.stands) {
+        if (hasExplicitPreload && !stand.data.preload) continue;
+        if (!(stand.data.src || '').trim()) continue;
         total++;
         if (stand._loadState === 'ready') loaded++;
         if (stand._loadState === 'error') failed++;
@@ -280,9 +288,12 @@
 
       const cam = getActiveCamera();
       const hasCam = !!cam;
+      const tmpCamDir = new THREE.Vector3();
+      const tmpToStand = new THREE.Vector3();
       if (hasCam) {
         cam.updateMatrixWorld(false);
         tmpCamPos.setFromMatrixPosition(cam.matrixWorld);
+        cam.getWorldDirection(tmpCamDir);
       }
 
       const pending = [];
@@ -292,12 +303,18 @@
         tmpStandPos.setFromMatrixPosition(stand.el.object3D.matrixWorld);
         const dist = hasCam ? tmpCamPos.distanceTo(tmpStandPos) : 0;
         if (stand.data.preload || dist <= stand.data.loadDistance) {
-          pending.push({ stand, dist });
+          let score = dist;
+          if (hasCam && dist > 0.01) {
+            tmpToStand.subVectors(tmpStandPos, tmpCamPos).divideScalar(dist);
+            const dot = tmpToStand.dot(tmpCamDir);
+            if (dot > 0.25) score -= 5.0 * dot;
+          }
+          pending.push({ stand, dist, score });
         }
       });
 
       if (pending.length === 0) return;
-      pending.sort((a, b) => Number(b.stand.data.preload) - Number(a.stand.data.preload) || a.dist - b.dist);
+      pending.sort((a, b) => Number(b.stand.data.preload) - Number(a.stand.data.preload) || a.score - b.score);
 
       for (let i = 0; i < pending.length; i++) {
         const st = pending[i].stand;
@@ -329,8 +346,12 @@
 
     function syncReticleHover(active) {
       const next = Boolean(active);
-      if (!next && !reticleHovered) return;
+      if (next === reticleHovered) return;
       reticleHovered = next;
+      if (globalRoot && globalRoot.AWorldsControls && typeof globalRoot.AWorldsControls.setReticleHover === 'function') {
+        globalRoot.AWorldsControls.setReticleHover(sceneEl, 'avatar-stand', next);
+        return;
+      }
       if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return;
       const reticle = document.querySelector('.aw-reticle');
       if (!reticle) return;
@@ -486,6 +507,17 @@
       if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
         document.addEventListener('pointerlockchange', onPointerLockChange);
       }
+      if (sceneEl && typeof sceneEl.addEventListener === 'function') {
+        sceneEl.addEventListener('aw-pointer-lock-request', onPointerLockRequest);
+      }
+    }
+
+    function onPointerLockRequest(evt) {
+      if (!evt || evt.defaultPrevented || isPointerLockedToCanvas()) return;
+      const detail = evt.detail || {};
+      if (Number.isFinite(detail.clientX) && Number.isFinite(detail.clientY) && pickButton(detail.clientX, detail.clientY, false)) {
+        evt.preventDefault();
+      }
     }
 
     function detachCanvasListeners() {
@@ -496,6 +528,9 @@
       attachedCanvas.removeEventListener('pointerleave', onPointerLeave);
       if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
         document.removeEventListener('pointerlockchange', onPointerLockChange);
+      }
+      if (sceneEl && typeof sceneEl.removeEventListener === 'function') {
+        sceneEl.removeEventListener('aw-pointer-lock-request', onPointerLockRequest);
       }
       if (hoveredEntry) {
         attachedCanvas.style.cursor = '';
@@ -598,7 +633,7 @@
         resolution: { type: 'int', default: 0 },
         renderDistance: { type: 'number', default: 10 },
         preload: { type: 'boolean', default: false },
-        loadDistance: { type: 'number', default: 18 },
+        loadDistance: { type: 'number', default: 28 },
         activeDistance: { type: 'number', default: 7.5 },
         rigSelector: { type: 'string', default: '#rig' },
         cameraSelector: { type: 'string', default: '#camera' },
@@ -827,6 +862,13 @@
         });
       },
 
+      _syncMirrorLoadingUniform: function () {
+        const u = this._mirrorMesh && this._mirrorMesh.material && this._mirrorMesh.material.uniforms;
+        if (!u || !u.uLoading) return;
+        const active = (this._loadState === 'idle' || this._loadState === 'loading') && Boolean((this.data.src || '').trim());
+        u.uLoading.value = active ? 1 : 0;
+      },
+
       _beginAvatarLoad: function () {
         const url = (this.data.src || '').trim();
         if (!url || !this._proxyEl) {
@@ -834,6 +876,7 @@
           return;
         }
         this._loadState = 'loading';
+        this._syncMirrorLoadingUniform();
         this._redrawPlaque();
         this._applyProxyAvatarAttributes(url);
       },
@@ -843,12 +886,13 @@
         if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
         if (this._loadState !== 'loading') return;
         this._loadState = 'error';
+        this._syncMirrorLoadingUniform();
         this._avatarFormat = 'robot';
         this._avatarBoneCount = 0;
         this._redrawPlaque();
         if (this._coordinator) {
           this._coordinator.finishLoad(this);
-          if (this.data.preload) this._coordinator.reportProgress();
+          this._coordinator.reportProgress();
         }
       },
 
@@ -860,14 +904,20 @@
         this._avatarFormat = detail.format || 'none';
         this._avatarBoneCount = detail.boneCount || 0;
         const finish = () => {
+          this._syncMirrorLoadingUniform();
           this._redrawPlaque();
           if (this._coordinator) {
             this._coordinator.finishLoad(this);
-            if (this.data.preload) this._coordinator.reportProgress();
+            this._coordinator.reportProgress();
           }
         };
         if (detail.isFallback || (this.data.src && detail.format === 'robot')) {
           this._loadState = 'error';
+          finish();
+          return;
+        }
+        if (detail.gpuWarmed) {
+          this._loadState = 'ready';
           finish();
           return;
         }
@@ -938,6 +988,7 @@
         mirrorMesh.onBeforeRender = this._mirrors.renderReflection.bind(this);
         this._mirrorMesh = mirrorMesh;
         this._group.add(mirrorMesh);
+        this._syncMirrorLoadingUniform();
 
         const fg = new THREE.Group();
         fg.name = 'aw-stand-frame-group';

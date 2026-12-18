@@ -221,9 +221,19 @@
       this._onVisibilityChange = this._onVisibilityChange.bind(this);
       this._inXr = Boolean(this.el.sceneEl && typeof this.el.sceneEl.is === 'function' && this.el.sceneEl.is('vr-mode'));
       this._reticleEl = null;
+      this._reticleHoverSources = new Set();
+      this._lookEl = null;
+      this._lookComp = null;
+      this._lockCanvas = null;
+      this._pendingLockFromDown = false;
+      this._pointerLockErrorAt = 0;
 
       this._onMenuChange = this._onMenuChange.bind(this);
       this._onPointerLockChange = this._onPointerLockChange.bind(this);
+      this._onPointerLockError = this._onPointerLockError.bind(this);
+      this._onCanvasPointerDown = this._onCanvasPointerDown.bind(this);
+      this._onCanvasClick = this._onCanvasClick.bind(this);
+      this._onRenderTargetLoaded = this._onRenderTargetLoaded.bind(this);
       this._onEnterVr = this._onEnterVr.bind(this);
       this._onExitVr = this._onExitVr.bind(this);
       this._onChildAttached = this._onChildAttached.bind(this);
@@ -258,6 +268,7 @@
       if (root.document && typeof root.document.addEventListener === 'function') {
         root.document.addEventListener('visibilitychange', this._onVisibilityChange);
         root.document.addEventListener('pointerlockchange', this._onPointerLockChange);
+        root.document.addEventListener('pointerlockerror', this._onPointerLockError);
         root.document.addEventListener('touchstart', this._onTouchStart, { passive: true });
         root.document.addEventListener('touchmove', this._onTouchMove, { passive: true });
         root.document.addEventListener('touchend', this._onTouchEnd, { passive: true });
@@ -276,6 +287,7 @@
       if (sceneEl && typeof sceneEl.addEventListener === 'function') {
         sceneEl.addEventListener('enter-vr', this._onEnterVr);
         sceneEl.addEventListener('exit-vr', this._onExitVr);
+        sceneEl.addEventListener('render-target-loaded', this._onRenderTargetLoaded);
         if (!sceneEl.hasLoaded) {
           this._waitingForSceneLoad = true;
           sceneEl.addEventListener('loaded', this._onSceneLoaded);
@@ -345,6 +357,8 @@
       this._hasLastPos = false;
       this._unbindControllers();
       this._unbindJoystick();
+      this._unbindLookControls();
+      this._unbindLockCanvas();
 
       if (typeof root.removeEventListener === 'function') {
         root.removeEventListener('keydown', this._onKeyDown);
@@ -354,6 +368,7 @@
       if (root.document && typeof root.document.removeEventListener === 'function') {
         root.document.removeEventListener('visibilitychange', this._onVisibilityChange);
         root.document.removeEventListener('pointerlockchange', this._onPointerLockChange);
+        root.document.removeEventListener('pointerlockerror', this._onPointerLockError);
         root.document.removeEventListener('touchstart', this._onTouchStart);
         root.document.removeEventListener('touchmove', this._onTouchMove);
         root.document.removeEventListener('touchend', this._onTouchEnd);
@@ -373,6 +388,7 @@
       if (this.el.sceneEl && typeof this.el.sceneEl.removeEventListener === 'function') {
         this.el.sceneEl.removeEventListener('enter-vr', this._onEnterVr);
         this.el.sceneEl.removeEventListener('exit-vr', this._onExitVr);
+        this.el.sceneEl.removeEventListener('render-target-loaded', this._onRenderTargetLoaded);
         if (this._waitingForSceneLoad) {
           this.el.sceneEl.removeEventListener('loaded', this._onSceneLoaded);
           this._waitingForSceneLoad = false;
@@ -461,6 +477,18 @@
     rebind() {
       this._bindControllers();
       this._bindJoystick();
+      this._bindLookControls();
+      this._bindLockCanvas();
+    },
+
+    setReticleHover(source, active) {
+      const key = String(source || 'default');
+      if (active) {
+        this._reticleHoverSources.add(key);
+      } else {
+        this._reticleHoverSources.delete(key);
+      }
+      this._applyReticleHover();
     },
 
     snapTurnBy(degrees) {
@@ -745,7 +773,238 @@
     },
 
     _onPointerLockChange() {
+      this._pendingLockFromDown = false;
+      const doc = root.document;
+      const canvas = this.el.sceneEl && this.el.sceneEl.canvas;
+      const locked = Boolean(doc && canvas && (doc.pointerLockElement === canvas || doc.mozPointerLockElement === canvas));
+      if (this._lookComp) {
+        this._lookComp.pointerLocked = locked;
+        this._lookComp.mouseDown = false;
+      }
+      if (!locked && this._reticleHoverSources) {
+        this._reticleHoverSources.clear();
+      }
       this._syncReticle();
+    },
+
+    _onPointerLockError() {
+      this._pointerLockErrorAt = Date.now();
+      this._pendingLockFromDown = false;
+      if (this._lookComp) {
+        this._lookComp.pointerLocked = false;
+        this._lookComp.mouseDown = false;
+      }
+      this._syncReticle();
+    },
+
+    _onRenderTargetLoaded() {
+      this._bindLookControls();
+      this._bindLockCanvas();
+      this._syncReticle();
+    },
+
+    _findLookControlsEntity() {
+      if (this.data.camera) {
+        const rootEl = this.el.sceneEl || root.document;
+        const camEl = (typeof this.el.querySelector === 'function' && this.el.querySelector(this.data.camera)) ||
+          (rootEl && typeof rootEl.querySelector === 'function' && rootEl.querySelector(this.data.camera));
+        if (camEl && ((camEl.components && camEl.components['look-controls']) || (typeof camEl.hasAttribute === 'function' && camEl.hasAttribute('look-controls')))) {
+          return camEl;
+        }
+      }
+      if (this.el.sceneEl && this.el.sceneEl.camera && this.el.sceneEl.camera.el) {
+        const el = this.el.sceneEl.camera.el;
+        if (el.components && el.components['look-controls']) return el;
+      }
+      const fallback = (typeof this.el.querySelector === 'function' && this.el.querySelector('[look-controls]')) ||
+        (this.el.sceneEl && typeof this.el.sceneEl.querySelector === 'function' && this.el.sceneEl.querySelector('[look-controls]'));
+      return fallback || null;
+    },
+
+    _bindLookControls() {
+      const lookEl = this._findLookControlsEntity();
+      const lc = lookEl && lookEl.components && lookEl.components['look-controls'] ? lookEl.components['look-controls'] : null;
+      if (lc === this._lookComp && lookEl === this._lookEl) return;
+      this._unbindLookControls();
+      if (!lookEl || !lc) return;
+      this._lookEl = lookEl;
+      this._lookComp = lc;
+      if (!lc._awOrigLook) {
+        const origMouseDown = lc.onMouseDown;
+        const origMouseMove = lc.onMouseMove;
+        const origMouseUp = lc.onMouseUp;
+        const origShowGrab = lc.showGrabbingCursor;
+        const origUpdateGrab = lc.updateGrabCursor;
+        lc._awOrigLook = {
+          onMouseDown: origMouseDown,
+          onMouseMove: origMouseMove,
+          onMouseUp: origMouseUp,
+          showGrabbingCursor: origShowGrab,
+          updateGrabCursor: origUpdateGrab
+        };
+        lc.onMouseDown = function (evt) {
+          if (this.data && this.data.pointerLockEnabled) {
+            this.mouseDown = false;
+            return;
+          }
+          return origMouseDown.call(this, evt);
+        }.bind(lc);
+        lc.onMouseMove = function (evt) {
+          if (this.data && this.data.pointerLockEnabled) {
+            const doc = root.document;
+            const canvas = this.el && this.el.sceneEl && this.el.sceneEl.canvas;
+            const locked = Boolean(doc && canvas && (doc.pointerLockElement === canvas || doc.mozPointerLockElement === canvas));
+            this.pointerLocked = locked;
+            this.mouseDown = false;
+            if (!this.data.enabled || !locked) return;
+            const movementX = evt.movementX || evt.mozMovementX || 0;
+            const movementY = evt.movementY || evt.mozMovementY || 0;
+            const direction = this.data.reverseMouseDrag ? 1 : -1;
+            if (this.yawObject) this.yawObject.rotation.y += movementX * 0.002 * direction;
+            if (this.pitchObject) {
+              this.pitchObject.rotation.x += movementY * 0.002 * direction;
+              this.pitchObject.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, this.pitchObject.rotation.x));
+            }
+            return;
+          }
+          return origMouseMove.call(this, evt);
+        }.bind(lc);
+        lc.onMouseUp = function (evt) {
+          if (this.data && this.data.pointerLockEnabled) {
+            this.mouseDown = false;
+            return;
+          }
+          return origMouseUp.call(this, evt);
+        }.bind(lc);
+        lc.showGrabbingCursor = function () {
+          if (this.data && this.data.pointerLockEnabled) return;
+          return origShowGrab.call(this);
+        }.bind(lc);
+        lc.updateGrabCursor = function (enabled) {
+          if (this.data && this.data.pointerLockEnabled) {
+            const c = this.el && this.el.sceneEl && this.el.sceneEl.canvas;
+            if (c && c.classList) c.classList.remove('a-grab-cursor');
+            return;
+          }
+          return origUpdateGrab.call(this, enabled);
+        }.bind(lc);
+        if (typeof lc.removeEventListeners === 'function' && typeof lc.addEventListeners === 'function') {
+          lc.removeEventListeners();
+          lc.addEventListeners();
+        }
+        const canvas = this.el.sceneEl && this.el.sceneEl.canvas;
+        if (canvas && canvas.classList && lc.data && lc.data.pointerLockEnabled) {
+          canvas.classList.remove('a-grab-cursor');
+        }
+      }
+    },
+
+    _unbindLookControls() {
+      const lc = this._lookComp;
+      if (lc && lc._awOrigLook) {
+        if (typeof lc.removeEventListeners === 'function') lc.removeEventListeners();
+        lc.onMouseDown = lc._awOrigLook.onMouseDown;
+        lc.onMouseMove = lc._awOrigLook.onMouseMove;
+        lc.onMouseUp = lc._awOrigLook.onMouseUp;
+        lc.showGrabbingCursor = lc._awOrigLook.showGrabbingCursor;
+        lc.updateGrabCursor = lc._awOrigLook.updateGrabCursor;
+        delete lc._awOrigLook;
+        if (typeof lc.addEventListeners === 'function') lc.addEventListeners();
+      }
+      this._lookEl = null;
+      this._lookComp = null;
+    },
+
+    _bindLockCanvas() {
+      const canvas = this.el.sceneEl && this.el.sceneEl.canvas ? this.el.sceneEl.canvas : null;
+      if (canvas === this._lockCanvas) return;
+      this._unbindLockCanvas();
+      if (!canvas || typeof canvas.addEventListener !== 'function') return;
+      this._lockCanvas = canvas;
+      canvas.addEventListener('pointerdown', this._onCanvasPointerDown);
+      canvas.addEventListener('click', this._onCanvasClick);
+      if (this._lookComp && this._lookComp.data && this._lookComp.data.pointerLockEnabled && canvas.classList) {
+        canvas.classList.remove('a-grab-cursor');
+      }
+    },
+
+    _unbindLockCanvas() {
+      if (this._lockCanvas && typeof this._lockCanvas.removeEventListener === 'function') {
+        this._lockCanvas.removeEventListener('pointerdown', this._onCanvasPointerDown);
+        this._lockCanvas.removeEventListener('click', this._onCanvasClick);
+      }
+      this._lockCanvas = null;
+      this._pendingLockFromDown = false;
+    },
+
+    _canRequestDesktopPointerLock() {
+      if (this._isInXr() || this.isSuspended()) return false;
+      const canvas = this._lockCanvas || (this.el.sceneEl && this.el.sceneEl.canvas);
+      const doc = root.document;
+      if (!canvas || !doc) return false;
+      if (doc.pointerLockElement === canvas || doc.mozPointerLockElement === canvas) return false;
+      if (!this._lookComp) this._bindLookControls();
+      const lc = this._lookComp;
+      if (!lc || !lc.data || !lc.data.enabled || !lc.data.pointerLockEnabled || lc.data.mouseEnabled === false) {
+        return false;
+      }
+      return true;
+    },
+
+    _isUnlockedClickClaimed(evt, phase) {
+      const sceneEl = this.el.sceneEl;
+      if (!sceneEl || typeof sceneEl.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') {
+        return false;
+      }
+      const reqEvt = new CustomEvent('aw-pointer-lock-request', {
+        bubbles: false,
+        cancelable: true,
+        detail: {
+          clientX: evt.clientX,
+          clientY: evt.clientY,
+          target: evt.target,
+          phase
+        }
+      });
+      sceneEl.dispatchEvent(reqEvt);
+      return reqEvt.defaultPrevented;
+    },
+
+    _tryRequestPointerLock(canvas) {
+      if (!canvas) return;
+      const fn = canvas.requestPointerLock || canvas.mozRequestPointerLock;
+      if (typeof fn !== 'function') return;
+      try {
+        const res = fn.call(canvas);
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            this._pointerLockErrorAt = Date.now();
+          });
+        }
+      } catch (_err) {
+        this._pointerLockErrorAt = Date.now();
+      }
+    },
+
+    _onCanvasPointerDown(evt) {
+      this._pendingLockFromDown = false;
+      if (!evt || evt.button !== 0) return;
+      if (evt.pointerType && evt.pointerType !== 'mouse' && evt.pointerType !== 'pen') return;
+      if (evt.target !== this._lockCanvas) return;
+      if (!this._canRequestDesktopPointerLock()) return;
+      if (this._isUnlockedClickClaimed(evt, 'down')) return;
+      this._pendingLockFromDown = true;
+      this._tryRequestPointerLock(this._lockCanvas);
+    },
+
+    _onCanvasClick(evt) {
+      const pending = this._pendingLockFromDown;
+      this._pendingLockFromDown = false;
+      if (!pending || !evt || evt.button !== 0) return;
+      if (evt.target !== this._lockCanvas) return;
+      if (!this._canRequestDesktopPointerLock()) return;
+      if (this._isUnlockedClickClaimed(evt, 'click')) return;
+      this._tryRequestPointerLock(this._lockCanvas);
     },
 
     _ensureReticle() {
@@ -801,12 +1060,26 @@
         if (el) {
           el.style.display = 'block';
           el.setAttribute('data-visible', 'true');
+          this._applyReticleHover();
         }
       } else if (this._reticleEl) {
         this._reticleEl.style.display = 'none';
         this._reticleEl.removeAttribute('data-visible');
         delete this._reticleEl.dataset.hover;
         this._reticleEl.removeAttribute('data-aw-reticle-hover');
+      }
+    },
+
+    _applyReticleHover() {
+      const el = this._reticleEl;
+      if (!el) return;
+      const active = this._reticleHoverSources && this._reticleHoverSources.size > 0;
+      if (active) {
+        el.dataset.hover = '1';
+        el.setAttribute('data-aw-reticle-hover', 'true');
+      } else {
+        delete el.dataset.hover;
+        el.removeAttribute('data-aw-reticle-hover');
       }
     },
 
@@ -827,6 +1100,9 @@
     _onChildAttached() {
       if (!this._leftEl || !this._rightEl) {
         this._bindControllers();
+      }
+      if (!this._lookComp) {
+        this._bindLookControls();
       }
     },
 
@@ -1184,4 +1460,28 @@
       }
     }
   });
+
+  if (root && typeof root === 'object') {
+    root.AWorldsControls = {
+      setReticleHover(sceneEl, source, active) {
+        const sc = sceneEl || (root.document && typeof root.document.querySelector === 'function' ? root.document.querySelector('a-scene') : null);
+        const rig = sc && typeof sc.querySelector === 'function' ? sc.querySelector('[aw-controls]') : null;
+        const comp = rig && rig.components && rig.components['aw-controls'];
+        if (comp && typeof comp.setReticleHover === 'function') {
+          comp.setReticleHover(source, active);
+          return true;
+        }
+        const reticle = root.document && typeof root.document.querySelector === 'function' ? root.document.querySelector('.aw-reticle') : null;
+        if (!reticle) return false;
+        if (active) {
+          reticle.dataset.hover = '1';
+          reticle.setAttribute('data-aw-reticle-hover', 'true');
+        } else {
+          delete reticle.dataset.hover;
+          reticle.removeAttribute('data-aw-reticle-hover');
+        }
+        return true;
+      }
+    };
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

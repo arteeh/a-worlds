@@ -1569,6 +1569,9 @@
       this._glbCache = new Map();
       this._vrProbeCache = new Map();
       this._htmlTitleCache = new Map();
+      this._pendingTitleProbes = new Set();
+      this._titleProbesReady = false;
+      this._titleProbeTicks = 0;
       this._activeFetches = new Set();
       this._gltfLoader = THREE && typeof THREE.GLTFLoader === 'function' ? new THREE.GLTFLoader() : null;
       this._textureLoader = THREE && typeof THREE.TextureLoader === 'function' ? new THREE.TextureLoader() : null;
@@ -1723,6 +1726,7 @@
       this.el.removeEventListener('aw-menu-change', this._onMenuChange);
       this.el.removeEventListener('enter-vr', this._onEnterVR);
       this.el.removeEventListener('exit-vr', this._onExitVR);
+      if (this._pendingTitleProbes) this._pendingTitleProbes.clear();
 
       if (typeof window !== 'undefined') {
         window.removeEventListener('keydown', this._onKeyDown);
@@ -2856,6 +2860,13 @@
     },
 
     tick: function (time, delta) {
+      if (!this._titleProbesReady) {
+        this._titleProbeTicks += 1;
+        if (this._titleProbeTicks >= 2) {
+          this._titleProbesReady = true;
+          this._flushPendingTitleProbes();
+        }
+      }
       const now = Date.now();
       const dt = Math.min(0.1, (delta || 16) / 1000);
       const tSec = (time || 0) * 0.001;
@@ -3502,7 +3513,8 @@
       if (!check.ok) {
         return Promise.resolve(null);
       }
-      const key = check.url;
+      const hashIdx = check.url.indexOf('#');
+      const key = hashIdx >= 0 ? check.url.slice(0, hashIdx) : check.url;
       const now = Date.now();
       const cached = this._htmlTitleCache.get(key);
       if (cached) {
@@ -3607,9 +3619,25 @@
       this._emit('aw-portal-updated', snapshotPortal(portal));
     },
 
+    _flushPendingTitleProbes: function () {
+      if (this._destroyed || !this._pendingTitleProbes || this._pendingTitleProbes.size === 0) return;
+      const ids = Array.from(this._pendingTitleProbes);
+      this._pendingTitleProbes.clear();
+      for (let i = 0; i < ids.length; i++) {
+        const portal = this._portals.get(ids[i]);
+        if (portal && portal.autoTitle) {
+          this._resolvePortalTitle(portal);
+        }
+      }
+    },
+
     _resolvePortalTitle: function (portal) {
       const self = this;
       if (!portal || !portal.autoTitle) return;
+      if (!this._titleProbesReady) {
+        this._pendingTitleProbes.add(portal.id);
+        return;
+      }
       const token = ++portal.titleProbeToken;
       const targetOrigin = portal.origin;
       const targetUrl = portal.url;

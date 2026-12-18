@@ -830,6 +830,9 @@
       this._lookEl = lookEl;
       this._lookComp = lc;
       if (!lc._awOrigLook) {
+        if (typeof lc.removeEventListeners === 'function') {
+          lc.removeEventListeners();
+        }
         const origMouseDown = lc.onMouseDown;
         const origMouseMove = lc.onMouseMove;
         const origMouseUp = lc.onMouseUp;
@@ -888,8 +891,7 @@
           }
           return origUpdateGrab.call(this, enabled);
         }.bind(lc);
-        if (typeof lc.removeEventListeners === 'function' && typeof lc.addEventListeners === 'function') {
-          lc.removeEventListeners();
+        if (typeof lc.addEventListeners === 'function') {
           lc.addEventListeners();
         }
         const canvas = this.el.sceneEl && this.el.sceneEl.canvas;

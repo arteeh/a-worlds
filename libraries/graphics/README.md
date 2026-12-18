@@ -27,9 +27,10 @@ Set `aw-graphics="quality: auto; preserveUnlit: true; toneMapping: none"` for wo
 - `ctrl.setEnvironment(spec)` — generates procedural PMREM IBL + `THREE.LightProbe`.
 - `ctrl.setEnvironmentFromTexture(texture, opts)` — generates PMREM IBL from an equirectangular sky texture.
 - `ctrl.createShadowRig(spec)` — creates a soft directional shadow light with optional light-space texel-snapped `followTarget`.
-- `ctrl.createMaterial(spec)` — creates a tier-aware `MeshPhysicalMaterial` (with optional `parallax: { heightMap, scale, maxDist, selfShadow, lightDir }`).
+- `ctrl.createMaterial(spec)` — creates a tier-aware `MeshPhysicalMaterial` with optional `parallax: { heightMap, scale, maxDist, selfShadow, lightDir }` (using explicit `textureGrad` screen-space derivatives computed in uniform control flow to prevent mipmap discontinuity bands across distances) and optional `detail: { map, normalMap, worldScale, colorStrength, roughnessStrength, normalStrength }` for world-space micro-grain relief.
 - `ctrl.createWaterMaterial(opts)` — creates physical rippling clearcoat water.
 - `ctrl.registerAnisotropy(target)`, `ctrl.registerVolumetric(obj, opacity)`, `ctrl.registerParticles(obj, fullCount)` — registers assets for live tier scaling.
+- `ctrl.registerDynamicShadowCaster(target)` / `ctrl.unregisterDynamicShadowCaster(target)` — tracks animated `Object3D` or `InstancedMesh` shadow casters (accepting a single object or an array) so throttled real-time shadow maps refresh automatically whenever registered meshes move or rotate, even while the visitor stands still.
 - `ctrl.onChange((preset, ctrl) => ...)` — subscribes to live quality tier changes (also emits `aw-graphics-change` on `<a-scene>`).
 - `AWorldsGraphics.createNormalMapFromCanvas(canvas, strength, repeat)` — generates a tangent-space Sobel normal map from any procedural height canvas.
 - `AWorldsGraphics.createInstanceBatcher()` / `AWorldsGraphics.createContactShadowBatch(opts)` — batches repeated static geometry and grounding contact shadows into minimal `THREE.InstancedMesh` draw calls.

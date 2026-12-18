@@ -729,6 +729,120 @@
     };
   }
 
+  function attachDetailToMaterial(material, opts) {
+    if (!material || !opts || (!opts.map && !opts.normalMap)) return material;
+    const hasMap = Boolean(opts.map);
+    const hasNorm = Boolean(opts.normalMap);
+    const uniforms = {
+      uAwDetailScale: { value: Number.isFinite(opts.worldScale) ? opts.worldScale : 0.85 },
+      uAwDetailColor: { value: Number.isFinite(opts.colorStrength) ? opts.colorStrength : 0.24 },
+      uAwDetailRough: { value: Number.isFinite(opts.roughnessStrength) ? opts.roughnessStrength : 0.2 },
+      uAwDetailNormal: { value: Number.isFinite(opts.normalStrength) ? opts.normalStrength : 0.45 }
+    };
+    if (hasMap) uniforms.uAwDetailMap = { value: opts.map };
+    if (hasNorm) uniforms.uAwDetailNormalMap = { value: opts.normalMap };
+
+    const prevCompile = material.onBeforeCompile;
+    const prevKey = typeof material.customProgramCacheKey === 'function'
+      ? material.customProgramCacheKey.bind(material)
+      : null;
+
+    material.customProgramCacheKey = function () {
+      const k = prevKey ? prevKey() : '';
+      return `${k}|aw_detail_v1_${hasMap ? 1 : 0}_${hasNorm ? 1 : 0}`;
+    };
+
+    material.onBeforeCompile = function (shader, renderer) {
+      if (typeof prevCompile === 'function') prevCompile.call(material, shader, renderer);
+      Object.assign(shader.uniforms, uniforms);
+
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          [
+            '#include <common>',
+            'varying vec3 vAwDetailWorldPos;',
+            'varying vec3 vAwDetailTanX;',
+            'varying vec3 vAwDetailTanZ;'
+          ].join('\n')
+        )
+        .replace(
+          '#include <begin_vertex>',
+          [
+            '#include <begin_vertex>',
+            'vAwDetailWorldPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;',
+            'vAwDetailTanX = normalize( ( viewMatrix * vec4( 1.0, 0.0, 0.0, 0.0 ) ).xyz );',
+            'vAwDetailTanZ = normalize( ( viewMatrix * vec4( 0.0, 0.0, 1.0, 0.0 ) ).xyz );'
+          ].join('\n')
+        );
+
+      const fragPars = [
+        '#include <common>',
+        'uniform float uAwDetailScale;',
+        'uniform float uAwDetailColor;',
+        'uniform float uAwDetailRough;',
+        'uniform float uAwDetailNormal;',
+        'varying vec3 vAwDetailWorldPos;',
+        'varying vec3 vAwDetailTanX;',
+        'varying vec3 vAwDetailTanZ;'
+      ];
+      if (hasMap) fragPars.push('uniform sampler2D uAwDetailMap;');
+      if (hasNorm) fragPars.push('uniform sampler2D uAwDetailNormalMap;');
+
+      const mapBlock = [
+        '#include <map_fragment>',
+        'vec2 awDetailUv = vAwDetailWorldPos.xz * uAwDetailScale;'
+      ];
+      if (hasMap) {
+        mapBlock.push(
+          'vec4 awDetailSample = texture2D( uAwDetailMap, awDetailUv );',
+          'diffuseColor.rgb *= clamp( 1.0 + ( awDetailSample.r - 0.5 ) * uAwDetailColor, 0.5, 1.5 );'
+        );
+      }
+
+      let frag = shader.fragmentShader
+        .replace('#include <common>', fragPars.join('\n'))
+        .replace('#include <map_fragment>', mapBlock.join('\n'));
+
+      if (hasMap) {
+        frag = frag.replace(
+          '#include <roughnessmap_fragment>',
+          [
+            '#include <roughnessmap_fragment>',
+            'roughnessFactor = clamp( roughnessFactor + ( awDetailSample.g - 0.5 ) * uAwDetailRough, 0.06, 0.98 );'
+          ].join('\n')
+        );
+      }
+
+      if (hasNorm) {
+        frag = frag
+          .replace(
+            '#include <normal_fragment_maps>',
+            [
+              '#include <normal_fragment_maps>',
+              'vec3 awDetailN = texture2D( uAwDetailNormalMap, awDetailUv ).xyz * 2.0 - 1.0;',
+              'vec3 awDetailPerturb = ( normalize( vAwDetailTanX ) * awDetailN.x + normalize( vAwDetailTanZ ) * awDetailN.y ) * uAwDetailNormal;',
+              'normal = normalize( normal + awDetailPerturb );'
+            ].join('\n')
+          )
+          .replace(
+            '#include <clearcoat_normal_fragment_maps>',
+            [
+              '#include <clearcoat_normal_fragment_maps>',
+              '#ifdef USE_CLEARCOAT',
+              '  clearcoatNormal = normalize( clearcoatNormal + awDetailPerturb * 0.45 );',
+              '#endif'
+            ].join('\n')
+          );
+      }
+
+      shader.fragmentShader = frag;
+    };
+
+    material.needsUpdate = true;
+    return material;
+  }
+
   function attachParallaxToMaterial(material, opts, controller) {
     if (!material || !opts || !opts.heightMap) return material;
     const baseScale = Number.isFinite(opts.scale) ? opts.scale : 0.032;
@@ -763,7 +877,7 @@
 
     material.customProgramCacheKey = function () {
       const k = prevKey ? prevKey() : '';
-      return `${k}|aw_pom_v1`;
+      return `${k}|aw_pom_v2`;
     };
 
     material.onBeforeCompile = function (shader, renderer) {
@@ -777,60 +891,66 @@
         'uniform float uAwPomMaxDist;',
         'uniform float uAwPomSelfShadow;',
         'uniform vec3 uAwPomLightDir;',
-        'vec2 awComputePom(vec2 baseUv, vec3 viewPos, out float pomShade) {',
+        'vec4 awTexGrad(sampler2D tex, vec2 uv, vec2 dx, vec2 dy) {',
+        '#if __VERSION__ >= 300',
+        '  return textureGrad(tex, uv, dx, dy);',
+        '#else',
+        '  return texture2D(tex, uv);',
+        '#endif',
+        '}',
+        'vec2 awComputePom(vec2 baseUv, vec2 uvDx, vec2 uvDy, vec3 viewPos, out float pomShade) {',
         '  pomShade = 1.0;',
+        '  vec3 p = -viewPos;',
+        '  vec3 q0 = dFdx(p);',
+        '  vec3 q1 = dFdy(p);',
         '  if (uAwPomScale <= 0.0001 || uAwPomSteps < 1.0) return baseUv;',
         '  float dist = length(viewPos);',
         '  float fade = 1.0 - smoothstep(uAwPomMaxDist * 0.55, uAwPomMaxDist, dist);',
         '  if (fade <= 0.001) return baseUv;',
-        '  vec3 p = -viewPos;',
-        '  vec3 q0 = dFdx(p);',
-        '  vec3 q1 = dFdy(p);',
-        '  vec2 st0 = dFdx(baseUv);',
-        '  vec2 st1 = dFdy(baseUv);',
         '  vec3 gN = normalize(cross(q0, q1));',
         '  vec3 V = normalize(viewPos);',
         '  if (dot(gN, V) < 0.0) gN = -gN;',
         '  vec3 q1p = cross(q1, gN);',
         '  vec3 q0p = cross(gN, q0);',
-        '  vec3 T = q1p * st0.x + q0p * st1.x;',
-        '  vec3 B = q1p * st0.y + q0p * st1.y;',
+        '  vec3 T = q1p * uvDx.x + q0p * uvDy.x;',
+        '  vec3 B = q1p * uvDx.y + q0p * uvDy.y;',
         '  float det = max(dot(T, T), dot(B, B));',
         '  if (det <= 1e-10) return baseUv;',
         '  float invScale = inversesqrt(det);',
         '  T *= invScale;',
         '  B *= invScale;',
         '  vec3 viewTS = vec3(dot(V, T), dot(V, B), max(0.18, dot(V, gN)));',
-        '  float layerCount = mix(uAwPomSteps, max(4.0, uAwPomSteps * 0.45), abs(viewTS.z));',
+        '  float minLayers = min(uAwPomSteps, 8.0);',
+        '  float layerCount = mix(uAwPomSteps, minLayers, abs(viewTS.z));',
         '  float layerDepth = 1.0 / layerCount;',
         '  float curLayer = 0.0;',
         '  vec2 deltaUv = (viewTS.xy / (viewTS.z + 0.18)) * (uAwPomScale * fade) / layerCount;',
         '  vec2 curUv = baseUv;',
-        '  float curH = 1.0 - texture2D(uAwPomMap, curUv).r;',
+        '  float curH = 1.0 - awTexGrad(uAwPomMap, curUv, uvDx, uvDy).r;',
         '  for (int i = 0; i < 16; i++) {',
         '    if (float(i) >= layerCount || curLayer >= curH) break;',
         '    curUv -= deltaUv;',
-        '    curH = 1.0 - texture2D(uAwPomMap, curUv).r;',
+        '    curH = 1.0 - awTexGrad(uAwPomMap, curUv, uvDx, uvDy).r;',
         '    curLayer += layerDepth;',
         '  }',
         '  vec2 prevUv = curUv + deltaUv;',
         '  float afterD = curH - curLayer;',
-        '  float beforeD = (1.0 - texture2D(uAwPomMap, prevUv).r) - (curLayer - layerDepth);',
+        '  float beforeD = (1.0 - awTexGrad(uAwPomMap, prevUv, uvDx, uvDy).r) - (curLayer - layerDepth);',
         '  float weight = clamp(afterD / max(0.0001, afterD - beforeD), 0.0, 1.0);',
         '  vec2 finalUv = mix(curUv, prevUv, weight);',
         '  if (uAwPomSelfShadow > 0.005) {',
         '    vec3 lightV = normalize((viewMatrix * vec4(uAwPomLightDir, 0.0)).xyz);',
         '    vec3 lightTS = vec3(dot(lightV, T), dot(lightV, B), dot(lightV, gN));',
         '    if (lightTS.z > 0.08) {',
-        '      float baseH = texture2D(uAwPomMap, finalUv).r;',
-        '      vec2 stepL = (lightTS.xy / max(0.25, lightTS.z)) * (uAwPomScale * fade * 0.85) / 4.0;',
+        '      float baseH = awTexGrad(uAwPomMap, finalUv, uvDx, uvDy).r;',
+        '      vec2 stepL = (lightTS.xy / max(0.25, lightTS.z)) * (uAwPomScale * fade * 0.9) / 4.0;',
         '      float occ = 0.0;',
         '      for (int s = 1; s <= 4; s++) {',
         '        float fi = float(s) * 0.25;',
-        '        float shH = texture2D(uAwPomMap, finalUv + stepL * float(s)).r;',
-        '        occ = max(occ, (shH - baseH - fi * 0.35) * (1.0 - fi * 0.45));',
+        '        float shH = awTexGrad(uAwPomMap, finalUv + stepL * float(s), uvDx, uvDy).r;',
+        '        occ = max(occ, (shH - baseH - fi * 0.3) * (1.0 - fi * 0.42));',
         '      }',
-        '      pomShade = 1.0 - clamp(occ * 2.2, 0.0, 1.0) * uAwPomSelfShadow * fade;',
+        '      pomShade = 1.0 - clamp(occ * 2.3, 0.0, 1.0) * uAwPomSelfShadow * fade;',
         '    }',
         '  }',
         '  return finalUv;',
@@ -844,16 +964,19 @@
           [
             'float awPomShadow = 1.0;',
             '#if defined( USE_MAP )',
-            '  vec2 awPomUv = awComputePom( vMapUv, vViewPosition, awPomShadow );',
+            '  vec2 awPomBaseUv = vMapUv;',
             '#elif defined( USE_NORMALMAP )',
-            '  vec2 awPomUv = awComputePom( vNormalMapUv, vViewPosition, awPomShadow );',
+            '  vec2 awPomBaseUv = vNormalMapUv;',
             '#elif defined( USE_BUMPMAP )',
-            '  vec2 awPomUv = awComputePom( vBumpMapUv, vViewPosition, awPomShadow );',
+            '  vec2 awPomBaseUv = vBumpMapUv;',
             '#else',
-            '  vec2 awPomUv = vec2( 0.0 );',
+            '  vec2 awPomBaseUv = vec2( 0.0 );',
             '#endif',
+            'vec2 awPomUvDx = dFdx( awPomBaseUv );',
+            'vec2 awPomUvDy = dFdy( awPomBaseUv );',
+            'vec2 awPomUv = awComputePom( awPomBaseUv, awPomUvDx, awPomUvDy, vViewPosition, awPomShadow );',
             '#ifdef USE_MAP',
-            '  vec4 sampledDiffuseColor = texture2D( map, awPomUv );',
+            '  vec4 sampledDiffuseColor = awTexGrad( map, awPomUv, awPomUvDx, awPomUvDy );',
             '  #ifdef DECODE_VIDEO_TEXTURE',
             '    sampledDiffuseColor = sRGBTransferEOTF( sampledDiffuseColor );',
             '  #endif',
@@ -866,7 +989,7 @@
           [
             'float roughnessFactor = roughness;',
             '#ifdef USE_ROUGHNESSMAP',
-            '  vec4 texelRoughness = texture2D( roughnessMap, awPomUv );',
+            '  vec4 texelRoughness = awTexGrad( roughnessMap, awPomUv, awPomUvDx, awPomUvDy );',
             '  roughnessFactor *= texelRoughness.g;',
             '#endif'
           ].join('\n')
@@ -876,7 +999,7 @@
           [
             'float metalnessFactor = metalness;',
             '#ifdef USE_METALNESSMAP',
-            '  vec4 texelMetalness = texture2D( metalnessMap, awPomUv );',
+            '  vec4 texelMetalness = awTexGrad( metalnessMap, awPomUv, awPomUvDx, awPomUvDy );',
             '  metalnessFactor *= texelMetalness.b;',
             '#endif'
           ].join('\n')
@@ -885,7 +1008,7 @@
           '#include <normal_fragment_maps>',
           [
             '#ifdef USE_NORMALMAP_OBJECTSPACE',
-            '  normal = texture2D( normalMap, awPomUv ).xyz * 2.0 - 1.0;',
+            '  normal = awTexGrad( normalMap, awPomUv, awPomUvDx, awPomUvDy ).xyz * 2.0 - 1.0;',
             '  #ifdef FLIP_SIDED',
             '    normal = - normal;',
             '  #endif',
@@ -894,7 +1017,7 @@
             '  #endif',
             '  normal = normalize( normalMatrix * normal );',
             '#elif defined( USE_NORMALMAP_TANGENTSPACE )',
-            '  vec3 mapN = texture2D( normalMap, awPomUv ).xyz * 2.0 - 1.0;',
+            '  vec3 mapN = awTexGrad( normalMap, awPomUv, awPomUvDx, awPomUvDy ).xyz * 2.0 - 1.0;',
             '  #if defined( USE_PACKED_NORMALMAP )',
             '    mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );',
             '  #endif',
@@ -1069,6 +1192,7 @@
     const volumetrics = [];
     const particleEntries = [];
     const animatedTimes = [];
+    const dynamicShadowCasters = [];
 
     const tmpPos = new THREE.Vector3();
     const tmpLightSpace = new THREE.Vector3();
@@ -1543,6 +1667,8 @@
       }
       const parallax = s.parallax || null;
       delete s.parallax;
+      const detail = s.detail || null;
+      delete s.detail;
 
       const fullPhysical = {
         clearcoat: Number.isFinite(s.clearcoat) ? s.clearcoat : 0,
@@ -1561,6 +1687,11 @@
         if (mat[key] && mat[key].isTexture) registerTexture(mat[key]);
       }
 
+      if (detail && (detail.map || detail.normalMap)) {
+        if (detail.map && detail.map.isTexture) registerTexture(detail.map);
+        if (detail.normalMap && detail.normalMap.isTexture) registerTexture(detail.normalMap);
+        attachDetailToMaterial(mat, detail);
+      }
       if (parallax && parallax.heightMap) {
         registerTexture(parallax.heightMap);
         attachParallaxToMaterial(mat, parallax, api);
@@ -1578,6 +1709,43 @@
       volumetrics.push({ object, baseOpacity: op });
       applyVolumetricsTier();
       return object;
+    }
+
+    function registerDynamicShadowCaster(target) {
+      if (!target) return target;
+      if (Array.isArray(target)) {
+        for (let i = 0; i < target.length; i += 1) registerDynamicShadowCaster(target[i]);
+        return target;
+      }
+      const obj = target.object3D ? target.object3D : target;
+      if (!obj || typeof obj.updateWorldMatrix !== 'function') return target;
+      for (let i = 0; i < dynamicShadowCasters.length; i += 1) {
+        if (dynamicShadowCasters[i].object === obj) return target;
+      }
+      dynamicShadowCasters.push({
+        object: obj,
+        elements: new Float32Array(16),
+        initialized: false,
+        instanceVersion: -1
+      });
+      shadowDirty = true;
+      return target;
+    }
+
+    function unregisterDynamicShadowCaster(target) {
+      if (!target) return;
+      if (Array.isArray(target)) {
+        for (let i = 0; i < target.length; i += 1) unregisterDynamicShadowCaster(target[i]);
+        return;
+      }
+      const obj = target.object3D ? target.object3D : target;
+      if (!obj) return;
+      for (let i = dynamicShadowCasters.length - 1; i >= 0; i -= 1) {
+        if (dynamicShadowCasters[i].object === obj) {
+          dynamicShadowCasters.splice(i, 1);
+          shadowDirty = true;
+        }
+      }
     }
 
     function registerParticles(object, fullCount) {
@@ -1669,6 +1837,37 @@
               shadowDirty = true;
             }
           }
+          for (let i = 0; i < dynamicShadowCasters.length; i += 1) {
+            const entry = dynamicShadowCasters[i];
+            const obj = entry.object;
+            if (!obj || !obj.visible) continue;
+            if (obj.isInstancedMesh && obj.instanceMatrix) {
+              const ver = obj.instanceMatrix.version;
+              if (!entry.initialized || entry.instanceVersion !== ver) {
+                entry.instanceVersion = ver;
+                shadowDirty = true;
+              }
+            }
+            obj.updateWorldMatrix(true, false);
+            const cur = obj.matrixWorld.elements;
+            if (!entry.initialized) {
+              entry.elements.set(cur);
+              entry.initialized = true;
+              shadowDirty = true;
+            } else {
+              let changed = false;
+              for (let m = 0; m < 16; m += 1) {
+                if (Math.abs(cur[m] - entry.elements[m]) > 1e-4) {
+                  changed = true;
+                  break;
+                }
+              }
+              if (changed) {
+                entry.elements.set(cur);
+                shadowDirty = true;
+              }
+            }
+          }
           const minInterval = currentPreset.shadowMapSize >= 4096 ? 40 : 25;
           if (shadowDirty && now - lastShadowRefreshMs >= minInterval) {
             renderer.shadowMap.needsUpdate = true;
@@ -1730,6 +1929,7 @@
         }
       }
       shadowRigs.length = 0;
+      dynamicShadowCasters.length = 0;
       listeners.clear();
     }
 
@@ -1770,6 +1970,8 @@
       registerTexture,
       registerVolumetric,
       registerParticles,
+      registerDynamicShadowCaster,
+      unregisterDynamicShadowCaster,
       applyShadowFlags,
       refreshMirrors,
       setParallaxSuspended,

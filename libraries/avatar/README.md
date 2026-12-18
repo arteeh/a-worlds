@@ -54,9 +54,10 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 | `firstPersonOnlyLayer` | `int` | `11` | Three.js layer assigned to VRM `firstPersonOnly` geometry. |
 | `trackHands` | `string` | `'auto'` | `'auto'` (WebXR tracked controllers), `'always'` (always solve arms to `#left`/`#right`), or `'never'` (idle pose). |
 | `idleAnimation` | `boolean` | `true` | Subtle breathing and relaxed desktop arm pose when hands are not tracked. |
-| `walkCycle` | `boolean` | `true` | Procedural leg stride and arm swing driven by `#rig` movement. |
+| `walkCycle` | `boolean` | `true` | Directional biomechanics-driven procedural locomotion (stride coupled to velocity and leg length, asymmetric stance/swing, heel-strike/toe-off ankle & toe articulation, pelvis weight shift, contrapposto torso counter-rotation, turn-in-place stepping, jump/airborne tuck, landing bounce, and natural elbow-bent arm swing). |
 | `headOffset` | `vec3` | `0 0 0.20` | First-person body offset relative to the eyes (positive Z behind gaze when `firstPersonHide` is `true`); third-person/remote avatars (`firstPersonHide: false`) align directly to their measured eye offset, and guests follow the camera exactly. |
 | `springBone` | `boolean` | `true` | Simulates VRM 1.0 `VRMC_springBone` (with sphere, capsule, extended inside-sphere/capsule and plane colliders) and VRM 0.x `secondaryAnimation` hair/cloth physics locally via frame-rate-independent Verlet integration. |
+| `fbt` | `boolean` | `true` | Out-of-the-box Full-Body Tracking (FBT) supporting SteamVR / OpenXR `XRSession.inputSources` trackers (Vive, Tundra, SlimeVR), WebXR Body Tracking (`frame.body`), external programmatic trackers, and remote multiplayer FBT poses. |
 
 **Methods** (`rigEl.components['aw-avatar']`):
 - `load(url)` — load a new GLB/VRM URL (cancels stale in-flight loads and disposes the previous model).
@@ -74,7 +75,14 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 - `setHandGesture(side, gesture)` / `setFingerCurls(side, curls)` — drives left/right/both hand gestures (`open`, `fist`, `point`, `peace`, `thumbsUp`, `rockOn`, `neutral`) or per-finger curl values (`0..1`) when WebXR `XRHand` / controller buttons are not active.
 - `getFingerBoneCount()` / `getHandState()` — returns the bound finger bone count (`0..30`) and live per-hand gesture, input source (`xr-hand` | `gamepad` | `gesture`), and curl values.
 - `getToggles()` / `setToggle(id, visible)` / `getToggleBitmask()` / `applyToggleBitmask(mask)` — inspects and toggles discovered non-humanoid accessories (`Toggle_*`, `Prop_*`, `Accessory_*`, or separate non-primary meshes, up to 16) without disturbing first-person layer rules.
-- `getState()` — returns `{ format, isFallback, scale, eyeHeight, trackedLeft, trackedRight, bones, fingerBoneCount, animationTrackCount, toggleCount, springJointCount, springActiveJointCount, mtoonMaterialCount, mtoonOutlineCount, expressionCount, lookAtType, activeExpression }`.
+- `setFbtEnabled(enabled)` — dynamically enables or disables full-body tracking and emits `aw-avatar-fbt-change`.
+- `getFbtStatus()` — returns `{ enabled, active, source, calibrated, roles, trackerCount }` where `source` is `none | xr-trackers | xr-body | external | remote`.
+- `calibrateFbt()` — re-classifies active trackers assuming the user is standing upright facing forward, captures exact per-tracker orientation offsets and foot floor-height offsets, and emits `aw-avatar-fbt-change`.
+- `clearFbtCalibration()` — clears locked tracker bindings and calibration offsets so auto-classification runs fresh.
+- `setExternalTrackers(map | null)` — supplies rig-local tracker poses (`{ hips?, leftFoot?, rightFoot?, chest?, leftKnee?, rightKnee?, leftElbow?, rightElbow? }`, each `{ position, quaternion?, raw? }`) for bridges, IWER, or testing.
+- `setRemoteFbt(fbData | null)` — applies compact rig-local FBT wire poses (`{ hp?, lf?, rf?, ch?, lk?, rk?, le?, re? }`) from `presence.js` for remote peers.
+- `getFbtPose()` — returns a compact rig-local FBT snapshot (or `null` when FBT is inactive) ready for multiplayer sync.
+- `getState()` — returns `{ format, isFallback, scale, eyeHeight, trackedLeft, trackedRight, bones, fingerBoneCount, animationTrackCount, toggleCount, springJointCount, springActiveJointCount, mtoonMaterialCount, mtoonOutlineCount, expressionCount, lookAtType, activeExpression, fbtActive, fbtSource, fbtRoles }`.
 
 **Shared module API** (`window.AWorldsAvatar`):
 - `isMirrorRendering()` / `setMirrorRendering(active)` — shared re-entrancy guard used by `aw-mirror` and `aw-avatar-stand` so mirrors never recursively render inside each other.
@@ -91,6 +99,30 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 - `aw-avatar-fallback` — `{ src, reason }` (emitted before activating the robot fallback on load error or non-humanoid asset)
 - `aw-avatar-gesture` — `{ side, gesture, curls }` (emitted when explicit hand gestures or curls change)
 - `aw-avatar-toggle` — `{ id, visible, bitmask }` (emitted when an accessory prop toggle changes)
+- `aw-avatar-fbt-change` — `{ enabled, active, source, calibrated, roles, trackerCount }` (emitted when FBT activation, tracker roles, source, or calibration changes)
+
+
+## Natural procedural locomotion
+
+When `walkCycle` is enabled and feet are not driven by full-body trackers, `aw-avatar` computes smoothed world-space velocity from both rig locomotion (WASD/thumbstick) and physical room-scale HMD movement, projecting it into the avatar's body-local forward/right frame:
+
+- **Ground-coupled directional stride:** Stride length and phase cadence scale with physical leg length and speed so stance feet travel backward at ground speed without ice-skating. Strides follow the actual travel vector (forward, backward, diagonal, and left/right strafing) with lateral anti-clipping clamps so legs never cross during strafing.
+- **Asymmetric stance/swing & articulation:** Each leg follows a continuous 55% stance / 45% swing cycle with heel-strike dorsiflexion, flat mid-stance, toe-off plantarflexion, optional `leftToes`/`rightToes` counter-bend, and smooth swing clearance. Stopping smoothly settles airborne feet back into neutral double-support instead of freezing mid-stride.
+- **Pelvis, torso, & arm biomechanics:** Includes lateral weight shift toward the planted stance foot, smooth double-frequency vertical bounce, pelvic obliquity, contrapposto hip yaw with opposite chest counter-rotation, forward speed lean, and opposite-phase untracked arm swing with natural elbow bend (muted during side-strafing).
+- **Turn-in-place & airborne poses:** Significant yaw turns while standing trigger subtle alternating step adjustments; jumping/falling pauses gait in a relaxed staggered knee-tuck pose and triggers a damped landing knee compression on touchdown.
+
+## Out-of-the-box Full-Body Tracking (FBT)
+
+`fbt` is enabled by default so VRChat-style multi-tracker setups work automatically with zero manual configuration:
+
+1. **SteamVR / OpenXR trackers (`XRSession.inputSources`):** Automatically detects Vive Trackers, Tundra Trackers, SlimeVR OpenXR bridges, and generic trackers (`handedness === 'none'` or tracker-matching `profiles`). Trackers with explicit role profiles are bound directly; unlabeled generic trackers are spatially classified relative to the HMD into `hips`, `leftFoot`, `rightFoot`, `chest`, `leftKnee`, `rightKnee`, `leftElbow`, and `rightElbow` and locked by `inputSource` reference so crouching, sitting, lying down, or high kicks never swap roles.
+2. **Zero-config orientation alignment & explicit calibration:** On initial binding while standing upright, each tracker automatically computes a rotational alignment offset so sideways- or upside-down-mounted trackers immediately orient cleanly. Calling `calibrateFbt()` while standing upright re-classifies all active trackers and captures exact orientation and foot floor-height offsets.
+3. **WebXR Body Tracking (`frame.body`):** Automatically reads standard `XRBodySpace` joints (`hips`, `chest`/`spine-upper`, `left-foot-ankle`, `right-foot-ankle`, `left-leg-lower`, `right-leg-lower`, `left-arm-lower`, `right-arm-lower`) when exposed by the browser/runtime.
+4. **Full-body IK & hybrid graceful degradation:**
+   - **6-point (HMD + hands + hips + 2 feet):** Full 6DoF pelvis driving smooth spine-to-HMD bending, 2-bone leg IK to tracked feet with calibrated 3D foot orientation and anti-flip VRIK knee poles (preventing knee inversion during sitting, squatting, or high kicks).
+   - **8–11-point (+ chest / knees / elbows):** Direct chest orientation and tracked knee/elbow IK pole overrides.
+   - **4-point (hips only) & 5-point (feet only):** Hybrid modes pairing tracked hips with procedural stepping legs, or tracked feet with inferred pelvis height and yaw.
+   - Standing eye-height auto-scaling locks while VR/FBT is active so sitting or crouching never shrinks the avatar.
 
 ### `aw-mirror` (attach to any positioned `<a-entity>`)
 

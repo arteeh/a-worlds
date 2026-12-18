@@ -255,6 +255,42 @@
     return out;
   }
 
+  const FBT_TUPLE7_KEYS = ['hp', 'lf', 'rf', 'ch'];
+  const FBT_POS3_KEYS = ['lk', 'rk', 'le', 're'];
+
+  function validatePos3Tuple(arr, maxXZ, minY, maxY) {
+    if (!Array.isArray(arr) || arr.length !== 3) return null;
+    for (let i = 0; i < 3; i++) {
+      if (typeof arr[i] !== 'number' || !Number.isFinite(arr[i])) return null;
+    }
+    if (Math.abs(arr[0]) > maxXZ || arr[1] < minY || arr[1] > maxY || Math.abs(arr[2]) > maxXZ) return null;
+    return [arr[0], arr[1], arr[2]];
+  }
+
+  function validateFbtPayload(raw) {
+    if (raw === undefined || raw === null) return { ok: true, value: null };
+    if (typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, value: null };
+    const out = {};
+    let count = 0;
+    for (let i = 0; i < FBT_TUPLE7_KEYS.length; i++) {
+      const k = FBT_TUPLE7_KEYS[i];
+      if (raw[k] === undefined || raw[k] === null) continue;
+      const v = validatePoseTuple(raw[k], 2.5, -0.5, 3.0);
+      if (!v) return { ok: false, value: null };
+      out[k] = v;
+      count++;
+    }
+    for (let i = 0; i < FBT_POS3_KEYS.length; i++) {
+      const k = FBT_POS3_KEYS[i];
+      if (raw[k] === undefined || raw[k] === null) continue;
+      const v = validatePos3Tuple(raw[k], 2.5, -0.5, 3.0);
+      if (!v) return { ok: false, value: null };
+      out[k] = v;
+      count++;
+    }
+    return { ok: true, value: count > 0 ? out : null };
+  }
+
   function validatePosePayload(data) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
     const r = validatePoseTuple(data.r, 500, -500, 500);
@@ -282,7 +318,9 @@
       if (typeof data.tg !== 'number' || !Number.isInteger(data.tg) || data.tg < 0 || data.tg > 65535) return null;
       tg = data.tg;
     }
-    return { r, h, l, rt, ex: exRes.value, hc, tg };
+    const fbRes = validateFbtPayload(data.fb);
+    if (!fbRes.ok) return null;
+    return { r, h, l, rt, ex: exRes.value, hc, tg, fb: fbRes.value };
   }
 
   function roundPos(n) { return Math.round(n * 1000) / 1000; }
@@ -313,6 +351,105 @@
     return false;
   }
 
+  function pos3Changed(a, b) {
+    if (!a && !b) return false;
+    if (!a || !b) return true;
+    const dx = a[0] - b[0];
+    const dy = a[1] - b[1];
+    const dz = a[2] - b[2];
+    return dx * dx + dy * dy + dz * dz > 4e-6;
+  }
+
+  function fbtChanged(a, b) {
+    if (!a && !b) return false;
+    if (!a || !b) return true;
+    for (let i = 0; i < FBT_TUPLE7_KEYS.length; i++) {
+      const k = FBT_TUPLE7_KEYS[i];
+      if (tupleChanged(a[k], b[k])) return true;
+    }
+    for (let i = 0; i < FBT_POS3_KEYS.length; i++) {
+      const k = FBT_POS3_KEYS[i];
+      if (pos3Changed(a[k], b[k])) return true;
+    }
+    return false;
+  }
+
+  function cloneFbt(fb) {
+    if (!fb) return null;
+    const out = {};
+    for (let i = 0; i < FBT_TUPLE7_KEYS.length; i++) {
+      const k = FBT_TUPLE7_KEYS[i];
+      if (fb[k]) out[k] = fb[k].slice();
+    }
+    for (let i = 0; i < FBT_POS3_KEYS.length; i++) {
+      const k = FBT_POS3_KEYS[i];
+      if (fb[k]) out[k] = fb[k].slice();
+    }
+    return out;
+  }
+
+  function lerpFbtInto(current, target, alpha, snap, THREE_LIB) {
+    if (!target) return null;
+    if (!current || snap) return cloneFbt(target);
+    const out = {};
+    for (let i = 0; i < FBT_TUPLE7_KEYS.length; i++) {
+      const k = FBT_TUPLE7_KEYS[i];
+      const t = target[k];
+      if (!t) continue;
+      const c = current[k];
+      if (!c) {
+        out[k] = t.slice();
+        continue;
+      }
+      const dx = t[0] - c[0];
+      const dy = t[1] - c[1];
+      const dz = t[2] - c[2];
+      if (dx * dx + dy * dy + dz * dz > TELEPORT_SNAP_SQ) {
+        out[k] = t.slice();
+        continue;
+      }
+      const nx = c[0] + dx * alpha;
+      const ny = c[1] + dy * alpha;
+      const nz = c[2] + dz * alpha;
+      if (THREE_LIB && THREE_LIB.Quaternion) {
+        const cq = lerpFbtInto._cq || (lerpFbtInto._cq = new THREE_LIB.Quaternion());
+        const tq = lerpFbtInto._tq || (lerpFbtInto._tq = new THREE_LIB.Quaternion());
+        cq.set(c[3], c[4], c[5], c[6]);
+        tq.set(t[3], t[4], t[5], t[6]);
+        cq.slerp(tq, alpha);
+        out[k] = [nx, ny, nz, cq.x, cq.y, cq.z, cq.w];
+      } else {
+        const dot = c[3] * t[3] + c[4] * t[4] + c[5] * t[5] + c[6] * t[6];
+        const s = dot < 0 ? -1 : 1;
+        const qx = c[3] + (s * t[3] - c[3]) * alpha;
+        const qy = c[4] + (s * t[4] - c[4]) * alpha;
+        const qz = c[5] + (s * t[5] - c[5]) * alpha;
+        const qw = c[6] + (s * t[6] - c[6]) * alpha;
+        const inv = 1 / (Math.hypot(qx, qy, qz, qw) || 1);
+        out[k] = [nx, ny, nz, qx * inv, qy * inv, qz * inv, qw * inv];
+      }
+    }
+    for (let i = 0; i < FBT_POS3_KEYS.length; i++) {
+      const k = FBT_POS3_KEYS[i];
+      const t = target[k];
+      if (!t) continue;
+      const c = current[k];
+      if (!c) {
+        out[k] = t.slice();
+        continue;
+      }
+      const dx = t[0] - c[0];
+      const dy = t[1] - c[1];
+      const dz = t[2] - c[2];
+      if (dx * dx + dy * dy + dz * dz > TELEPORT_SNAP_SQ) {
+        out[k] = t.slice();
+        continue;
+      }
+      out[k] = [c[0] + dx * alpha, c[1] + dy * alpha, c[2] + dz * alpha];
+    }
+    return out;
+  }
+
   function poseChanged(a, b) {
     if (!a || !b) return true;
     return tupleChanged(a.r, b.r) ||
@@ -321,7 +458,8 @@
       tupleChanged(a.rt, b.rt) ||
       expressionChanged(a.ex, b.ex) ||
       handCurlsChanged(a.hc, b.hc) ||
-      (a.tg !== b.tg);
+      (a.tg !== b.tg) ||
+      fbtChanged(a.fb, b.fb);
   }
 
   function encodeEnvelope(kind, data) {
@@ -668,6 +806,9 @@
       if (peer.activeEx && typeof av.setExpression === 'function') {
         av.setExpression(peer.activeEx[0], peer.activeEx[1] / 100);
       }
+      if (typeof av.setRemoteFbt === 'function') {
+        av.setRemoteFbt(peer.lerpedFb || null);
+      }
     }
 
     function closePeerChannel(peer) {
@@ -741,6 +882,7 @@
           }
         }
 
+        const peerAvFbt = peer.rig && peer.rig.components && peer.rig.components['aw-avatar'];
         if (firstPose) {
           if (peer.rig) peer.rig.setAttribute('aw-person', '');
           const af = getAF();
@@ -749,12 +891,27 @@
           lerpTupleInto(peer.headEl && peer.headEl.object3D, pose.h, 1, true, tl);
           if (pose.l) lerpTupleInto(peer.leftEl && peer.leftEl.object3D, pose.l, 1, true, tl);
           if (pose.rt) lerpTupleInto(peer.rightEl && peer.rightEl.object3D, pose.rt, 1, true, tl);
+          peer.lerpedFb = pose.fb ? cloneFbt(pose.fb) : null;
+          if (peerAvFbt && typeof peerAvFbt.setRemoteFbt === 'function') {
+            peerAvFbt.setRemoteFbt(peer.lerpedFb);
+          }
           syncPeerVisibility(id);
         } else {
           const af2 = getAF();
           const tl2 = af2 && af2.THREE;
           if (leftJustTracked && pose.l) lerpTupleInto(peer.leftEl && peer.leftEl.object3D, pose.l, 1, true, tl2);
           if (rightJustTracked && pose.rt) lerpTupleInto(peer.rightEl && peer.rightEl.object3D, pose.rt, 1, true, tl2);
+          if (!pose.fb && peer.lerpedFb) {
+            peer.lerpedFb = null;
+            if (peerAvFbt && typeof peerAvFbt.setRemoteFbt === 'function') {
+              peerAvFbt.setRemoteFbt(null);
+            }
+          } else if (pose.fb && !peer.lerpedFb) {
+            peer.lerpedFb = cloneFbt(pose.fb);
+            if (peerAvFbt && typeof peerAvFbt.setRemoteFbt === 'function') {
+              peerAvFbt.setRemoteFbt(peer.lerpedFb);
+            }
+          }
         }
         return;
       }
@@ -978,6 +1135,10 @@
               payload.tg = av.getToggleBitmask();
             }
           }
+          if (typeof av.getFbtPose === 'function') {
+            const fbPose = av.getFbtPose();
+            if (fbPose) payload.fb = fbPose;
+          }
         }
         return payload;
       }
@@ -1007,6 +1168,18 @@
         lerpTupleInto(peer.headEl && peer.headEl.object3D, p.h, alpha, false, tl);
         if (p.l) lerpTupleInto(peer.leftEl && peer.leftEl.object3D, p.l, alpha, false, tl);
         if (p.rt) lerpTupleInto(peer.rightEl && peer.rightEl.object3D, p.rt, alpha, false, tl);
+        const peerAv = peer.rig && peer.rig.components && peer.rig.components['aw-avatar'];
+        if (p.fb) {
+          peer.lerpedFb = lerpFbtInto(peer.lerpedFb, p.fb, alpha, false, tl);
+          if (peerAv && typeof peerAv.setRemoteFbt === 'function') {
+            peerAv.setRemoteFbt(peer.lerpedFb);
+          }
+        } else if (peer.lerpedFb) {
+          peer.lerpedFb = null;
+          if (peerAv && typeof peerAv.setRemoteFbt === 'function') {
+            peerAv.setRemoteFbt(null);
+          }
+        }
       });
 
       if (!ready || peers.size === 0) return;

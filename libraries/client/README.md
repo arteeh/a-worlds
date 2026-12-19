@@ -138,6 +138,13 @@ Only a single `destination` object `{ name, url }` is accepted per selection (ar
 - **`aw-menu`**: syncs saved sites on trusted sites, registers the `Settings` tab (with an **Install the browser extension to sync settings across worlds.** banner and **Get extension** button when the site is not trusted; walk speed, snap turn, graphics quality, and portal visibility stay adjustable for this site), and adds an approved `destination` via `menu.addSite(url, name)` (idempotent by normalized URL). Never emits `aw-portal-place`.
 - **Late scenes & non-A-Frame pages**: watches `DOMContentLoaded`, `MutationObserver`, `loaded`, and `componentinitialized`, waiting until each component is initialized before applying queued selections. Pages without A-Frame or `<a-scene>` run cleanly with zero errors.
 
+### Guest behavior with `aw-menu` and `aw-sharing`
+
+Loading `client.js` never locks visitors out of a world, but it does determine whether cross-world storage is trusted:
+
+- **`aw-menu` (`requireExtension: true`, default):** Guest visitors still get Settings (stored per-origin in `localStorage`), People, Avatars, Expressions, and custom panels, while **Saved sites** displays an extension banner so guests don't expect per-site bookmarks to follow them across worlds. On standalone or local-dev sites, set `aw-menu="requireExtension: false"` so guests can use creator-seeded sites and per-origin `localStorage` Saved sites.
+- **`aw-sharing`:** Guests can always wear world avatar stands (`aw-avatar-stand`) temporarily for the current page and adjust their session **Max avatar size** slider. Uploading or saving avatars into the personal cross-world wardrobe requires a trusted A-Worlds Helper extension connection.
+
 ### Fallback, revocation, and saved site persistence
 
 - **Missing, denied, revoked, or incompatible client (and `reset()`):**

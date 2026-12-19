@@ -7,11 +7,11 @@ Standalone procedural sky, starfield and eclipsed planet components for A-Frame 
 
 ## Usage
 
-Load A-Frame first, then `orbit.js`, and place the two entities inside `<a-scene>`:
+Load A-Frame first, then `orbit.js` (`./libraries/orbit/orbit.js` directly from this repo, or `./js/aw/orbit.js` in sites scaffolded by `tools/create-site.mjs`), and place the two entities inside `<a-scene>`:
 
 ```html
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-<script src="js/aw/orbit.js"></script>
+<script src="./libraries/orbit/orbit.js"></script>
 
 <a-scene background="color: #050914">
   <a-entity aw-orbit-sky></a-entity>

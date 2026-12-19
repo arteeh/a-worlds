@@ -44,7 +44,7 @@ See [examples/avatar-stand/index.html](../../examples/avatar-stand/index.html) f
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
-| `src` | `string` | `''` | URL to a humanoid `.vrm` or `.glb` avatar asset. |
+| `src` | `string` | `''` | Relative (e.g. `./avatars/sample.vrm`) or absolute URL to a humanoid `.vrm` or `.glb` avatar asset. Relative URLs are resolved against the page URL before calling `aw-sharing`. |
 | `name` | `string` | `''` | Display title rendered on the stand plaque. |
 | `author` | `string` | `''` | Creator attribution rendered on the stand plaque. |
 | `license` | `string` | `''` | License badge text (e.g. `CC0`, `CC BY 4.0`). |
@@ -72,8 +72,10 @@ See [examples/avatar-stand/index.html](../../examples/avatar-stand/index.html) f
 
 ### Methods (`standEl.components['aw-avatar-stand']`)
 
-- `wear()` — equips this stand's avatar. Calls `scene.components['aw-sharing'].wearAvatarFromUrl(src, { name })` when available, otherwise updates `rig.setAttribute('aw-avatar', 'src', src)` directly. Returns a Promise resolving to `{ src, name, author, license, ok }`.
-- `save()` — saves this stand's avatar via `scene.components['aw-sharing'].saveAvatarFromUrl(src, { name })` only when saving is allowed. Without a trusted connection, Save is dimmed, flashes “Install extension to save” on the plaque, and resolves with `ok: false`. Wear remains available. Returns a Promise resolving to `{ src, name, author, license, ok }`.
+- `wear()` — equips this stand's avatar. Resolves relative `src` URLs against `window.location.href` (`normalizeUrl`) and calls `scene.components['aw-sharing'].wearAvatarFromUrl(resolvedSrc, { name })` when available, otherwise updates `rig.setAttribute('aw-avatar', 'src', src)` directly. If wearing fails (for example a network error, blocked origin, or invalid GLB/VRM), the stand flashes an inline error message on its plaque and resolves with `ok: false`. Returns a Promise resolving to `{ src, name, author, license, ok }`.
+- `save()` — saves this stand's avatar via `scene.components['aw-sharing'].saveAvatarFromUrl(resolvedSrc, { name })` only when saving is allowed. Without a trusted connection, Save is dimmed, flashes “Install extension to save” on the plaque, and resolves with `ok: false`. Any other save failure also renders an inline error on the stand plaque. Wear remains available for guests. Returns a Promise resolving to `{ src, name, author, license, ok }`.
+
+> **Local development with `aw-sharing`:** Same-origin loopback URLs (such as `./avatars/sample.vrm` served from `http://127.0.0.1:8000` or `http://localhost:8000`) work automatically when the page itself is served on loopback. Only set `aw-sharing="allowLocalhost: true"` when loading stand avatars from a **different** loopback origin or port (cross-origin loopback).
 - `recaptureBackdrop()` — schedules a fresh blurred room capture after scenery or stand placement changes.
 - `getState()` — returns `{ src, name, author, license, loadState, wearing, saved, active, format, boneCount }`.
 

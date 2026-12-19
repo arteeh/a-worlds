@@ -23,7 +23,25 @@ Read from `<script>` `data-*` attributes (with `<meta>` fallbacks):
 | Relay-only TURN | `data-relay-only="true"` or `<meta name="presence-relay-only" content="true">` | Sets `iceTransportPolicy: 'relay'` on EasyRTC peer connections. |
 | Manual start | `data-auto-connect="false"` | Skips auto-connect so site scripts can call `AWorldsRoom.connect(...)`. |
 
-Vendor scripts (`socket.io-client@4.8.4`, `networked-aframe@0.14.3`, `open-easyrtc@2.1.8`) are loaded with pinned `sha384` SRI hashes unless already present on `window`.
+### Local development without a room server (`data-auto-connect="false"`)
+
+When building or testing a full A-Worlds site locally without running a room server, add `data-auto-connect="false"` so `presence.js` registers `window.AWorldsRoom` cleanly without attempting network connections:
+
+```html
+<script src="./libraries/presence/presence.js" data-auto-connect="false"></script>
+```
+
+When ready to join a room, remove `data-auto-connect="false"` (or call `window.AWorldsRoom.connect({ server, room })`) and set `data-server` + `data-room`.
+
+### Dynamic vendor scripts (`cdn.jsdelivr.net`)
+
+When connecting to a room, `presence.js` dynamically loads three pinned vendor scripts from **`https://cdn.jsdelivr.net/npm/`** with `sha384` Subresource Integrity (SRI) hashes:
+
+- `socket.io-client@4.8.4`
+- `networked-aframe@0.14.3`
+- `open-easyrtc@2.1.8`
+
+If you need an offline or fully self-hosted deployment without `cdn.jsdelivr.net`, load those three scripts yourself before `presence.js` — `presence.js` detects existing globals on `window` and skips CDN loading automatically. With `data-auto-connect="false"`, no CDN requests are made until `AWorldsRoom.connect(...)` is called.
 
 ## Shared room interface (`window.AWorldsRoom`)
 

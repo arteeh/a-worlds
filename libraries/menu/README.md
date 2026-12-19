@@ -9,7 +9,7 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 - Places the compact on-screen **Menu** button in the bottom-right corner aligned cleanly alongside A-Frame's VR/AR button (with zero overlap), showing a miniature keyboard keycap (`M`, matching `toggleKey`) on desktop pointers (hidden on touch-only coarse pointers) and hiding the button while the menu is open or inside VR.
 - Inside immersive VR (while closed and `showButton: true`), attaches a lightweight floating **Menu** + round **`Y`** controller button pill (`[data-aw-menu-vr-hint]`) above the left controller (`#left` / left tracked controller) that can also be clicked with an XR laser ray; the open menu header displays the matching `[M]` keycap on desktop or round `(Y)` button icon in VR.
 - Inside immersive VR, places horizontally in comfortable world space at 1:1 physical scale for **XR laser rays** (`.aw-hit`); outside clicks do not close the menu in VR.
-- Shows category tabs for **installed features only** (`Saved sites`, automatic **Expressions** quick-trigger panel when the worn `aw-avatar` exposes expressions, plus panels registered via `registerPanel`), with `<` and `>` overflow arrows (disabled at ends) and continuous vertical scrolling via mouse wheel, touch/pointer drag, XR trigger drag, and keyboard (`ArrowUp`/`ArrowDown`/`PageUp`/`PageDown`/`Home`/`End`, `ArrowLeft`/`ArrowRight` for tabs), clipping both drawing and hit targets below the fixed header.
+- Shows category tabs for **installed features only** (`Saved sites`, automatic **Expressions** quick-trigger panel whenever the local avatar on `#rig` loads a VRM with expressions — including when `#rig` carries `aw-person` and `aw-sharing` is active — plus panels registered via `registerPanel`), with `<` and `>` overflow arrows (disabled at ends) and continuous vertical scrolling via mouse wheel, touch/pointer drag, XR trigger drag, and keyboard (`ArrowUp`/`ArrowDown`/`PageUp`/`PageDown`/`Home`/`End`, `ArrowLeft`/`ArrowRight` for tabs), clipping both drawing and hit targets below the fixed header.
 - Strictly validates and persists **HTTPS** destinations per origin with graceful in-memory fallback when `localStorage` is unavailable or full.
 
 ## Dependencies and tested versions
@@ -90,7 +90,7 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 | `hitClass` | `string` | `'aw-hit'` | Shared clickable class added to menu planes only while open. |
 | `openOnStart` | `boolean` | `false` | Open the menu automatically after initialization. |
 | `extensionUrl` | `string` | `'https://github.com/arteeh/a-worlds/releases'` | Where **Get extension** buttons point (`https://` only). |
-| `requireExtension` | `boolean` | `true` | Darken and disable **Saved sites** until the A-Worlds Helper extension trusts the site, because sites saved without it would not follow the visitor to other worlds. Set to `false` for standalone use. |
+| `requireExtension` | `boolean` | `true` | Locks **Saved sites** until the A-Worlds Helper extension trusts the site so bookmarks travel across worlds. Set `aw-menu="requireExtension: false"` for standalone or local-dev sites where guests should see creator-seeded `menu.addSite(...)` entries and per-origin `localStorage` Saved sites. |
 
 ## Scene DOM events (bubbling)
 
@@ -107,7 +107,8 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 - `open(): boolean` — Opens the menu (camera-pinned 1:1 outside VR with flat-screen look/pointer-lock/movement capture; horizontal world-space at 1:1 scale in VR), adds `.aw-hit` and refreshes scene raycasters, and emits `aw-menu-change` `{ open: true }`.
 - `close(): boolean` — Hides the menu and virtual keyboard, restores previously enabled flat-screen controls and `touch-action`, removes `.aw-hit`, refreshes raycasters, and emits `aw-menu-change` `{ open: false }`.
 - `toggle(): boolean` — Toggles open/closed state and returns `isOpen`.
-- `isOpen: boolean` — Current open state.
+- `isOpen: boolean` — Current open state (**boolean property**, not a function).
+- `isMenuOpen(): boolean` — Method returning the current open state (equivalent to `menu.isOpen`; mirrors `isModalOpen(): boolean`).
 - `storageAvailable: boolean` — Whether `localStorage` is currently writable for this origin.
 - `refresh(): void` — Re-checks installed features and redraws the menu.
 
@@ -119,7 +120,7 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 - `addCurrentPage(): Site | null` — Saves `window.location.href` using the linked same-origin manifest name, document title or hostname when served over `https://`.
 - `placePortal(idOrUrlOrObj): boolean` — With shared portals, asks who can see it. Otherwise closes the menu first and emits `aw-portal-place` with `{ url, title }`.
 
-When `requireExtension` is on and the extension does not trust the site, the Saved sites tab shows an **Install the browser extension to save sites across worlds.** banner with **Get extension**, darkened **+ Save this site** / **+ Add site** buttons and an **Extension required** placeholder. Link cards in custom panels disable **Save** the same way.
+When `requireExtension` is `true` (the default) and the extension does not trust the site, the Saved sites tab shows an **Install the browser extension to save sites across worlds.** banner with **Get extension**, darkened **+ Save this site** / **+ Add site** buttons, and an **Extension required** placeholder (hiding creator-seeded entries until the site is trusted). Set `aw-menu="requireExtension: false"` on standalone or local-dev sites so guests can browse creator-seeded `menu.addSite(...)` entries and store per-origin `localStorage` Saved sites without installing the extension. Link cards in custom panels follow the same rule.
 
 ### Extension helpers
 

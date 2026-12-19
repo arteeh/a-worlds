@@ -35,7 +35,7 @@ Meta Quest Browser is a candidate for a second target, subject to testing and an
 ## Bring your settings
 
 - **With Chrome:** [download the preview](https://github.com/arteeh/a-worlds/releases), unzip it, [install the unpacked extension](extension/), choose a public avatar URL and approve each site separately. Use the toolbar to adjust comfort or send one saved site. The site does not get the rest of the list.
-- **Without an extension:** enter as a guest. Open **M** or **left Y** for Saved sites, portals, people and account status. Saved sites stay in this browser on the current site.
+- **Without an extension:** enter as a guest. Walk, talk, wear world avatar stands temporarily, adjust per-site settings, and check People or account status via **M** or **left Y**. On default multiplayer sites (`aw-menu` uses `requireExtension: true`), cross-world **Saved sites** and your personal avatar wardrobe stay locked until the A-Worlds Helper extension trusts the site; standalone sites using `aw-menu="requireExtension: false"` keep per-origin browser **Saved sites** open to guests.
 - **Just visiting?** Neither is required. Only use avatars you trust. Model sharing is off by default. See [room features](libraries/README.md#optional-multiplayer) for voice, safety and avatar sharing.
 
 ## What should belong to whom?
@@ -63,6 +63,7 @@ Try the [three-person walkthrough](docs/rooms.md) for voice, avatar sharing, mut
 | Path | What's here |
 | --- | --- |
 | [libraries/](libraries/) | One folder per library. Start with [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
+| [examples/full-world/](examples/full-world/) · [tools/create-site.mjs](tools/create-site.mjs) | Full World Starter wiring all 14 libraries locally plus a zero-dependency CLI to scaffold a new site and sync library updates. |
 | [examples/solo/](examples/solo/) · [tools/preview/](tools/preview/) | Try the mirror or run the two example sites locally without joining a room. See the [test plan](docs/phase-1.md). |
 | [examples/directory/](examples/directory/) · [live reader](https://directory.a-worlds.org/) | Browse sites from one or more independent lists. [Publish a manifest](docs/manifest.md). |
 | [extension/](extension/) | Optional Chrome client for a wardrobe, movement settings and individual saved sites, identity and friends. |

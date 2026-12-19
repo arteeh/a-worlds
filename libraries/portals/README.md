@@ -17,8 +17,9 @@ When placed, `aw-portals` renders its procedural light portal immediately (with 
 - **`model: '<glb-url>'`** — Loads the specified glTF binary directly.
 - **`model: 'auto'`** (default):
   1. **Destination `/portal.glb`** — `new URL('/portal.glb', destinationOrigin)` via CORS fetch (8 s timeout). Any embedded glTF animations play automatically via `THREE.AnimationMixer`.
-  2. **Built-in procedural portal** — If the destination does not publish `/portal.glb` (or `vr: false`), keeps the default procedural light portal (with an explicit `preview` image framed inside the oval when configured on a static portal). Portals never fall back to the current site's `/portal.glb`.
-  4. **Built-in procedural portal** — Custom GLSL vertical oval made of layered braided light filaments, a 3D Fresnel light core, a swirling dimensional interior vortex with parallax depth, a ground light pool, and orbiting/rising spark particles.
+  2. **Built-in procedural portal** — If the destination does not publish `/portal.glb` (or `vr: false`), keeps the default procedural light portal: a custom GLSL vertical oval made of layered braided light filaments, a 3D Fresnel light core, a swirling dimensional interior vortex with parallax depth, a ground light pool, and orbiting/rising spark particles (framing an explicit `preview` image inside the oval when configured on a static portal). Portals never fall back to the current site's `/portal.glb`.
+
+> **Note on DevTools 404s:** With `model: 'auto'`, probing a destination that does not host `/portal.glb` logs an expected HTTP `404` for `/portal.glb` in browser DevTools before falling back cleanly to the procedural portal. Set `model: 'procedural'` on a static `aw-portal` if you want to skip that probe.
 
 Custom `/portal.glb` portals keep the exact `1.85 m × 2.5 m` walk-through doorway trigger, destination pill, and (for user-placed and remote portals) diegetic selection halo and delete/hide pill.
 
@@ -102,7 +103,7 @@ Both static and user-placed portals support `vr: 'auto' | 'true' | 'false'`:
 
 - **`vr: 'true'`** — Treated as a VR site (no non-VR warning).
 - **`vr: 'false'`** — Displays a prominent warning in both desktop/mobile and VR confirmation dialogs noting that entering leaves VR and menu access until visiting a VR site again.
-- **`vr: 'auto'`** — Same-origin destinations and destinations whose `/portal.glb` loaded are treated as confirmed VR. For other origins, `aw-portals` performs a cached, non-blocking CORS `fetch(origin + '/world.json')` (2 s timeout): an HTTP 200 JSON response marks the origin as VR and supplies the destination's display title (`name` / `title`) when no custom title was given (falling back to a CORS HTML `<title>` fetch when readable, else the destination hostname); otherwise a caution box notes the site may not support VR.
+- **`vr: 'auto'`** — Same-origin destinations and destinations whose `/portal.glb` loaded are treated as confirmed VR. For other origins, `aw-portals` performs a cached, non-blocking CORS `fetch(origin + '/world.json')` (2 s timeout): an HTTP 200 JSON response marks the origin as VR, otherwise a caution box notes the site may not support VR. Separately, when no custom `title` was provided (or `title` matches the destination URL/hostname), `aw-portals` probes the destination page's HTML `<title>` first, falling back to `/world.json`'s `name` / `title` if the HTML title is unavailable or CORS-blocked, and finally to the destination hostname.
 
 ## Controls & diegetic interaction
 
@@ -140,6 +141,7 @@ All events bubble on `<a-scene>`.
 | `aw-portal-placement-start` | `{ url, origin, title, audience }` | Preview started. |
 | `aw-portal-placement-cancel` | `{ reason, url, origin }` | `reason`: `'user' \| 'menu-open' \| 'replaced' \| 'removed'`. |
 | `aw-portal-placed` | `{ id, url, origin, title, color, modelSource, audience, position, rotationY, createdAt, expiresAt }` | Portal placed in scene. |
+| `aw-portal-model-loaded` | `{ id, url, modelUrl, object3D, el }` | Bubbling scene event fired when a custom `/portal.glb` (or explicit `model` URL) mounts into the scene (`aw-graphics` listens to this automatically for shadows and anisotropy). |
 | `aw-portal-model-ready` | `{ id, source, url }` | Fired once `/portal.glb` resolution finishes (`source`: `'destination' \| 'custom' \| 'procedural'`). |
 | `aw-portal-selected` | `{ id, url, origin, title, isRemote }` | Portal selected in-world. |
 | `aw-portal-deselected` | `{ id }` | Selected portal cleared. |
@@ -180,8 +182,8 @@ Access via `const portals = scene.components['aw-portals']`:
 - `portals.rotatePreview(degrees)` — Rotates active preview by `degrees` and returns new `rotationY` in radians.
 - `portals.setPreviewPoint({ x, y, z })` — Sets preview coordinates and returns `{ valid, reason, message }`.
 - `portals.groundHeight = point => y` — Optional height sampler for terrain previews. Return a finite world-space height in meters, or null to reject the aim.
-- `portals.confirmPlacement()` — Places the previewed portal if valid, returning the portal snapshot or `null`.
-- `portals.placePortal({ url, title?, position?, rotationY?, audience?, ttl?, color?, vr? })` — Validates and places a user portal directly.
+- `portals.confirmPlacement()` — Places the previewed portal if valid, returning the placed portal snapshot object or `null` if not placing / aim invalid / placement rejected.
+- `portals.placePortal({ url, title?, position?, rotationY?, audience?, ttl?, color?, vr? })` — Validates and places a user portal directly, returning `{ ok: true, portal }` on success or `{ ok: false, code, message }` on validation/limit failure.
 - `portals.addStaticPortal({ url, title?, subtitle?, color?, preview?, size?, vr?, model?, walkEntry?, name?, position?, rotationY? })` — Adds a permanent static portal directly (bypasses user quotas and `validate()`).
 - `portals.updateStaticPortal(id, options)` / `portals.removeStaticPortal(id)` / `portals.getStaticPortals()` — Updates, removes, or lists static portals.
 - `portals.selectPortal(id)` / `portals.deselectPortal()` / `portals.getSelectedPortalId()` — Manage or inspect the currently selected portal in-world.

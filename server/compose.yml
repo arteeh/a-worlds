@@ -27,6 +27,7 @@ services:
       TURN_PORT: '${TURN_PORT:-3478}'
       TURN_TLS: '${TURN_TLS:-1}'
       TURN_TLS_PORT: '${TURN_TLS_PORT:-5349}'
+      STUN_URLS: '${STUN_URLS:-stun:stun.cloudflare.com:3478}'
       TURN_TTL_SECONDS: '${TURN_TTL_SECONDS:-3600}'
       TURN_SECRET_FILE: '/run/secrets/turn_secret'
       COUNTS_FILE: '${COUNTS_FILE:-}'

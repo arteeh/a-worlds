@@ -6,6 +6,25 @@ const HOSTNAME_RE =
   /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*|\[[0-9a-fA-F:]+\])$/;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const PLACEHOLDER_RE = /(?:CHANGE_ME|REPLACE_ME|YOUR_SECRET|SECRET_HERE|<[^>]+>)/i;
+const STUN_URL_RE = /^stuns?:[^\s\p{Cc}]+$/iu;
+const DEFAULT_STUN_URLS = Object.freeze(['stun:stun.cloudflare.com:3478']);
+
+export function parseStunUrls(raw) {
+  if (raw === undefined || raw === null || !String(raw).trim()) {
+    return DEFAULT_STUN_URLS;
+  }
+  const entries = String(raw)
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (entries.length === 0) return DEFAULT_STUN_URLS;
+  for (const url of entries) {
+    if (PLACEHOLDER_RE.test(url) || url.length > 256 || !STUN_URL_RE.test(url) || url.includes('@')) {
+      throw new Error(`Invalid STUN_URLS entry "${url}"`);
+    }
+  }
+  return Object.freeze(entries);
+}
 
 export function parseBool(raw, fallback, label) {
   if (raw === undefined || raw === null || raw === '') return fallback;
@@ -180,6 +199,7 @@ export function loadConfig(env = process.env, { readFile = readFileSync } = {}) 
     max: 86400,
     label: 'TURN_TTL_SECONDS'
   });
+  const stunUrls = parseStunUrls(env.STUN_URLS);
   const turnSecretFile = env.TURN_SECRET_FILE || '/run/secrets/turn_secret';
   const turnSecret = readSecretFile(turnSecretFile, { minLength: 32, label: 'TURN shared secret', readFile });
 
@@ -216,6 +236,7 @@ export function loadConfig(env = process.env, { readFile = readFileSync } = {}) 
       tlsEnabled: turnTlsEnabled,
       tlsPort: turnTlsPort,
       ttlSeconds: turnTtlSeconds,
+      stunUrls,
       secret: turnSecret
     }),
     counts: Object.freeze({

@@ -426,6 +426,7 @@ export async function startRelay({
         port: config.turn.port,
         tlsPort: config.turn.tlsPort,
         tlsEnabled: config.turn.tlsEnabled,
+        stunUrls: config.turn.stunUrls,
         secret: config.turn.secret,
         clientId: connectionObj.getEasyrtcid(),
         ttlSeconds: config.turn.ttlSeconds

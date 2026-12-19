@@ -12,7 +12,7 @@ See the full operator walkthrough, verification checklist, diagnosis steps, and 
 | `.env.example`             | Operator-owned configuration template (fail-closed until configured)                                                    |
 | `signalling/Containerfile` | Multi-stage `oven/bun:1.5.0-alpine` AOT build (`bun compile --trim`) into minimal non-root `alpine:3.24` image          |
 | `signalling/config.mjs`    | Fail-closed config parser (strict HTTPS origins, PEM/secret validation)                                                 |
-| `signalling/ice.mjs`       | Ephemeral HMAC-SHA1 TURN REST credential generator and verifier                                                         |
+| `signalling/ice.mjs`       | Cloudflare STUN default (`STUN_URLS`) plus ephemeral HMAC-SHA1 TURN REST credential generator and verifier              |
 | `signalling/counters.mjs`  | Optional anonymous daily counter store (disabled by default; no IPs persisted)                                          |
 | `signalling/relay.mjs`     | Minimal HTTPS/HTTP signalling relay with 1:1 origin-to-app/room isolation                                               |
 | `turn/Containerfile`       | Pinned `docker.io/coturn/coturn:4.19.2-r0` image running as `nobody`                                                    |

@@ -68,10 +68,10 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 - `resetSpringBones()` — snaps all spring-bone joints back to their bind orientation with zero velocity.
 - `setExpression(name, weight?)` — smoothly sets a VRM 1.0 / VRM 0.x expression weight (`0..1`, default `1`, or `'neutral'` to clear) and emits `aw-avatar-expression-change`.
 - `clearExpressions()` — smoothly clears all active manual expressions back to neutral.
-- `getExpressions()` — returns `{ preset: [...], custom: [...], all: [...], active }`.
+- `getExpressions()` — returns the **available expression names** discovered on the loaded avatar: `{ preset: [...], custom: [...], all: [...] }` (does **not** include live weights or active state).
 - `setVisemes({ aa, ih, ou, ee, oh })` — updates live lip-sync mouth viseme weights (driven automatically by `aw-voice` when speaking).
 - `setLookTarget(worldPos | null)` — overrides automatic eye gaze (`null` returns to automatic camera/mirror/visitor gaze with subtle micro-saccades).
-- `getExpressionState()` — returns current manual weights, visemes, blink weight, lookAt angles/target, and active effective weights.
+- `getExpressionState()` — returns the **live active expression and weights**: `{ activeExpression, activeWeight, manual, visemes, blink, lookAt, weights }`.
 - `setHandGesture(side, gesture)` / `setFingerCurls(side, curls)` — drives left/right/both hand gestures (`open`, `fist`, `point`, `peace`, `thumbsUp`, `rockOn`, `neutral`) or per-finger curl values (`0..1`) when WebXR `XRHand` / controller buttons are not active.
 - `getFingerBoneCount()` / `getHandState()` — returns the bound finger bone count (`0..30`) and live per-hand gesture, input source (`xr-hand` | `gamepad` | `gesture`), and curl values.
 - `getToggles()` / `setToggle(id, visible)` / `getToggleBitmask()` / `applyToggleBitmask(mask)` — inspects and toggles discovered non-humanoid accessories (`Toggle_*`, `Prop_*`, `Accessory_*`, or separate non-primary meshes, up to 16) without disturbing first-person layer rules.
@@ -147,6 +147,8 @@ When `walkCycle` is enabled and limbs are not overridden by VR/FBT trackers, `aw
 ## Clean removal
 
 Both mirror types use a screen-aligned camera with oblique clipping at the glass. Close up, the live texture covers the visible patch rather than the whole mirror. Only the part of the target covered by the glass on screen is rendered, so walking close keeps full sharpness at lower cost. Ordinary mirrors and avatar stands share one scene budget. With `aw-graphics`, the tier sets it: `low` renders only the mirror your gaze ray hits (512 px), `medium` two (768 px, 12 m), `high` three (1024 px, 14 m), `ultra` four (up to 2048 px, 16 m). Mirrors you look at come first, then nearer and more central ones. Without `aw-graphics` the budget is one ordinary mirror plus two stands at 1024 px. Mirrors never render inside other mirrors at any tier: other glass shows its blurred placeholder in a reflection. Mirrors facing away or outside the view skip live rendering. Idle live targets release their storage after three seconds.
+
+> **Low graphics tier & software WebGL:** When `aw-graphics` resolves to the `low` tier (including headless/software WebGL environments such as SwiftShader or llvmpipe), `focusOnly` mirror budgeting is enabled — an `aw-mirror` displays its blurred room placeholder unless the camera is looking directly at the mirror glass. Append `?graphics=high` to the URL during local development to override auto-detection and render live mirrors continuously.
 
 Each mirror captures a 256×256 room view on startup, at most one capture per scene frame. A shared two-pass blur softens it. This backdrop excludes avatars and replaces other glass with a neutral tint. It replaces the live reflection as soon as a mirror leaves the budget and replaces live reflections immediately inside other mirrors. After loading new scenery or moving a mirror, call `el.components['aw-mirror'].recaptureBackdrop()` to schedule a fresh capture.
 

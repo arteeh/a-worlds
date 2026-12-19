@@ -37,3 +37,21 @@ Next: [publish the site over HTTPS](hosting.md) to try it in a headset.
 **Optional: add a saved-sites menu.** Copy [menu.js](../../libraries/menu/menu.js) next to the HTML, add `<script src="./menu.js"></script>` after A-Frame, and add the bare `aw-menu` attribute to `<a-scene>`. Reload, press **M** and save a destination. To enable placement, also copy and load [portals.js](../../libraries/portals/portals.js) and add `aw-portals` to the scene. The menu works without placement. Neither script connects you to a room.
 
 For tracked hands, constrained movement and a local avatar, see the [fitting room rig](../../examples/solo/index.html). Replace the starter camera with the rig rather than adding a second camera.
+
+## Start a full A-Worlds site
+
+To start directly with all 14 A-Worlds libraries wired together (controls, local avatar, mirror, graphics, orbital sky, in-scene menu, static & personal portals, manifest discovery, and multiplayer-ready hooks), scaffold a copy of the official [Full World Starter](../../examples/full-world/) using the zero-dependency CLI:
+
+```sh
+node tools/create-site.mjs my-world
+cd my-world
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+This copies the starter `index.html`, `world.js`, `style.css`, `world.json`, and `README.md` into `my-world/` and places all 14 classic library scripts in `my-world/js/aw/`. Later, whenever you pull newer A-Worlds library updates, refresh the scripts without touching your site files:
+
+```sh
+node tools/create-site.mjs --sync-libs my-world
+```
+
+See [examples/full-world/README.md](../../examples/full-world/README.md) for enabling multiplayer presence and adding `aw-avatar-stand` exhibits.

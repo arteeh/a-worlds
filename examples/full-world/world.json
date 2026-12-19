@@ -1,0 +1,31 @@
+{
+  "manifestVersion": "1.0",
+  "name": "Orbital Courtyard",
+  "description": "Official A-Worlds full-world starter site with graphics, orbital sky, mirror, portals, menu, and optional multiplayer hooks.",
+  "url": "https://example.com/",
+  "author": "A-Worlds Creator",
+  "capabilities": [
+    "vr",
+    "desktop",
+    "mobile",
+    "controls",
+    "avatar",
+    "mirror",
+    "menu",
+    "portals",
+    "presence",
+    "voice"
+  ],
+  "compatibility": {
+    "menu": "1.0",
+    "avatar": "1.0",
+    "portals": "1.0",
+    "controls": "1.0",
+    "client": "1.0"
+  },
+  "tags": [
+    "starter",
+    "orbit",
+    "courtyard"
+  ]
+}

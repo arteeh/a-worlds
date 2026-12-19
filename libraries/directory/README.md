@@ -36,6 +36,23 @@ console.log(result.directories); // Per-directory health, errors, warnings
 console.log(result.uniqueSites); // Deduplicated openable sites with endorsing directories
 ```
 
+Discovering and fetching the current page's linked `<link rel="a-worlds" href="./world.json">` manifest (including on local dev servers):
+
+```js
+const res = AWDirectory.discoverManifestUrl(document, window.location.href, {
+  allowLocalhost: true
+});
+
+if (res.ok) {
+  const loaded = await AWDirectory.fetchManifest(res.url, { allowLocalhost: true });
+  if (loaded.ok) {
+    console.log(loaded.manifest.name, loaded.status, loaded.directUrl);
+  }
+} else {
+  console.warn(res.code, res.message);
+}
+```
+
 ## Public API (`AWDirectory`)
 
 - `MANIFEST_VERSION` (`'1.0'`), `DIRECTORY_VERSION` (`'1.0'`), `DEFAULT_MENU_VERSION` (`'1.0'`), `KNOWN_CAPABILITIES`
@@ -46,7 +63,7 @@ console.log(result.uniqueSites); // Deduplicated openable sites with endorsing d
 - `validateAssetUrl(rawUrl, baseUrl, { allowLocalhost })` → `{ ok, url, code, message }`
 - `validateManifest(input, options)` → `{ ok, status, canOpenDirectly, directUrl, origin, manifest, compatibility, errors, warnings }`
 - `validateDirectory(input, options)` → `{ ok, status, sourceUrl, sourceOrigin, compatibility, directory, entries, stats, errors, warnings }`
-- `discoverManifestUrl(document, baseUrl, options)` → resolves `<link rel="a-worlds" href="...">`
+- `discoverManifestUrl(document, baseUrl, options)` → inspects `<link rel="a-worlds" href="...">` and returns a result object `{ ok, url, origin, host, code, message }` (NOT a raw URL string; `origin` and `host` are present when URL validation runs, and on failure `ok` is `false` with `url: null` and `code` such as `'no-document'`, `'not-found'`, or a URL validation code)
 - `fetchJson(url, options)` — safe CORS fetch (`credentials: 'omit'`, `referrerPolicy: 'no-referrer'`, 256 KiB byte cap, 8 s timeout)
 - `fetchManifest(url, options)`
 - `fetchDirectory(url, options)`

@@ -22,16 +22,60 @@ Shared locomotion and input component (`aw-controls`) for A-Worlds player rigs. 
       <a-plane rotation="-90 0 0" width="20" height="20" color="#275056"></a-plane>
 
       <a-entity id="rig" position="0 0 6" aw-controls="bounds: circle; boundsRadius: 9.5">
-        <a-camera id="camera" wasd-controls="enabled: false"></a-camera>
+        <a-entity id="camera" camera look-controls="pointerLockEnabled: true" position="0 1.6 0"></a-entity>
         <a-entity id="left" laser-controls="hand: left" raycaster="objects: .aw-hit"></a-entity>
         <a-entity id="right" laser-controls="hand: right" raycaster="objects: .aw-hit"></a-entity>
       </a-entity>
     </a-scene>
 
-    <!-- Optional mobile touch joystick (styled via CSS on coarse pointers) -->
     <div id="joy" aria-hidden="true"><div id="knob"></div></div>
   </body>
 </html>
+```
+
+Using `<a-entity id="camera" camera look-controls="pointerLockEnabled: true" position="0 1.6 0"></a-entity>` instead of `<a-camera>` avoids A-Frame's built-in `wasd-controls` competing with `aw-controls` on `#rig`.
+
+### Touch joystick markup & CSS (`#joy` / `#knob`)
+
+Add the `#joy` container to `<body>` and style it so it appears automatically on phones and tablets (`@media (pointer: coarse)`):
+
+```html
+<div id="joy" aria-hidden="true"><div id="knob"></div></div>
+```
+
+```css
+#joy {
+  display: none;
+  position: fixed;
+  left: max(28px, env(safe-area-inset-left));
+  bottom: max(28px, env(safe-area-inset-bottom));
+  z-index: 12;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: rgba(9, 17, 34, 0.56);
+  border: 1px solid rgba(242, 184, 114, 0.34);
+  backdrop-filter: blur(6px);
+  touch-action: none;
+}
+
+#knob {
+  position: absolute;
+  left: 35px;
+  top: 35px;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: rgba(242, 184, 114, 0.28);
+  border: 1px solid rgba(255, 224, 178, 0.72);
+  pointer-events: none;
+}
+
+@media (pointer: coarse) {
+  #joy {
+    display: block;
+  }
+}
 ```
 
 ## Inputs

@@ -15,14 +15,14 @@ Standalone spatial voice and local safety controls for [A-Frame 1.8.0](https://a
 ```html
 <a-scene aw-menu aw-voice>
   <a-entity id="rig">
-    <a-camera id="camera" position="0 1.6 0"></a-camera>
+    <a-entity id="camera" camera look-controls="pointerLockEnabled: true" position="0 1.6 0"></a-entity>
     <a-entity id="left" laser-controls="hand: left" raycaster="objects: .aw-hit"></a-entity>
     <a-entity id="right" laser-controls="hand: right" raycaster="objects: .aw-hit"></a-entity>
   </a-entity>
 </a-scene>
 ```
 
-Load `libraries/voice/voice.js` after A-Frame (and alongside `presence.js` and `menu.js`).
+Load `libraries/voice/voice.js` after A-Frame (and alongside `presence.js` and `menu.js`). `aw-voice` relies on the shared `#rig` / `#camera` / `#left` / `#right` rig contract (for spatial audio orientation, personal space, and XR push-to-talk on `#left` `X`) — see [libraries/README.md](../README.md#shared-rig-contract--script-load-order).
 
 ## Schema options (`aw-voice="..."` on `<a-scene>`)
 

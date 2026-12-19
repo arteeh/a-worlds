@@ -61,7 +61,7 @@ Relative paths such as `./world.json` also work for sites hosted under a subdire
 | --- | --- | --- | --- |
 | `manifestVersion` | Yes | `"MAJOR.MINOR"` | Currently `"1.0"`. |
 | `name` | Yes | string | 1–120 chars, no control characters. |
-| `url` | Yes | string | Canonical `https://` entry URL (no credentials or unsafe schemes). |
+| `url` | Yes | string | Canonical `https://` entry URL (no credentials or unsafe schemes). During local development, author your intended final public `https://` URL (recommended so the file is deploy-ready), or pass `{ allowLocalhost: true }` to `AWDirectory.discoverManifestUrl` / `fetchManifest` / `validateManifest` when testing a local `http://127.0.0.1:...` URL. |
 | `capabilities` | Yes | string[] | Lowercase slugs (`^[a-z0-9][a-z0-9-]{0,31}$`). Standard values: `vr`, `desktop`, `mobile`, `controls`, `avatar`, `mirror`, `menu`, `portals`, `presence`, `voice`. Unknown slugs are tolerated. |
 | `compatibility` | Yes | object | Interface versions implemented by the site. Must include `menu` (`"MAJOR.MINOR"`). May also declare `avatar`, `portals`, `controls`, `client`. |
 | `description` | No | string | Up to 280 chars. |

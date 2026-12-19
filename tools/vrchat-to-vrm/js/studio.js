@@ -576,7 +576,7 @@
       studioState.currentBlobUrl = blobUrl;
 
       if (root.AWorldsAvatar && typeof root.AWorldsAvatar.setCachedBuffer === 'function') {
-        root.AWorldsAvatar.setCachedBuffer(blobUrl, vrmBytes.buffer.slice(0));
+        root.AWorldsAvatar.setCachedBuffer(blobUrl, vrmBytes.buffer.slice(vrmBytes.byteOffset, vrmBytes.byteOffset + vrmBytes.byteLength));
       }
 
       let settled = false;
@@ -610,9 +610,8 @@
     const previewEl = $('preview-avatar');
     const comp = previewEl && previewEl.components && previewEl.components['aw-avatar'];
     if (comp) {
-      if (studioState.activeExpression === 'neutral') {
-        if (typeof comp.clearExpressions === 'function') comp.clearExpressions();
-      } else if (typeof comp.setExpression === 'function') {
+      if (typeof comp.clearExpressions === 'function') comp.clearExpressions();
+      if (studioState.activeExpression !== 'neutral' && typeof comp.setExpression === 'function') {
         comp.setExpression(studioState.activeExpression, 1);
       }
     }
@@ -647,12 +646,17 @@
     const blob = new Blob([studioState.lastResult.bytes], { type: 'model/gltf-binary' });
     const wearUrl = URL.createObjectURL(blob);
     studioState.wearingBlobUrl = wearUrl;
+    const wearBytes = studioState.lastResult.bytes;
     if (root.AWorldsAvatar && typeof root.AWorldsAvatar.setCachedBuffer === 'function') {
-      root.AWorldsAvatar.setCachedBuffer(wearUrl, studioState.lastResult.bytes.buffer.slice(0));
+      root.AWorldsAvatar.setCachedBuffer(wearUrl, wearBytes.buffer.slice(wearBytes.byteOffset, wearBytes.byteOffset + wearBytes.byteLength));
     }
 
     studioState.wearReady = false;
     const onWearLoaded = function () {
+      if (studioState.wearingBlobUrl !== wearUrl) {
+        rigEl.removeEventListener('aw-avatar-loaded', onWearLoaded);
+        return;
+      }
       rigEl.removeEventListener('aw-avatar-loaded', onWearLoaded);
       studioState.wearReady = true;
       setStatus('Wearing "' + studioState.lastResult.title + '" in Studio! Check yourself in the mirror.');
@@ -829,6 +833,12 @@
 
     if (dropZone && fileInput) {
       dropZone.addEventListener('click', function () { fileInput.click(); });
+      dropZone.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          fileInput.click();
+        }
+      });
       fileInput.addEventListener('change', function () {
         if (fileInput.files && fileInput.files.length > 0) {
           handleFileInput(fileInput.files).catch(function () {});

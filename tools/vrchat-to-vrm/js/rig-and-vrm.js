@@ -187,6 +187,7 @@
       return null;
     }
 
+    const isMixamo = /^mixamorig\d*[:_]?/i.test(trimmed);
     let s = trimmed.replace(/^(mixamorig\d*[:_]?|j_bip_|bip\d+_|valvebiped_|cc_base_|def[-_.]|org[-_.]|mch[-_.]|armature[:_.]?|skeleton[:_.]?)/i, '');
     s = s.replace(/^c_/i, '');
 
@@ -217,10 +218,16 @@
       }
     }
 
-    const cleaned = rest.toLowerCase().replace(/[^a-z0-9]/g, '');
+    let cleaned = rest.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!cleaned) return null;
     if (!side) {
       return CENTER_ALIASES[cleaned] || null;
+    }
+    if (isMixamo && cleaned === 'leg') {
+      return side + 'LowerLeg';
+    }
+    if (/^hand(thumb|index|middle|ring|pinky|little)/.test(cleaned)) {
+      cleaned = cleaned.slice(4);
     }
     const suffix = LIMB_ALIASES[cleaned];
     return suffix ? side + suffix : null;
@@ -1482,7 +1489,7 @@
     return null;
   }
 
-  function buildExpressionsAndCompactMorphs(bakedMeshes, meshNodeIndices, unityCtx, options) {
+  function buildExpressionsAndCompactMorphs(bakedMeshes, meshNodeIndices, unityCtx, options, existingVrmExpressions) {
     const convertExpressions = !options || options.convertExpressions !== false;
     const stripUnused = !options || options.removeUnusedMorphTargets !== false;
 
@@ -1512,6 +1519,38 @@
     const presetBinds = {};
     const customBinds = {};
     const usedTargetsPerMesh = bakedMeshes.map(function () { return new Set(); });
+
+    if (existingVrmExpressions && typeof existingVrmExpressions === 'object') {
+      const eKeys = Object.keys(existingVrmExpressions);
+      for (let k = 0; k < eKeys.length; k++) {
+        const preset = eKeys[k];
+        const eList = existingVrmExpressions[preset] || [];
+        for (let i = 0; i < eList.length; i++) {
+          const item = eList[i];
+          if (!item || !item.obj || !Number.isInteger(item.targetIndex)) continue;
+          for (let m = 0; m < bakedMeshes.length; m++) {
+            const sm = bakedMeshes[m].sourceMesh;
+            if (!sm) continue;
+            if (sm !== item.obj && !isObjDescendant(item.obj, sm)) continue;
+            if (item.targetIndex < 0 || item.targetIndex >= bakedMeshes[m].morphDeltas.length) continue;
+            if (!presetBinds[preset]) presetBinds[preset] = [];
+            const nodeIdx = meshNodeIndices[m];
+            const dup = presetBinds[preset].some(function (b) {
+              return b.node === nodeIdx && b.origIndex === item.targetIndex;
+            });
+            if (!dup) {
+              presetBinds[preset].push({
+                node: nodeIdx,
+                origIndex: item.targetIndex,
+                meshIdx: m,
+                weight: clamp(item.weight === undefined ? 1 : item.weight, 0, 1)
+              });
+              usedTargetsPerMesh[m].add(item.targetIndex);
+            }
+          }
+        }
+      }
+    }
 
     for (let m = 0; m < bakedMeshes.length; m++) {
       const bm = bakedMeshes[m];
@@ -1995,6 +2034,7 @@
 
     let loadedScene = null;
     let existingVrmMap = null;
+    let existingVrmExpressions = null;
     const rawBuf = selectedEntry.assetBytes.buffer.slice(
       selectedEntry.assetBytes.byteOffset,
       selectedEntry.assetBytes.byteOffset + selectedEntry.assetBytes.byteLength
@@ -2008,17 +2048,109 @@
       });
       loadedScene = gltf.scene || (gltf.scenes && gltf.scenes[0]);
       const json = gltf.parser && gltf.parser.json;
+      const VRM0_THUMB_REMAP = {
+        leftThumbProximal: 'leftThumbMetacarpal',
+        leftThumbIntermediate: 'leftThumbProximal',
+        rightThumbProximal: 'rightThumbMetacarpal',
+        rightThumbIntermediate: 'rightThumbProximal'
+      };
+      const VRM0_EXPR_REMAP = {
+        a: 'aa',
+        i: 'ih',
+        u: 'ou',
+        e: 'ee',
+        o: 'oh',
+        blink: 'blink',
+        blink_l: 'blinkLeft',
+        blink_r: 'blinkRight',
+        joy: 'happy',
+        angry: 'angry',
+        sorrow: 'sad',
+        fun: 'relaxed',
+        neutral: 'neutral'
+      };
+      async function getGltfNodeObj(nIdx) {
+        if (!Number.isInteger(nIdx)) return null;
+        if (gltf.parser && typeof gltf.parser.getDependency === 'function') {
+          try {
+            const dep = await gltf.parser.getDependency('node', nIdx);
+            if (dep) return dep;
+          } catch (_e) {
+            return null;
+          }
+        }
+        const targetName = json && json.nodes && json.nodes[nIdx] ? json.nodes[nIdx].name : null;
+        return targetName ? loadedScene.getObjectByName(targetName) : null;
+      }
       if (json && json.extensions && json.extensions.VRMC_vrm && json.extensions.VRMC_vrm.humanoid && json.extensions.VRMC_vrm.humanoid.humanBones) {
         existingVrmMap = {};
         const hb = json.extensions.VRMC_vrm.humanoid.humanBones;
         const keys = Object.keys(hb);
         for (let i = 0; i < keys.length; i++) {
           const nIdx = hb[keys[i]] && hb[keys[i]].node;
-          if (Number.isInteger(nIdx) && json.nodes && json.nodes[nIdx]) {
-            const targetName = json.nodes[nIdx].name;
-            if (targetName) {
-              const found = loadedScene.getObjectByName(targetName);
-              if (found) existingVrmMap[keys[i]] = found;
+          const found = await getGltfNodeObj(nIdx);
+          if (found) existingVrmMap[keys[i]] = found;
+        }
+      } else if (json && json.extensions && json.extensions.VRM && json.extensions.VRM.humanoid && Array.isArray(json.extensions.VRM.humanoid.humanBones)) {
+        existingVrmMap = {};
+        const hbList = json.extensions.VRM.humanoid.humanBones;
+        for (let i = 0; i < hbList.length; i++) {
+          const item = hbList[i];
+          if (!item || typeof item.bone !== 'string' || !Number.isInteger(item.node)) continue;
+          const mappedKey = VRM0_THUMB_REMAP[item.bone] || item.bone;
+          if (!ALL_BONE_SET.has(mappedKey)) continue;
+          const found = await getGltfNodeObj(item.node);
+          if (found) existingVrmMap[mappedKey] = found;
+        }
+      }
+      if (json && json.extensions && json.extensions.VRMC_vrm && json.extensions.VRMC_vrm.expressions && json.extensions.VRMC_vrm.expressions.preset) {
+        existingVrmExpressions = {};
+        const presets = json.extensions.VRMC_vrm.expressions.preset;
+        const pKeys = Object.keys(presets);
+        for (let i = 0; i < pKeys.length; i++) {
+          const pk = pKeys[i];
+          const pDef = presets[pk];
+          if (!pDef || !Array.isArray(pDef.morphTargetBinds)) continue;
+          const binds = [];
+          for (let b = 0; b < pDef.morphTargetBinds.length; b++) {
+            const bind = pDef.morphTargetBinds[b];
+            const obj = await getGltfNodeObj(bind.node);
+            if (!obj || !Number.isInteger(bind.index)) continue;
+            binds.push({ obj, targetIndex: bind.index, weight: clamp(Number(bind.weight) || 1, 0, 1) });
+          }
+          if (binds.length > 0) existingVrmExpressions[pk] = binds;
+        }
+      } else if (json && json.extensions && json.extensions.VRM && json.extensions.VRM.blendShapeMaster && Array.isArray(json.extensions.VRM.blendShapeMaster.blendShapeGroups)) {
+        existingVrmExpressions = {};
+        const groups = json.extensions.VRM.blendShapeMaster.blendShapeGroups;
+        const meshNodesByMeshIdx = new Map();
+        if (Array.isArray(json.nodes)) {
+          for (let ni = 0; ni < json.nodes.length; ni++) {
+            if (Number.isInteger(json.nodes[ni].mesh)) {
+              const mIdx = json.nodes[ni].mesh;
+              const obj = await getGltfNodeObj(ni);
+              if (obj) {
+                if (!meshNodesByMeshIdx.has(mIdx)) meshNodesByMeshIdx.set(mIdx, []);
+                meshNodesByMeshIdx.get(mIdx).push(obj);
+              }
+            }
+          }
+        }
+        for (let g = 0; g < groups.length; g++) {
+          const grp = groups[g];
+          if (!grp || !Array.isArray(grp.binds) || grp.binds.length === 0) continue;
+          const rawPreset = String(grp.presetName || grp.name || '').toLowerCase();
+          const preset = VRM0_EXPR_REMAP[rawPreset] || matchExpressionPreset(grp.presetName || grp.name);
+          if (!preset) continue;
+          if (!existingVrmExpressions[preset]) existingVrmExpressions[preset] = [];
+          for (let b = 0; b < grp.binds.length; b++) {
+            const bind = grp.binds[b];
+            if (!Number.isInteger(bind.mesh) || !Number.isInteger(bind.index)) continue;
+            const objs = meshNodesByMeshIdx.get(bind.mesh) || [];
+            const w = clamp((bind.weight === undefined ? 100 : Number(bind.weight)) / 100, 0, 1);
+            if (w <= 0) continue;
+            for (let oi = 0; oi < objs.length; oi++) {
+              existingVrmExpressions[preset].push({ obj: objs[oi], targetIndex: bind.index, weight: w });
             }
           }
         }
@@ -2197,6 +2329,7 @@
       const pEntry = rec.parentBone ? boneEntryByObj.get(rec.parentBone) : null;
       const baked = compactDuplicateVertices(bakeMeshGeometry(THREE, rec, shiftVec, flipUvY, pEntry ? pEntry.worldPos : null));
       if (baked.primitives.length === 0) continue;
+      baked.sourceMesh = rec.mesh;
       const pos = baked.positions;
       const pyOff = pEntry ? pEntry.worldPos.y : 0;
       for (let i = 1; i < pos.length; i += 3) {
@@ -2310,7 +2443,7 @@
       meshNodeIndices.push(nodeIdx);
     }
 
-    const exprPack = buildExpressionsAndCompactMorphs(bakedMeshes, meshNodeIndices, unityCtx, opts);
+    const exprPack = buildExpressionsAndCompactMorphs(bakedMeshes, meshNodeIndices, unityCtx, opts, existingVrmExpressions);
     const springPack = buildSpringBonesExtension(gltfNodes, boneEntries, boneIndexByObj, mappedBones, unityCtx, avatarHeight, opts);
 
     const chunks = [];

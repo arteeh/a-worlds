@@ -68,7 +68,7 @@ Try the [three-person walkthrough](docs/rooms.md) for voice, avatar sharing, mut
 | [examples/directory/](examples/directory/) · [live reader](https://directory.a-worlds.org/) | Browse sites from one or more independent lists. [Publish a manifest](docs/manifest.md). |
 | [extension/](extension/) | Optional Chrome client for a wardrobe, movement settings and individual saved sites, identity and friends. |
 | [server/](server/) · [Hosting guide](docs/guides/multiplayer.md) | Operate signalling and TURN. [Private invitations](docs/invitations.md) are a separate prototype. |
-| [tools/vrchat-to-vrm/](tools/vrchat-to-vrm/) · [tools/vrm/](tools/vrm/) | Browser-only VRChat-to-VRM 1.0 studio and CLI inspector to [port an authorized avatar](docs/guides/avatar-vrm.md) and check it before sharing. |
+| [tools/vrchat-to-vrm/](tools/vrchat-to-vrm/) · [live studio](https://converter.a-worlds.org/) · [tools/vrm/](tools/vrm/) | Browser-only VRChat-to-VRM 1.0 studio and CLI inspector to [port an authorized avatar](docs/guides/avatar-vrm.md) and check it before sharing. |
 | [docs/](docs/) | [Guides](docs/guides/), [browser research](docs/browsers.md) and device test plans. |
 | [hub](https://github.com/arteeh/hub) · [greenhouse](https://github.com/arteeh/greenhouse) | Independent example sites, linked here as Git submodules. |
 

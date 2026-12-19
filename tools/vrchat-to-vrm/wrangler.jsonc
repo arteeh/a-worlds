@@ -1,0 +1,17 @@
+{
+  "name": "aw-converter",
+  "compatibility_date": "2026-12-10",
+  "workers_dev": true,
+  "build": {
+    "command": "node ./publish.mjs"
+  },
+  "assets": {
+    "directory": "./public"
+  },
+  "routes": [
+    {
+      "pattern": "converter.a-worlds.org",
+      "custom_domain": true
+    }
+  ]
+}

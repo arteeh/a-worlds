@@ -23,7 +23,7 @@ const policy = {
 };
 
 export default defineConfig([
-  globalIgnores(['hub/**', 'greenhouse/**', 'tools/preview/out/**']),
+  globalIgnores(['hub/**', 'greenhouse/**', 'tools/preview/out/**', 'tools/vrchat-to-vrm/public/**']),
   js.configs.recommended,
   {
     plugins: { policy },

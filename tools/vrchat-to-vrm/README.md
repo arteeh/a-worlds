@@ -20,6 +20,10 @@ No server uploads, no build step, no TypeScript, and no bundlers are required. E
 - [`js/rig-and-vrm.js`](js/rig-and-vrm.js) — Loads FBX/glTF via pinned Three.js r184 ESM modules, resolves all 55 VRM 1.0 humanoid bones (with strict parent-chain validation and Unity thumb remap), normalizes meter scale / `+Z` facing / `Y = 0` grounding, optionally enforces horizontal T-pose with exact skinned vertex + normal + morph-delta baking into zero-rotation unit-scale `[1, 1, 1]` VRM 1.0 bones, binds PBR or `VRMC_materials_mtoon` 1.0 materials, maps VRM 1.0 preset expressions & `lookAt`, converts `VRCPhysBone` / `DynamicBone` / secondary chains into `VRMC_springBone` 1.0, and serializes a self-contained binary `.vrm` (GLB 2.0).
 - [`js/studio.js`](js/studio.js) — Studio architecture, turntable motion driver (`Idle`, `Walk`, `Jog`, `Jiggle`, `T-Pose`), live expression buttons, Bone Mapping Inspector modal, **Wear in Studio** mirror testing, and `window.AWVrmStudio` automation hooks.
 
+## Live Deployment
+
+Hosted at **[https://converter.a-worlds.org/](https://converter.a-worlds.org/)** via Cloudflare Workers Static Assets (`wrangler.jsonc` + `publish.mjs`), which bundles the studio with the canonical `libraries/` scripts and CORS headers.
+
 ## Running Locally
 
 Serve the repository root with any static HTTP server and open `/tools/vrchat-to-vrm/`:

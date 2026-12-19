@@ -5,3 +5,5 @@ Thumbs.db
 .env.*
 !.env.example
 node_modules/
+.wrangler/
+tools/vrchat-to-vrm/public/

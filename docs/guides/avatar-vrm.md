@@ -9,7 +9,7 @@ This guide covers converting an **authorized, editable** VRChat avatar source pr
 1. **Duplicate the Unity project** (or work in a clean branch/copy) before stripping VRChat-specific components so your VRChat upload project stays intact.
 2. **Verify your license first.** Check the base model, clothing, hair, and shader licenses before converting or hosting a `.vrm` online (see [Permissions and redistribution checks](#8-permissions-and-redistribution-checks)).
 3. **Choose your export path:**
-   - **Browser converter (no Unity install needed):** Open [`tools/vrchat-to-vrm/`](../../tools/vrchat-to-vrm/) in your browser to convert an authorized `.unitypackage`, `.zip`, or `.fbx` VRChat avatar directly to VRM 1.0 client-side (zero server uploads).
+   - **Browser converter (no Unity install needed):** Open **[converter.a-worlds.org](https://converter.a-worlds.org/)** (source in [`tools/vrchat-to-vrm/`](../../tools/vrchat-to-vrm/)) in your browser to convert an authorized `.unitypackage`, `.zip`, or `.fbx` VRChat avatar directly to VRM 1.0 client-side (zero server uploads).
    - **Unity + UniVRM:** Install UniVRM for VRM 1.0 (`com.vrmc.vrm` / `com.vrmc.gltf`) per the [UniVRM VRM 1.0 tutorial](https://vrm.dev/en/univrm1/vrm1_tutorial/index.html).
    - **Blender:** Export VRM 1.0 directly with *VRM Add-on for Blender* (see [From Blender (`VRM Add-on for Blender`)](#from-blender-vrm-add-on-for-blender) below).
 4. **Remove or bake hidden VRChat toggles.** VRChat avatars often pack multiple outfits, props, and disabled GameObjects controlled by FX Animator layers. Delete unused toggle meshes and props before export—otherwise they bloat file size, triangle count, and node count even when hidden.

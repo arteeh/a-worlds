@@ -1,0 +1,23 @@
+{
+  "manifestVersion": "1.0",
+  "name": "VRChat to VRM 1.0 Studio",
+  "description": "Client-side A-Worlds studio for converting VRChat .unitypackage, .zip, and .fbx avatars to VRM 1.0 with live preview and mirror testing.",
+  "url": "https://a-worlds.org/tools/vrchat-to-vrm/",
+  "author": "A-Worlds",
+  "capabilities": [
+    "vr",
+    "desktop",
+    "mobile",
+    "controls",
+    "avatar",
+    "mirror",
+    "portals"
+  ],
+  "compatibility": {
+    "menu": "1.0",
+    "avatar": "1.0",
+    "portals": "1.0",
+    "controls": "1.0"
+  },
+  "tags": ["avatar", "vrm", "vrchat", "converter", "studio"]
+}

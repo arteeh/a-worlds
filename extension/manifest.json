@@ -5,14 +5,8 @@
   "description": "Keeps your trusted sites, account, avatars and settings in this browser and shares them with sites you trust.",
   "version": "0.11.0",
   "homepage_url": "https://github.com/arteeh/a-worlds",
-  "permissions": [
-    "storage",
-    "scripting",
-    "activeTab"
-  ],
-  "optional_host_permissions": [
-    "https://*/*"
-  ],
+  "permissions": ["storage", "scripting", "activeTab"],
+  "optional_host_permissions": ["https://*/*"],
   "background": {
     "service_worker": "worker.js",
     "type": "module"

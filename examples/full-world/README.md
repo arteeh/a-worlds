@@ -12,7 +12,7 @@ Official copyable starter wiring A-Frame `1.8.0` and all 14 A-Worlds libraries i
 From the A-Worlds repository root, run:
 
 ```sh
-node tools/create-site.mjs my-world
+bun tools/create-site.mjs my-world
 cd my-world
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
@@ -22,7 +22,7 @@ Open `http://127.0.0.1:8000/` in your browser. Press **M** (or controller **Y**)
 To refresh `./js/aw/*.js` after pulling newer A-Worlds updates without touching your own `index.html`, `world.js`, `style.css`, or `world.json`:
 
 ```sh
-node tools/create-site.mjs --sync-libs my-world
+bun tools/create-site.mjs --sync-libs my-world
 ```
 
 ## 2. Enable multiplayer rooms
@@ -36,8 +36,8 @@ When you are ready to connect visitors to a room server (see [docs/guides/multip
   src="./js/aw/presence.js"
   data-auto-connect="true"
   data-server="https://your-room-server.example:8443"
-  data-room="my-world">
-</script>
+  data-room="my-world"
+></script>
 ```
 
 2. Update `"url"` and `"name"` in `world.json` to match your deployed `https://` site URL.
@@ -53,7 +53,8 @@ Drop any `.vrm` or `.glb` file into `./avatars/` inside your site folder and add
 ```html
 <a-entity
   position="0 0 -5.2"
-  aw-avatar-stand="src: ./avatars/sample.vrm; name: Sample Avatar; author: You; license: CC0">
+  aw-avatar-stand="src: ./avatars/sample.vrm; name: Sample Avatar; author: You; license: CC0"
+>
 </a-entity>
 ```
 

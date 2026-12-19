@@ -1,101 +1,113 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>A-Worlds — Independent Directory Example</title>
-  <meta name="description" content="Static, zero-dependency directory reader demonstrating versioned site manifests, multiple independent directories, and safe direct links.">
-  <meta name="theme-color" content="#0b1020">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%230b1020%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%279%27 fill=%27none%27 stroke=%27%236ee7ff%27 stroke-width=%272.2%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%272.5%27 fill=%27%236ee7ff%27/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css">
-  <script src="../../libraries/directory/directory.js"></script>
-  <script src="app.js" defer></script>
-</head>
-<body>
-  <header class="page-header">
-    <div class="container">
-      <p class="eyebrow">A-Worlds · Phase 5 · #22</p>
-      <h1>Independent Directory Example</h1>
-      <p class="lead">
-        Reads plain static JSON directories without a central registry. Malformed entries and version
-        mismatches are flagged clearly, while safe <code>https://</code> direct links remain openable.
-        No third-party directory is fetched automatically.
-      </p>
-    </div>
-  </header>
-
-  <main class="container">
-    <section class="panel controls-grid" aria-label="Directory controls">
-      <div>
-        <h2>Directory sources</h2>
-        <p class="muted">
-          Starts with two local example directories (<strong>Orbital Index</strong> and
-          <strong>Community Atlas</strong>). Add any public HTTPS <code>directory.json</code> URL to
-          load it on demand.
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A-Worlds — Independent Directory Example</title>
+    <meta
+      name="description"
+      content="Static, zero-dependency directory reader demonstrating versioned site manifests, multiple independent directories, and safe direct links."
+    />
+    <meta name="theme-color" content="#0b1020" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%230b1020%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%279%27 fill=%27none%27 stroke=%27%236ee7ff%27 stroke-width=%272.2%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%272.5%27 fill=%27%236ee7ff%27/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="../../libraries/directory/directory.js"></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="page-header">
+      <div class="container">
+        <p class="eyebrow">A-Worlds · Phase 5 · #22</p>
+        <h1>Independent Directory Example</h1>
+        <p class="lead">
+          Reads plain static JSON directories without a central registry. Malformed entries and version mismatches are
+          flagged clearly, while safe <code>https://</code> direct links remain openable. No third-party directory is
+          fetched automatically.
         </p>
-        <form id="add-directory-form" class="inline-form" novalidate>
-          <label class="sr-only" for="directory-url-input">Directory JSON URL</label>
-          <input id="directory-url-input" type="url" placeholder="https://example.org/directory.json" autocomplete="off" required>
-          <button type="submit">Add directory</button>
-        </form>
-        <p id="directory-form-msg" class="form-msg" role="status" aria-live="polite"></p>
-        <ul id="source-list" class="source-list"></ul>
       </div>
+    </header>
 
-      <div>
-        <h2>Direct link &amp; compatibility</h2>
-        <p class="muted">
-          You never need a directory to visit a site. Check a direct HTTPS URL or change the reader's
-          supported menu version to see how mismatches are surfaced without blocking links.
-        </p>
-        <form id="direct-link-form" class="inline-form" novalidate>
-          <label class="sr-only" for="direct-url-input">Direct site HTTPS URL</label>
-          <input id="direct-url-input" type="url" placeholder="https://arteeh.com/" autocomplete="off" required>
-          <button type="submit">Check link</button>
-        </form>
-        <div id="direct-link-result" class="direct-result" aria-live="polite"></div>
-
-        <div class="compat-row">
-          <label for="menu-version-select">Reader supported menu version:</label>
-          <select id="menu-version-select">
-            <option value="1.0" selected>1.0 (Phase 1 baseline)</option>
-            <option value="1.2">1.2 (minor update)</option>
-            <option value="2.0">2.0 (future major)</option>
-          </select>
+    <main class="container">
+      <section class="panel controls-grid" aria-label="Directory controls">
+        <div>
+          <h2>Directory sources</h2>
+          <p class="muted">
+            Starts with two local example directories (<strong>Orbital Index</strong> and
+            <strong>Community Atlas</strong>). Add any public HTTPS <code>directory.json</code> URL to load it on
+            demand.
+          </p>
+          <form id="add-directory-form" class="inline-form" novalidate>
+            <label class="sr-only" for="directory-url-input">Directory JSON URL</label>
+            <input
+              id="directory-url-input"
+              type="url"
+              placeholder="https://example.org/directory.json"
+              autocomplete="off"
+              required
+            />
+            <button type="submit">Add directory</button>
+          </form>
+          <p id="directory-form-msg" class="form-msg" role="status" aria-live="polite"></p>
+          <ul id="source-list" class="source-list"></ul>
         </div>
 
-        <div class="compat-row">
-          <label for="view-mode-select">View:</label>
-          <select id="view-mode-select">
-            <option value="unique" selected>Merged sites (by URL)</option>
-            <option value="all">All directory entries</option>
-          </select>
+        <div>
+          <h2>Direct link &amp; compatibility</h2>
+          <p class="muted">
+            You never need a directory to visit a site. Check a direct HTTPS URL or change the reader's supported menu
+            version to see how mismatches are surfaced without blocking links.
+          </p>
+          <form id="direct-link-form" class="inline-form" novalidate>
+            <label class="sr-only" for="direct-url-input">Direct site HTTPS URL</label>
+            <input id="direct-url-input" type="url" placeholder="https://arteeh.com/" autocomplete="off" required />
+            <button type="submit">Check link</button>
+          </form>
+          <div id="direct-link-result" class="direct-result" aria-live="polite"></div>
+
+          <div class="compat-row">
+            <label for="menu-version-select">Reader supported menu version:</label>
+            <select id="menu-version-select">
+              <option value="1.0" selected>1.0 (Phase 1 baseline)</option>
+              <option value="1.2">1.2 (minor update)</option>
+              <option value="2.0">2.0 (future major)</option>
+            </select>
+          </div>
+
+          <div class="compat-row">
+            <label for="view-mode-select">View:</label>
+            <select id="view-mode-select">
+              <option value="unique" selected>Merged sites (by URL)</option>
+              <option value="all">All directory entries</option>
+            </select>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="panel" aria-label="Loaded directory status">
-      <div class="section-head">
-        <h2>Directory health</h2>
-        <span id="summary-badge" class="pill">Loading…</span>
-      </div>
-      <div id="directory-status" class="dir-status-grid"></div>
-    </section>
+      <section class="panel" aria-label="Loaded directory status">
+        <div class="section-head">
+          <h2>Directory health</h2>
+          <span id="summary-badge" class="pill">Loading…</span>
+        </div>
+        <div id="directory-status" class="dir-status-grid"></div>
+      </section>
 
-    <section class="panel" aria-label="Listed sites">
-      <div class="section-head">
-        <h2>Sites</h2>
-        <span id="sites-count" class="muted"></span>
-      </div>
-      <div id="sites-grid" class="sites-grid"></div>
-    </section>
-  </main>
+      <section class="panel" aria-label="Listed sites">
+        <div class="section-head">
+          <h2>Sites</h2>
+          <span id="sites-count" class="muted"></span>
+        </div>
+        <div id="sites-grid" class="sites-grid"></div>
+      </section>
+    </main>
 
-  <footer class="page-footer">
-    <div class="container muted">
-      Static HTML + classic JS · Safe links use <code>rel="noopener noreferrer"</code> ·
-      Manifest spec in <code>docs/manifest.md</code>.
-    </div>
-  </footer>
-</body>
+    <footer class="page-footer">
+      <div class="container muted">
+        Static HTML + classic JS · Safe links use <code>rel="noopener noreferrer"</code> · Manifest spec in
+        <code>docs/manifest.md</code>.
+      </div>
+    </footer>
+  </body>
 </html>

@@ -1,10 +1,16 @@
-html, body {
+html,
+body {
   margin: 0;
   height: 100%;
   overflow: hidden;
   background: #050914;
   color: #e6ecf8;
-  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family:
+    'Inter',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
 }
 
 #joy {

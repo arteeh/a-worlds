@@ -87,10 +87,10 @@
         rgba[dstIdx + 3] = 255;
       } else if (depth === 16) {
         const v = srcBuf[p] | (srcBuf[p + 1] << 8);
-        rgba[dstIdx] = ((v >> 10) & 0x1f) * 255 / 31;
-        rgba[dstIdx + 1] = ((v >> 5) & 0x1f) * 255 / 31;
-        rgba[dstIdx + 2] = (v & 0x1f) * 255 / 31;
-        const a = (v & 0x8000) ? 255 : 255;
+        rgba[dstIdx] = (((v >> 10) & 0x1f) * 255) / 31;
+        rgba[dstIdx + 1] = (((v >> 5) & 0x1f) * 255) / 31;
+        rgba[dstIdx + 2] = ((v & 0x1f) * 255) / 31;
+        const a = v & 0x8000 ? 255 : 255;
         rgba[dstIdx + 3] = a;
       } else {
         const g = srcBuf[p];
@@ -102,9 +102,9 @@
     }
 
     for (let y = 0; y < height; y++) {
-      const dstY = originTop ? y : (height - 1 - y);
+      const dstY = originTop ? y : height - 1 - y;
       for (let x = 0; x < width; x++) {
-        const dstX = originRight ? (width - 1 - x) : x;
+        const dstX = originRight ? width - 1 - x : x;
         const dstIdx = (dstY * width + dstX) * 4;
         const p = srcStart + (y * width + x) * bpp;
 
@@ -246,9 +246,7 @@
       ctx.drawImage(imgEl, 0, 0, target.width, target.height);
     }
 
-    const hasAlpha = ext === '.jpg' || ext === '.jpeg'
-      ? false
-      : inspectCanvasAlpha(ctx, target.width, target.height);
+    const hasAlpha = ext === '.jpg' || ext === '.jpeg' ? false : inspectCanvasAlpha(ctx, target.width, target.height);
 
     return {
       canvas,
@@ -262,15 +260,19 @@
 
   function canvasToBytes(canvas, mimeType, quality) {
     return new Promise(function (resolve, reject) {
-      canvas.toBlob(function (blob) {
-        if (!blob) {
-          reject(new Error('Canvas encoding returned null for ' + mimeType));
-          return;
-        }
-        blob.arrayBuffer().then(function (buf) {
-          resolve(new Uint8Array(buf));
-        }, reject);
-      }, mimeType, quality);
+      canvas.toBlob(
+        function (blob) {
+          if (!blob) {
+            reject(new Error('Canvas encoding returned null for ' + mimeType));
+            return;
+          }
+          blob.arrayBuffer().then(function (buf) {
+            resolve(new Uint8Array(buf));
+          }, reject);
+        },
+        mimeType,
+        quality
+      );
     });
   }
 
@@ -336,7 +338,8 @@
       if (!texAsset) return null;
       const gScale = Number.isFinite(glossScale) ? Math.max(0, Math.min(1, glossScale)) : 1;
       const mScale = Number.isFinite(metallicScale) ? Math.max(0, Math.min(1, metallicScale)) : 1;
-      const key = texAsset.guid + '|mr|' + gScale.toFixed(2) + '|' + mScale.toFixed(2) + '|' + maxDim + '|' + formatPref;
+      const key =
+        texAsset.guid + '|mr|' + gScale.toFixed(2) + '|' + mScale.toFixed(2) + '|' + maxDim + '|' + formatPref;
       if (encodedCache.has(key)) return encodedCache.get(key);
 
       const decoded = await decodeToCanvas(texAsset, maxDim);
@@ -355,7 +358,12 @@
       }
       ctx.putImageData(imgData, 0, 0);
 
-      const encoded = await encodeCanvasForRole(decoded.canvas, 'metallicRoughness', formatPref === 'webp' ? 'webp' : 'png', false);
+      const encoded = await encodeCanvasForRole(
+        decoded.canvas,
+        'metallicRoughness',
+        formatPref === 'webp' ? 'webp' : 'png',
+        false
+      );
       decoded.canvas.width = 1;
       decoded.canvas.height = 1;
       return registerEncoded(key, encoded);
@@ -391,8 +399,12 @@
       encodeStandardTexture,
       encodeUnityMetallicSmoothness,
       encodeEmbeddedThreeTexture,
-      getImages: function () { return images; },
-      usesWebp: function () { return usesWebp; }
+      getImages: function () {
+        return images;
+      },
+      usesWebp: function () {
+        return usesWebp;
+      }
     };
   }
 

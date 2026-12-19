@@ -28,11 +28,12 @@
   const DOUBLE_TAP_MAX_MOVE_PX = 18;
   const DOUBLE_TAP_MAX_INTERVAL_MS = 320;
   const DOUBLE_TAP_MAX_DISTANCE_PX = 48;
-  const DOUBLE_TAP_IGNORE_SELECTOR = '#joy, button, a, input, textarea, select, label, [role="button"], .aw-menu-toggle-btn, .a-enter-vr-button, .a-enter-ar-button';
+  const DOUBLE_TAP_IGNORE_SELECTOR =
+    '#joy, button, a, input, textarea, select, label, [role="button"], .aw-menu-toggle-btn, .a-enter-vr-button, .a-enter-ar-button';
   const RETICLE_STYLE_ID = 'aw-controls-reticle-style';
 
   function clamp(value, min, max) {
-    return value < min ? min : (value > max ? max : value);
+    return value < min ? min : value > max ? max : value;
   }
 
   function isFiniteVec3(v) {
@@ -114,7 +115,9 @@
     };
 
     if (selector) {
-      return query(rigEl, selector) || query(sceneEl, selector) || (root.document ? query(root.document, selector) : null);
+      return (
+        query(rigEl, selector) || query(sceneEl, selector) || (root.document ? query(root.document, selector) : null)
+      );
     }
 
     const idSelectors = hand === 'left' ? ['#left', '#left-hand'] : ['#right', '#right-hand'];
@@ -219,7 +222,9 @@
       this._onKeyUp = this._onKeyUp.bind(this);
       this._onBlur = this._onBlur.bind(this);
       this._onVisibilityChange = this._onVisibilityChange.bind(this);
-      this._inXr = Boolean(this.el.sceneEl && typeof this.el.sceneEl.is === 'function' && this.el.sceneEl.is('vr-mode'));
+      this._inXr = Boolean(
+        this.el.sceneEl && typeof this.el.sceneEl.is === 'function' && this.el.sceneEl.is('vr-mode')
+      );
       this._reticleEl = null;
       this._reticleHoverSources = new Set();
       this._lookEl = null;
@@ -317,7 +322,11 @@
         this._jumpQueued = false;
         this._resetDoubleTap();
       }
-      if (oldData.doubleTapJump !== undefined && oldData.doubleTapJump !== this.data.doubleTapJump && !this.data.doubleTapJump) {
+      if (
+        oldData.doubleTapJump !== undefined &&
+        oldData.doubleTapJump !== this.data.doubleTapJump &&
+        !this.data.doubleTapJump
+      ) {
         this._resetDoubleTap();
       }
       if (oldData.leftHand !== this.data.leftHand || oldData.rightHand !== this.data.rightHand) {
@@ -517,7 +526,6 @@
     },
 
     tick(_time, dt) {
-
       const inactive = this.isSuspended();
       if (inactive && (this._grounded || this._paused || !this.data.enabled)) return;
       if (!(dt > 0)) return;
@@ -527,16 +535,16 @@
       if (!rig || !camera) return;
 
       const stepSec = Math.min(dt, MAX_DT_MS) / 1000;
-      const input = inactive ? {mag: 0} : this._readMoveInput();
+      const input = inactive ? { mag: 0 } : this._readMoveInput();
 
       rig.updateMatrixWorld(true);
       camera.getWorldPosition(this._head);
 
-      const rigTeleported = this._hasLastPos && (
-        Math.abs(rig.position.x - this._lastRigPos.x) > EPSILON ||
-        Math.abs(rig.position.y - this._lastRigPos.y) > EPSILON ||
-        Math.abs(rig.position.z - this._lastRigPos.z) > EPSILON
-      );
+      const rigTeleported =
+        this._hasLastPos &&
+        (Math.abs(rig.position.x - this._lastRigPos.x) > EPSILON ||
+          Math.abs(rig.position.y - this._lastRigPos.y) > EPSILON ||
+          Math.abs(rig.position.z - this._lastRigPos.z) > EPSILON);
 
       if (!this._hasLastPos || !Number.isFinite(this._groundY)) {
         this._groundY = rig.position.y;
@@ -554,7 +562,7 @@
       let dz = 0;
       if (input.mag > 0.001) {
         this._getHorizontalForward(camera, this._forward);
-        const run = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) ? this.data.runMultiplier : 1;
+        const run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? this.data.runMultiplier : 1;
         const dist = this.data.speed * run * stepSec;
 
         dx = (this._forward.x * input.z - this._forward.z * input.x) * dist;
@@ -609,9 +617,8 @@
       }
 
       if (!this._grounded) {
-        const gravity = Number.isFinite(this.data.gravity) && this.data.gravity > 0
-          ? this.data.gravity
-          : DEFAULT_GRAVITY;
+        const gravity =
+          Number.isFinite(this.data.gravity) && this.data.gravity > 0 ? this.data.gravity : DEFAULT_GRAVITY;
         const startY = tookOff ? Math.max(rig.position.y, groundY) : rig.position.y;
         const nextY = startY + this._jumpVelocity * stepSec - 0.5 * gravity * stepSec * stepSec;
         const nextV = this._jumpVelocity - gravity * stepSec;
@@ -669,7 +676,8 @@
     _getCamera() {
       if (this.data.camera) {
         const rootEl = this.el.sceneEl || root.document;
-        const camEl = (typeof this.el.querySelector === 'function' && this.el.querySelector(this.data.camera)) ||
+        const camEl =
+          (typeof this.el.querySelector === 'function' && this.el.querySelector(this.data.camera)) ||
           (rootEl && typeof rootEl.querySelector === 'function' && rootEl.querySelector(this.data.camera));
         if (camEl) {
           return (typeof camEl.getObject3D === 'function' && camEl.getObject3D('camera')) || camEl.object3D || null;
@@ -679,7 +687,9 @@
       if (typeof this.el.querySelector === 'function') {
         const fallback = this.el.querySelector('#camera, #head, [camera]');
         if (fallback) {
-          return (typeof fallback.getObject3D === 'function' && fallback.getObject3D('camera')) || fallback.object3D || null;
+          return (
+            (typeof fallback.getObject3D === 'function' && fallback.getObject3D('camera')) || fallback.object3D || null
+          );
         }
       }
       return null;
@@ -776,7 +786,9 @@
       this._pendingLockFromDown = false;
       const doc = root.document;
       const canvas = this.el.sceneEl && this.el.sceneEl.canvas;
-      const locked = Boolean(doc && canvas && (doc.pointerLockElement === canvas || doc.mozPointerLockElement === canvas));
+      const locked = Boolean(
+        doc && canvas && (doc.pointerLockElement === canvas || doc.mozPointerLockElement === canvas)
+      );
       if (this._lookComp) {
         this._lookComp.pointerLocked = locked;
         this._lookComp.mouseDown = false;
@@ -806,9 +818,14 @@
     _findLookControlsEntity() {
       if (this.data.camera) {
         const rootEl = this.el.sceneEl || root.document;
-        const camEl = (typeof this.el.querySelector === 'function' && this.el.querySelector(this.data.camera)) ||
+        const camEl =
+          (typeof this.el.querySelector === 'function' && this.el.querySelector(this.data.camera)) ||
           (rootEl && typeof rootEl.querySelector === 'function' && rootEl.querySelector(this.data.camera));
-        if (camEl && ((camEl.components && camEl.components['look-controls']) || (typeof camEl.hasAttribute === 'function' && camEl.hasAttribute('look-controls')))) {
+        if (
+          camEl &&
+          ((camEl.components && camEl.components['look-controls']) ||
+            (typeof camEl.hasAttribute === 'function' && camEl.hasAttribute('look-controls')))
+        ) {
           return camEl;
         }
       }
@@ -816,14 +833,18 @@
         const el = this.el.sceneEl.camera.el;
         if (el.components && el.components['look-controls']) return el;
       }
-      const fallback = (typeof this.el.querySelector === 'function' && this.el.querySelector('[look-controls]')) ||
-        (this.el.sceneEl && typeof this.el.sceneEl.querySelector === 'function' && this.el.sceneEl.querySelector('[look-controls]'));
+      const fallback =
+        (typeof this.el.querySelector === 'function' && this.el.querySelector('[look-controls]')) ||
+        (this.el.sceneEl &&
+          typeof this.el.sceneEl.querySelector === 'function' &&
+          this.el.sceneEl.querySelector('[look-controls]'));
       return fallback || null;
     },
 
     _bindLookControls() {
       const lookEl = this._findLookControlsEntity();
-      const lc = lookEl && lookEl.components && lookEl.components['look-controls'] ? lookEl.components['look-controls'] : null;
+      const lc =
+        lookEl && lookEl.components && lookEl.components['look-controls'] ? lookEl.components['look-controls'] : null;
       if (lc === this._lookComp && lookEl === this._lookEl) return;
       this._unbindLookControls();
       if (!lookEl || !lc) return;
@@ -856,7 +877,9 @@
           if (this.data && this.data.pointerLockEnabled) {
             const doc = root.document;
             const canvas = this.el && this.el.sceneEl && this.el.sceneEl.canvas;
-            const locked = Boolean(doc && canvas && (doc.pointerLockElement === canvas || doc.mozPointerLockElement === canvas));
+            const locked = Boolean(
+              doc && canvas && (doc.pointerLockElement === canvas || doc.mozPointerLockElement === canvas)
+            );
             this.pointerLocked = locked;
             this.mouseDown = false;
             if (!this.data.enabled || !locked) return;
@@ -1056,7 +1079,8 @@
       if (!doc) return;
       const canvas = this.el.sceneEl && this.el.sceneEl.canvas;
       const locked = Boolean(doc.pointerLockElement && (!canvas || doc.pointerLockElement === canvas));
-      const show = locked && !this._isInXr() && !this._menuOpen && !this._confirmOpen && !this._paused && this.data.enabled;
+      const show =
+        locked && !this._isInXr() && !this._menuOpen && !this._confirmOpen && !this._paused && this.data.enabled;
       if (show) {
         const el = this._ensureReticle();
         if (el) {
@@ -1143,13 +1167,14 @@
     },
 
     _onLeftYButtonDown() {
-
       if (!this.data.enabled || this._paused) return;
       if (typeof this.el.dispatchEvent === 'function') {
-        this.el.dispatchEvent(createBubblingEvent('aw-menu-toggle', {
-          source: 'controller',
-          button: 'y'
-        }));
+        this.el.dispatchEvent(
+          createBubblingEvent('aw-menu-toggle', {
+            source: 'controller',
+            button: 'y'
+          })
+        );
       }
     },
 
@@ -1266,8 +1291,10 @@
       this._joyPad = nextPad;
 
       if (!this._joyPad) return;
-      this._joyKnob = (typeof this._joyPad.querySelector === 'function' && this._joyPad.querySelector('#knob')) ||
-        this._joyPad.firstElementChild || null;
+      this._joyKnob =
+        (typeof this._joyPad.querySelector === 'function' && this._joyPad.querySelector('#knob')) ||
+        this._joyPad.firstElementChild ||
+        null;
 
       if (typeof this._joyPad.addEventListener === 'function') {
         this._joyPad.addEventListener('pointerdown', this._onJoyPointerDown);
@@ -1297,9 +1324,7 @@
           if (!this._joyPad.hasPointerCapture || this._joyPad.hasPointerCapture(this._joyPointerId)) {
             this._joyPad.releasePointerCapture(this._joyPointerId);
           }
-        } catch (_err) {
-
-        }
+        } catch (_err) {}
       }
       this._joyPointerId = null;
       this.joy.x = 0;
@@ -1334,9 +1359,7 @@
       if (this._joyPad && typeof this._joyPad.setPointerCapture === 'function') {
         try {
           this._joyPad.setPointerCapture(this._joyPointerId);
-        } catch (_err) {
-
-        }
+        } catch (_err) {}
       }
       this._updateJoystickFromPointer(e);
       if (typeof e.preventDefault === 'function') e.preventDefault();
@@ -1466,14 +1489,21 @@
   if (root && typeof root === 'object') {
     root.AWorldsControls = {
       setReticleHover(sceneEl, source, active) {
-        const sc = sceneEl || (root.document && typeof root.document.querySelector === 'function' ? root.document.querySelector('a-scene') : null);
+        const sc =
+          sceneEl ||
+          (root.document && typeof root.document.querySelector === 'function'
+            ? root.document.querySelector('a-scene')
+            : null);
         const rig = sc && typeof sc.querySelector === 'function' ? sc.querySelector('[aw-controls]') : null;
         const comp = rig && rig.components && rig.components['aw-controls'];
         if (comp && typeof comp.setReticleHover === 'function') {
           comp.setReticleHover(source, active);
           return true;
         }
-        const reticle = root.document && typeof root.document.querySelector === 'function' ? root.document.querySelector('.aw-reticle') : null;
+        const reticle =
+          root.document && typeof root.document.querySelector === 'function'
+            ? root.document.querySelector('.aw-reticle')
+            : null;
         if (!reticle) return false;
         if (active) {
           reticle.dataset.hover = '1';

@@ -1,8 +1,14 @@
 import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  BrowserHub, createWsServer, createTabTracker, handleCall,
-  TOOLS, inputSchemaOf, DEFAULT_HOST, DEFAULT_PORT
+  BrowserHub,
+  createWsServer,
+  createTabTracker,
+  handleCall,
+  TOOLS,
+  inputSchemaOf,
+  DEFAULT_HOST,
+  DEFAULT_PORT
 } from '@iwer/extension-bridge';
 
 async function main([command = 'list', json, ...extra]) {
@@ -11,7 +17,7 @@ async function main([command = 'list', json, ...extra]) {
     return;
   }
   if (extra.length) throw Error('Expected one JSON argument or - for stdin');
-  const tool = TOOLS.find(t => t.mcpName === command);
+  const tool = TOOLS.find((t) => t.mcpName === command);
   if (!tool) throw Error('Unknown command. Run with list for available tools.');
   if (json === '--help') {
     console.log(tool.description, '\nParameters:', Object.keys(tool.inputShape).join(', ') || 'none');
@@ -30,11 +36,13 @@ async function main([command = 'list', json, ...extra]) {
   const hub = new BrowserHub();
   let server;
   try {
-    server = await createWsServer({host: DEFAULT_HOST, port: DEFAULT_PORT, hub});
+    server = await createWsServer({ host: DEFAULT_HOST, port: DEFAULT_PORT, hub });
     console.error('Waiting for Immersive Web Emulator on 127.0.0.1:' + server.port);
     const deadline = Date.now() + 45000;
     while (!hub.browserCount) {
-      if (Date.now() >= deadline) throw Error('No emulator connected. Enable IWE on one tab and check its bridge settings.');
+      if (Date.now() >= deadline) {
+        throw Error('No emulator connected. Enable IWE on one tab and check its bridge settings.');
+      }
       await delay(150);
     }
     if (hub.browserCount !== 1) throw Error('Connect just one emulator.');
@@ -42,7 +50,7 @@ async function main([command = 'list', json, ...extra]) {
     for (const item of reply.content) {
       if (item.type === 'image') {
         const path = 'iwer-' + Date.now() + '.' + (item.mimeType === 'image/png' ? 'png' : 'jpg');
-        writeFileSync(path, Buffer.from(item.data, 'base64'), {flag: 'wx'});
+        writeFileSync(path, Buffer.from(item.data, 'base64'), { flag: 'wx' });
         console.log(path);
       } else if (reply.isError) console.error(item.text);
       else console.log(item.text);
@@ -54,7 +62,7 @@ async function main([command = 'list', json, ...extra]) {
   }
 }
 
-main(process.argv.slice(2)).catch(err => {
+main(process.argv.slice(2)).catch((err) => {
   console.error(err.message);
   process.exitCode = 1;
 });

@@ -32,16 +32,16 @@ The Account tab is the one place to manage the account. The extension popup only
 
 All carry `{ version: 1, requestId }` and are answered with `aw-identity:reply`. The extension answers only trusted, non-guest exact HTTPS origins. Every mutation needs a trusted user gesture within 15 s (`status: 'gesture-required'` otherwise) and shares the per-origin mutation rate limit.
 
-| Type | Gesture | Effect |
-| --- | --- | --- |
-| `aw-identity:account-get` | no | Account summary: `{ status, active, hasAccount, keyId, fingerprint, nostrProfile, contacts, pendingRequests }`. Pending requests are limited to this origin. |
-| `aw-identity:account-create` | yes | Creates the local identity key. |
-| `aw-identity:account-publish-profile` | yes | Validates, signs, stores and publishes the NIP-01 profile (`profile: { name, about, picture, banner, links }`, optional `relays`, `existingKey`, `existingKeyMode`). |
-| `aw-identity:account-refresh-profile` | yes | Fetches the newest bound profile from relays. |
-| `aw-identity:account-unlink-profile` | yes | Unlinks the public profile. |
-| `aw-identity:account-accept-friend` / `-decline-friend` | yes | Accepts or declines this origin's pending request for `keyId`. |
-| `aw-identity:account-remove-friend` | yes | Removes the friend `keyId`. |
-| `aw-identity:account-delete` | yes | Deletes the account key and profile link; needs `confirm: 'delete-account'`. |
+| Type                                                    | Gesture | Effect                                                                                                                                                               |
+| ------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aw-identity:account-get`                               | no      | Account summary: `{ status, active, hasAccount, keyId, fingerprint, nostrProfile, contacts, pendingRequests }`. Pending requests are limited to this origin.         |
+| `aw-identity:account-create`                            | yes     | Creates the local identity key.                                                                                                                                      |
+| `aw-identity:account-publish-profile`                   | yes     | Validates, signs, stores and publishes the NIP-01 profile (`profile: { name, about, picture, banner, links }`, optional `relays`, `existingKey`, `existingKeyMode`). |
+| `aw-identity:account-refresh-profile`                   | yes     | Fetches the newest bound profile from relays.                                                                                                                        |
+| `aw-identity:account-unlink-profile`                    | yes     | Unlinks the public profile.                                                                                                                                          |
+| `aw-identity:account-accept-friend` / `-decline-friend` | yes     | Accepts or declines this origin's pending request for `keyId`.                                                                                                       |
+| `aw-identity:account-remove-friend`                     | yes     | Removes the friend `keyId`.                                                                                                                                          |
+| `aw-identity:account-delete`                            | yes     | Deletes the account key and profile link; needs `confirm: 'delete-account'`.                                                                                         |
 
 Mutation replies include the refreshed summary plus `status: 'ok' | 'error'` and `reason`.
 
@@ -51,19 +51,17 @@ Load after A-Frame 1.8.0 and `presence.js` (`window.AWorldsRoom`):
 
 ```html
 <script src="libraries/identity/identity.js"></script>
-<a-scene aw-identity>
-  ...
-</a-scene>
+<a-scene aw-identity> ... </a-scene>
 ```
 
 ### Schema (`aw-identity` on `<a-scene>`)
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `enabled` | `boolean` | `true` | Enable or disable identity verification on the scene. |
-| `challengeTtlMs` | `number` | `60000` | Challenge validity window in ms (clamped 10 000–120 000). |
-| `registerMenu` | `boolean` | `true` | Register an Account panel with `aw-menu` when present. |
-| `displayName` | `string` | `''` | Optional unverified display label (never trusted for identity). |
+| Property         | Type      | Default | Description                                                     |
+| ---------------- | --------- | ------- | --------------------------------------------------------------- |
+| `enabled`        | `boolean` | `true`  | Enable or disable identity verification on the scene.           |
+| `challengeTtlMs` | `number`  | `60000` | Challenge validity window in ms (clamped 10 000–120 000).       |
+| `registerMenu`   | `boolean` | `true`  | Register an Account panel with `aw-menu` when present.          |
+| `displayName`    | `string`  | `''`    | Optional unverified display label (never trusted for identity). |
 
 ### Global API (`window.AWorldsIdentity`)
 

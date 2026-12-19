@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,11 +10,21 @@ export const CHUNK_JSON = 0x4e4f534a;
 export const CHUNK_BIN = 0x004e4942;
 
 export const REQUIRED_HUMANOID_BONES = Object.freeze([
-  'hips', 'spine', 'head',
-  'leftUpperLeg', 'leftLowerLeg', 'leftFoot',
-  'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
-  'leftUpperArm', 'leftLowerArm', 'leftHand',
-  'rightUpperArm', 'rightLowerArm', 'rightHand'
+  'hips',
+  'spine',
+  'head',
+  'leftUpperLeg',
+  'leftLowerLeg',
+  'leftFoot',
+  'rightUpperLeg',
+  'rightLowerLeg',
+  'rightFoot',
+  'leftUpperArm',
+  'leftLowerArm',
+  'leftHand',
+  'rightUpperArm',
+  'rightLowerArm',
+  'rightHand'
 ]);
 
 export const HUMANOID_BONE_PARENTS = Object.freeze({
@@ -75,19 +85,31 @@ export const HUMANOID_BONE_PARENTS = Object.freeze({
   rightLittleDistal: ['rightLittleIntermediate']
 });
 
-export const STRICT_PARENT_REQUIRED = Object.freeze(new Set([
-  'upperChest',
-  'leftThumbProximal', 'leftThumbDistal',
-  'leftIndexIntermediate', 'leftIndexDistal',
-  'leftMiddleIntermediate', 'leftMiddleDistal',
-  'leftRingIntermediate', 'leftRingDistal',
-  'leftLittleIntermediate', 'leftLittleDistal',
-  'rightThumbProximal', 'rightThumbDistal',
-  'rightIndexIntermediate', 'rightIndexDistal',
-  'rightMiddleIntermediate', 'rightMiddleDistal',
-  'rightRingIntermediate', 'rightRingDistal',
-  'rightLittleIntermediate', 'rightLittleDistal'
-]));
+export const STRICT_PARENT_REQUIRED = Object.freeze(
+  new Set([
+    'upperChest',
+    'leftThumbProximal',
+    'leftThumbDistal',
+    'leftIndexIntermediate',
+    'leftIndexDistal',
+    'leftMiddleIntermediate',
+    'leftMiddleDistal',
+    'leftRingIntermediate',
+    'leftRingDistal',
+    'leftLittleIntermediate',
+    'leftLittleDistal',
+    'rightThumbProximal',
+    'rightThumbDistal',
+    'rightIndexIntermediate',
+    'rightIndexDistal',
+    'rightMiddleIntermediate',
+    'rightMiddleDistal',
+    'rightRingIntermediate',
+    'rightRingDistal',
+    'rightLittleIntermediate',
+    'rightLittleDistal'
+  ])
+);
 
 export const ALL_HUMANOID_BONES = Object.freeze(Object.keys(HUMANOID_BONE_PARENTS));
 
@@ -98,69 +120,121 @@ export const VRM1_META_ENUMS = Object.freeze({
   modification: ['prohibited', 'allowModification', 'allowModificationRedistribution']
 });
 
-export const VRM1_FIRST_PERSON_TYPES = Object.freeze([
-  'auto', 'both', 'thirdPersonOnly', 'firstPersonOnly'
-]);
+export const VRM1_FIRST_PERSON_TYPES = Object.freeze(['auto', 'both', 'thirdPersonOnly', 'firstPersonOnly']);
 
-export const AW_SHARING_ALLOWED_EXTENSIONS = Object.freeze(new Set([
-  'KHR_materials_unlit',
-  'KHR_materials_emissive_strength',
-  'KHR_materials_specular',
-  'KHR_materials_ior',
-  'KHR_materials_pbrSpecularGlossiness',
-  'KHR_texture_transform',
-  'KHR_lights_punctual',
-  'KHR_materials_clearcoat',
-  'KHR_materials_sheen',
-  'KHR_materials_transmission',
-  'KHR_materials_volume',
-  'VRMC_vrm',
-  'VRM',
-  'VRMC_node_constraint',
-  'VRMC_springBone',
-  'VRMC_springBone_extended_collider',
-  'VRMC_materials_mtoon',
-  'KHR_draco_mesh_compression',
-  'EXT_meshopt_compression',
-  'KHR_texture_basisu',
-  'EXT_texture_webp'
-]));
+export const AW_SHARING_ALLOWED_EXTENSIONS = Object.freeze(
+  new Set([
+    'KHR_materials_unlit',
+    'KHR_materials_emissive_strength',
+    'KHR_materials_specular',
+    'KHR_materials_ior',
+    'KHR_materials_pbrSpecularGlossiness',
+    'KHR_texture_transform',
+    'KHR_lights_punctual',
+    'KHR_materials_clearcoat',
+    'KHR_materials_sheen',
+    'KHR_materials_transmission',
+    'KHR_materials_volume',
+    'VRMC_vrm',
+    'VRM',
+    'VRMC_node_constraint',
+    'VRMC_springBone',
+    'VRMC_springBone_extended_collider',
+    'VRMC_materials_mtoon',
+    'KHR_draco_mesh_compression',
+    'EXT_meshopt_compression',
+    'KHR_texture_basisu',
+    'EXT_texture_webp'
+  ])
+);
 
 const CENTER_ALIASES = {
-  hips: 'hips', hip: 'hips', pelvis: 'hips', roothips: 'hips',
-  spine: 'spine', spine0: 'spine', spine1: 'spine', lowerback: 'spine',
-  chest: 'chest', spine2: 'chest', torso: 'chest',
-  upperchest: 'upperChest', spine3: 'upperChest', chest2: 'upperChest',
-  neck: 'neck', neck1: 'neck',
+  hips: 'hips',
+  hip: 'hips',
+  pelvis: 'hips',
+  roothips: 'hips',
+  spine: 'spine',
+  spine0: 'spine',
+  spine1: 'spine',
+  lowerback: 'spine',
+  chest: 'chest',
+  spine2: 'chest',
+  torso: 'chest',
+  upperchest: 'upperChest',
+  spine3: 'upperChest',
+  chest2: 'upperChest',
+  neck: 'neck',
+  neck1: 'neck',
   head: 'head',
   jaw: 'jaw'
 };
 
 const LIMB_ALIASES = {
-  eye: 'Eye', eyeball: 'Eye',
-  shoulder: 'Shoulder', clavicle: 'Shoulder', collar: 'Shoulder',
-  upperarm: 'UpperArm', arm: 'UpperArm', uarm: 'UpperArm', uparm: 'UpperArm', humerus: 'UpperArm',
-  lowerarm: 'LowerArm', forearm: 'LowerArm', elbow: 'LowerArm', larm: 'LowerArm', loarm: 'LowerArm',
-  hand: 'Hand', wrist: 'Hand',
-  upperleg: 'UpperLeg', upleg: 'UpperLeg', thigh: 'UpperLeg', uleg: 'UpperLeg',
-  lowerleg: 'LowerLeg', leg: 'LowerLeg', calf: 'LowerLeg', shin: 'LowerLeg', knee: 'LowerLeg',
-  foot: 'Foot', ankle: 'Foot',
-  toes: 'Toes', toe: 'Toes', toebase: 'Toes', ball: 'Toes',
-  thumbmetacarpal: 'ThumbMetacarpal', thumb1: 'ThumbMetacarpal',
-  thumbproximal: 'ThumbProximal', thumb2: 'ThumbProximal',
-  thumbdistal: 'ThumbDistal', thumb3: 'ThumbDistal',
-  indexproximal: 'IndexProximal', index1: 'IndexProximal',
-  indexintermediate: 'IndexIntermediate', index2: 'IndexIntermediate',
-  indexdistal: 'IndexDistal', index3: 'IndexDistal',
-  middleproximal: 'MiddleProximal', middle1: 'MiddleProximal',
-  middleintermediate: 'MiddleIntermediate', middle2: 'MiddleIntermediate',
-  middledistal: 'MiddleDistal', middle3: 'MiddleDistal',
-  ringproximal: 'RingProximal', ring1: 'RingProximal',
-  ringintermediate: 'RingIntermediate', ring2: 'RingIntermediate',
-  ringdistal: 'RingDistal', ring3: 'RingDistal',
-  littleproximal: 'LittleProximal', pinky1: 'LittleProximal', little1: 'LittleProximal',
-  littleintermediate: 'LittleIntermediate', pinky2: 'LittleIntermediate', little2: 'LittleIntermediate',
-  littledistal: 'LittleDistal', pinky3: 'LittleDistal', little3: 'LittleDistal'
+  eye: 'Eye',
+  eyeball: 'Eye',
+  shoulder: 'Shoulder',
+  clavicle: 'Shoulder',
+  collar: 'Shoulder',
+  upperarm: 'UpperArm',
+  arm: 'UpperArm',
+  uarm: 'UpperArm',
+  uparm: 'UpperArm',
+  humerus: 'UpperArm',
+  lowerarm: 'LowerArm',
+  forearm: 'LowerArm',
+  elbow: 'LowerArm',
+  larm: 'LowerArm',
+  loarm: 'LowerArm',
+  hand: 'Hand',
+  wrist: 'Hand',
+  upperleg: 'UpperLeg',
+  upleg: 'UpperLeg',
+  thigh: 'UpperLeg',
+  uleg: 'UpperLeg',
+  lowerleg: 'LowerLeg',
+  leg: 'LowerLeg',
+  calf: 'LowerLeg',
+  shin: 'LowerLeg',
+  knee: 'LowerLeg',
+  foot: 'Foot',
+  ankle: 'Foot',
+  toes: 'Toes',
+  toe: 'Toes',
+  toebase: 'Toes',
+  ball: 'Toes',
+  thumbmetacarpal: 'ThumbMetacarpal',
+  thumb1: 'ThumbMetacarpal',
+  thumbproximal: 'ThumbProximal',
+  thumb2: 'ThumbProximal',
+  thumbdistal: 'ThumbDistal',
+  thumb3: 'ThumbDistal',
+  indexproximal: 'IndexProximal',
+  index1: 'IndexProximal',
+  indexintermediate: 'IndexIntermediate',
+  index2: 'IndexIntermediate',
+  indexdistal: 'IndexDistal',
+  index3: 'IndexDistal',
+  middleproximal: 'MiddleProximal',
+  middle1: 'MiddleProximal',
+  middleintermediate: 'MiddleIntermediate',
+  middle2: 'MiddleIntermediate',
+  middledistal: 'MiddleDistal',
+  middle3: 'MiddleDistal',
+  ringproximal: 'RingProximal',
+  ring1: 'RingProximal',
+  ringintermediate: 'RingIntermediate',
+  ring2: 'RingIntermediate',
+  ringdistal: 'RingDistal',
+  ring3: 'RingDistal',
+  littleproximal: 'LittleProximal',
+  pinky1: 'LittleProximal',
+  little1: 'LittleProximal',
+  littleintermediate: 'LittleIntermediate',
+  pinky2: 'LittleIntermediate',
+  little2: 'LittleIntermediate',
+  littledistal: 'LittleDistal',
+  pinky3: 'LittleDistal',
+  little3: 'LittleDistal'
 };
 
 const ALL_BONE_SET = new Set(ALL_HUMANOID_BONES);
@@ -173,7 +247,10 @@ export function matchHumanoidBoneName(rawName) {
   if (/(^|[_\-.])(end|nub|twist|roll|aim|sec|helper|ik|pole|target)([_\-.]|$)/i.test(s)) {
     return null;
   }
-  s = s.replace(/^(mixamorig\d*[:_]?|j_bip_|bip\d+_|valvebiped_|cc_base_|def[-_.]|org[-_.]|mch[-_.]|armature[:_.]?|skeleton[:_.]?)/i, '');
+  s = s.replace(
+    /^(mixamorig\d*[:_]?|j_bip_|bip\d+_|valvebiped_|cc_base_|def[-_.]|org[-_.]|mch[-_.]|armature[:_.]?|skeleton[:_.]?)/i,
+    ''
+  );
   s = s.replace(/^c_/i, '');
 
   let side = null;
@@ -191,7 +268,7 @@ export function matchHumanoidBoneName(rawName) {
       const suf = rest.match(/^(.+?)[\s_.\-:]+(left|right|[lr])(?:\.\d+)?$/i);
       if (suf) {
         const tok = suf[2].toLowerCase();
-        side = (tok === 'l' || tok === 'left') ? 'left' : 'right';
+        side = tok === 'l' || tok === 'left' ? 'left' : 'right';
         rest = suf[1];
       } else {
         const camel = rest.match(/^(.+?)(Left|Right)$/);
@@ -227,7 +304,7 @@ export function parseGlb(input) {
     throw new Error(`Unsupported GLB version: ${version}`);
   }
   const totalLength = view.getUint32(8, true);
-  if (totalLength < 20 || totalLength > bytes.byteLength || (bytes.byteLength - totalLength) > 3) {
+  if (totalLength < 20 || totalLength > bytes.byteLength || bytes.byteLength - totalLength > 3) {
     throw new Error(`GLB length header (${totalLength}) does not match file size (${bytes.byteLength})`);
   }
 
@@ -313,10 +390,7 @@ export function readImageDimensions(bytes, mimeType) {
   if (!bytes || bytes.byteLength < 12) return null;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-  if (
-    bytes.byteLength >= 24 &&
-    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
-  ) {
+  if (bytes.byteLength >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
     return { width: v.getUint32(16, false), height: v.getUint32(20, false), format: 'image/png' };
   }
 
@@ -345,8 +419,14 @@ export function readImageDimensions(bytes, mimeType) {
 
   if (
     bytes.byteLength >= 25 &&
-    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
-    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
   ) {
     const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
     if (chunk === 'VP8X' && bytes.byteLength >= 30) {
@@ -368,15 +448,35 @@ export function readImageDimensions(bytes, mimeType) {
 
 function quatToMat4(q) {
   const [x, y, z, w] = q;
-  const x2 = x + x, y2 = y + y, z2 = z + z;
-  const xx = x * x2, xy = x * y2, xz = x * z2;
-  const yy = y * y2, yz = y * z2, zz = z * z2;
-  const wx = w * x2, wy = w * y2, wz = w * z2;
+  const x2 = x + x,
+    y2 = y + y,
+    z2 = z + z;
+  const xx = x * x2,
+    xy = x * y2,
+    xz = x * z2;
+  const yy = y * y2,
+    yz = y * z2,
+    zz = z * z2;
+  const wx = w * x2,
+    wy = w * y2,
+    wz = w * z2;
   return [
-    1 - (yy + zz), xy + wz, xz - wy, 0,
-    xy - wz, 1 - (xx + zz), yz + wx, 0,
-    xz + wy, yz - wx, 1 - (xx + yy), 0,
-    0, 0, 0, 1
+    1 - (yy + zz),
+    xy + wz,
+    xz - wy,
+    0,
+    xy - wz,
+    1 - (xx + zz),
+    yz + wx,
+    0,
+    xz + wy,
+    yz - wx,
+    1 - (xx + yy),
+    0,
+    0,
+    0,
+    0,
+    1
   ];
 }
 
@@ -416,16 +516,27 @@ function computeWorldPositions(nodes) {
       const r = n.rotation || [0, 0, 0, 1];
       const s = n.scale || [1, 1, 1];
       local = quatToMat4(r);
-      local[0] *= s[0]; local[1] *= s[0]; local[2] *= s[0];
-      local[4] *= s[1]; local[5] *= s[1]; local[6] *= s[1];
-      local[8] *= s[2]; local[9] *= s[2]; local[10] *= s[2];
-      local[12] = t[0]; local[13] = t[1]; local[14] = t[2];
+      local[0] *= s[0];
+      local[1] *= s[0];
+      local[2] *= s[0];
+      local[4] *= s[1];
+      local[5] *= s[1];
+      local[6] *= s[1];
+      local[8] *= s[2];
+      local[9] *= s[2];
+      local[10] *= s[2];
+      local[12] = t[0];
+      local[13] = t[1];
+      local[14] = t[2];
     }
     const p = parentMap.get(idx);
-    const wm = p === undefined ? local : (() => {
-      const pm = getWorld(p);
-      return pm ? mulMat4(pm, local) : null;
-    })();
+    const wm =
+      p === undefined
+        ? local
+        : (() => {
+            const pm = getWorld(p);
+            return pm ? mulMat4(pm, local) : null;
+          })();
     visiting.delete(idx);
     cache.set(idx, wm);
     return wm;
@@ -465,7 +576,9 @@ export function validateHumanoidHierarchy(humanBones, parentMap, nodeCount) {
       continue;
     }
     if (usedNodes.has(idx)) {
-      errors.push(`Duplicate humanoid node assignment: node ${idx} mapped to both "${usedNodes.get(idx)}" and "${bone}"`);
+      errors.push(
+        `Duplicate humanoid node assignment: node ${idx} mapped to both "${usedNodes.get(idx)}" and "${bone}"`
+      );
     } else {
       usedNodes.set(idx, bone);
     }
@@ -496,7 +609,9 @@ export function validateHumanoidHierarchy(humanBones, parentMap, nodeCount) {
       const pEntry = humanBones[nearestMappedParent];
       const pIdx = pEntry && typeof pEntry === 'object' ? pEntry.node : pEntry;
       if (Number.isInteger(pIdx) && !isAncestor(parentMap, pIdx, idx)) {
-        errors.push(`Humanoid bone "${bone}" (node ${idx}) is not a descendant of "${nearestMappedParent}" (node ${pIdx})`);
+        errors.push(
+          `Humanoid bone "${bone}" (node ${idx}) is not a descendant of "${nearestMappedParent}" (node ${pIdx})`
+        );
       }
     }
   }
@@ -632,9 +747,13 @@ export function inspectVrmBuffer(input) {
       if (nonPos || nonUniform) {
         nonUniformScaleNodes += 1;
         if (format === 'vrm1') {
-          errors.push(`Node ${i} ("${nodes[i].name || ''}") violates VRM 1.0 positive uniform scale: [${s.join(', ')}]`);
+          errors.push(
+            `Node ${i} ("${nodes[i].name || ''}") violates VRM 1.0 positive uniform scale: [${s.join(', ')}]`
+          );
         } else {
-          warnings.push(`Node ${i} ("${nodes[i].name || ''}") has non-uniform or non-positive scale: [${s.join(', ')}]`);
+          warnings.push(
+            `Node ${i} ("${nodes[i].name || ''}") has non-uniform or non-positive scale: [${s.join(', ')}]`
+          );
         }
       } else if (sx !== sy || sy !== sz) {
         floatDriftScaleNodes += 1;
@@ -642,7 +761,9 @@ export function inspectVrmBuffer(input) {
     }
   }
   if (floatDriftScaleNodes > 0) {
-    warnings.push(`${floatDriftScaleNodes} node(s) have minor float32 scale drift (< 1e-4); wrap normalizes these to exact uniform scale`);
+    warnings.push(
+      `${floatDriftScaleNodes} node(s) have minor float32 scale drift (< 1e-4); wrap normalizes these to exact uniform scale`
+    );
   }
 
   const allDeclaredExt = Array.from(new Set([...extensionsUsed, ...extensionsRequired, ...Object.keys(exts)]));
@@ -676,7 +797,11 @@ export function inspectVrmBuffer(input) {
       if (typeof meta.name !== 'string' || meta.name.trim().length === 0) {
         vrmErrors.push('VRMC_vrm.meta.name must be a non-empty string');
       }
-      if (!Array.isArray(meta.authors) || meta.authors.length === 0 || meta.authors.some((a) => typeof a !== 'string' || !a.trim())) {
+      if (
+        !Array.isArray(meta.authors) ||
+        meta.authors.length === 0 ||
+        meta.authors.some((a) => typeof a !== 'string' || !a.trim())
+      ) {
         vrmErrors.push('VRMC_vrm.meta.authors must be a non-empty array of non-empty strings');
       }
       if (typeof meta.licenseUrl !== 'string' || meta.licenseUrl.trim().length === 0) {
@@ -726,14 +851,18 @@ export function inspectVrmBuffer(input) {
         else if (dx < -0.05) facing = '-Z';
         else facing = 'ambiguous';
         if (facing === '-Z') {
-          warnings.push('Avatar appears to face -Z; VRM 1.0 specifies +Z forward (aw-avatar auto-aligns, but other VRM 1.0 apps expect +Z)');
+          warnings.push(
+            'Avatar appears to face -Z; VRM 1.0 specifies +Z forward (aw-avatar auto-aligns, but other VRM 1.0 apps expect +Z)'
+          );
         }
       }
       if (lArm && lHand && rArm && rHand) {
         const lDrop = Math.abs(lArm[1] - lHand[1]);
         const rDrop = Math.abs(rArm[1] - rHand[1]);
         if (lDrop > 0.15 || rDrop > 0.15) {
-          warnings.push('Arms are not horizontal (possible A-pose); VRM 1.0 T-pose recommends arms extended horizontally along X');
+          warnings.push(
+            'Arms are not horizontal (possible A-pose); VRM 1.0 T-pose recommends arms extended horizontally along X'
+          );
         }
       }
     }
@@ -762,16 +891,22 @@ export function inspectVrmBuffer(input) {
     }
 
     if (!vrm.expressions || !vrm.expressions.preset || Object.keys(vrm.expressions.preset).length === 0) {
-      warnings.push('No VRMC_vrm.expressions presets defined (lip-sync/blink/emotions unavailable in expression-capable VRM apps)');
+      warnings.push(
+        'No VRMC_vrm.expressions presets defined (lip-sync/blink/emotions unavailable in expression-capable VRM apps)'
+      );
     }
     if (animations.length > 0) {
       warnings.push(`File contains ${animations.length} glTF animation(s); VRM 1.0 ignores glTF animations`);
     }
     if (cameras.length > 0) {
-      warnings.push(`File contains ${cameras.length} glTF camera(s); VRM 1.0 ignores cameras and aw-sharing rejects them`);
+      warnings.push(
+        `File contains ${cameras.length} glTF camera(s); VRM 1.0 ignores cameras and aw-sharing rejects them`
+      );
     }
     if (extensionsRequired.includes('KHR_lights_punctual')) {
-      warnings.push('KHR_lights_punctual is listed in extensionsRequired; move to extensionsUsed so loaders without punctual lights still open it');
+      warnings.push(
+        'KHR_lights_punctual is listed in extensionsRequired; move to extensionsUsed so loaders without punctual lights still open it'
+      );
     }
   } else if (format === 'vrm0') {
     const list = Array.isArray(exts.VRM?.humanoid?.humanBones) ? exts.VRM.humanoid.humanBones : [];
@@ -780,7 +915,6 @@ export function inspectVrmBuffer(input) {
     requiredBoneCount = REQUIRED_HUMANOID_BONES.filter((b) => mapped.has(b)).length;
     warnings.push('Legacy VRM 0.x detected; prefer VRM 1.0 (VRMC_vrm) for new exports');
   } else {
-
     const mapped = mapHumanoidBonesFromJson(json);
     mappedBoneCount = Object.keys(mapped).length;
     requiredBoneCount = REQUIRED_HUMANOID_BONES.filter((b) => b in mapped).length;
@@ -788,7 +922,7 @@ export function inspectVrmBuffer(input) {
     const rArm = positions.get(mapped.rightUpperArm?.node);
     if (lArm && rArm) {
       const dx = lArm[0] - rArm[0];
-      facing = dx > 0.05 ? '+Z' : (dx < -0.05 ? '-Z' : 'ambiguous');
+      facing = dx > 0.05 ? '+Z' : dx < -0.05 ? '-Z' : 'ambiguous';
     }
   }
 
@@ -906,7 +1040,9 @@ export function wrapGlbAsVrm1(input, opts = {}) {
       nodes[i].scale = [avg, avg, avg];
       normalizedScaleNodes += 1;
     } else {
-      throw new Error(`Node ${i} ("${nodes[i].name || ''}") has non-uniform scale [${s.join(', ')}]; apply scale before exporting`);
+      throw new Error(
+        `Node ${i} ("${nodes[i].name || ''}") has non-uniform scale [${s.join(', ')}]; apply scale before exporting`
+      );
     }
   }
 
@@ -938,7 +1074,6 @@ export function wrapGlbAsVrm1(input, opts = {}) {
       json.extensionsRequired = json.extensionsRequired.filter((e) => e !== 'KHR_lights_punctual');
     }
   } else if (Array.isArray(json.extensionsRequired)) {
-
     if (json.extensionsRequired.includes('KHR_lights_punctual')) {
       json.extensionsRequired = json.extensionsRequired.filter((e) => e !== 'KHR_lights_punctual');
       if (json.extensionsRequired.length === 0) delete json.extensionsRequired;
@@ -949,9 +1084,8 @@ export function wrapGlbAsVrm1(input, opts = {}) {
     }
   }
 
-  const authors = Array.isArray(opts.authors) && opts.authors.length > 0
-    ? opts.authors
-    : [opts.author || 'Unknown Author'];
+  const authors =
+    Array.isArray(opts.authors) && opts.authors.length > 0 ? opts.authors : [opts.author || 'Unknown Author'];
 
   const meta = {
     name: opts.name || 'Untitled VRM Avatar',
@@ -1018,16 +1152,16 @@ function formatReport(filePath, r) {
   const s = r.stats;
   lines.push(
     `Stats: ${(s.byteLength / 1048576).toFixed(2)} MiB, ${s.triangles} tris, ${s.vertices} verts, ` +
-    `${s.meshes} meshes, ${s.nodes} nodes, ${s.textures} textures (max ${s.maxTextureDimension}px), ${s.lights} lights`
+      `${s.meshes} meshes, ${s.nodes} nodes, ${s.textures} textures (max ${s.maxTextureDimension}px), ${s.lights} lights`
   );
   lines.push(
     `Rig: ${s.mappedBoneCount} humanoid bones (${s.requiredBoneCount}/${REQUIRED_HUMANOID_BONES.length} required), ` +
-    `height=${s.heightMeters ?? '?'}m, minY=${s.minY ?? '?'}m, facing=${s.facing}`
+      `height=${s.heightMeters ?? '?'}m, minY=${s.minY ?? '?'}m, facing=${s.facing}`
   );
   if (r.meta) {
     lines.push(
       `Meta: "${r.meta.name}" by [${r.meta.authors.join(', ')}] | ` +
-      `permission=${r.meta.avatarPermission}, redistribution=${r.meta.allowRedistribution}, modification=${r.meta.modification}`
+        `permission=${r.meta.avatarPermission}, redistribution=${r.meta.allowRedistribution}, modification=${r.meta.modification}`
     );
   }
   if (r.extensions.used.length > 0) {
@@ -1075,8 +1209,8 @@ function parseCliArgs(argv) {
 function usage() {
   return [
     'Usage:',
-    '  node tools/vrm/vrm-tool.mjs inspect <file.vrm|file.glb> [--json]',
-    '  node tools/vrm/vrm-tool.mjs wrap <input.glb> <output.vrm> [--name "..."] [--author "..."] [--version "..."] [--license-url "..."] [--strip-lights] [--strip-animations] [--json]'
+    '  bun tools/vrm/vrm-tool.mjs inspect <file.vrm|file.glb> [--json]',
+    '  bun tools/vrm/vrm-tool.mjs wrap <input.glb> <output.vrm> [--name "..."] [--author "..."] [--version "..."] [--license-url "..."] [--strip-lights] [--strip-animations] [--json]'
   ].join('\n');
 }
 
@@ -1118,14 +1252,22 @@ async function main(argv) {
     fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
     fs.writeFileSync(outFile, result.bytes);
     if (flags.json) {
-      console.log(JSON.stringify({
-        output: outFile,
-        mappedBoneCount: result.mappedBones.length,
-        normalizedScaleNodes: result.normalizedScaleNodes,
-        report: result.report
-      }, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            output: outFile,
+            mappedBoneCount: result.mappedBones.length,
+            normalizedScaleNodes: result.normalizedScaleNodes,
+            report: result.report
+          },
+          null,
+          2
+        )
+      );
     } else {
-      console.log(`Wrote ${outFile} (${result.mappedBones.length} humanoid bones, ${result.normalizedScaleNodes} scale-normalized nodes)`);
+      console.log(
+        `Wrote ${outFile} (${result.mappedBones.length} humanoid bones, ${result.normalizedScaleNodes} scale-normalized nodes)`
+      );
       console.log(formatReport(outFile, result.report));
     }
     return result.report.vrm1Valid ? 0 : 1;
@@ -1137,7 +1279,9 @@ async function main(argv) {
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
   main(process.argv.slice(2)).then(
-    (code) => { process.exitCode = code; },
+    (code) => {
+      process.exitCode = code;
+    },
     (err) => {
       console.error(err.message);
       process.exitCode = 1;

@@ -19,16 +19,12 @@ export const MAX_NOSTR_EVENT_JSON_BYTES = 8192;
 export const MAX_RELAY_MESSAGE_BYTES = 65536;
 export const DEFAULT_RELAY_TIMEOUT_MS = 5000;
 
-export const DEFAULT_RELAYS = Object.freeze([
-  'wss://relay.damus.io',
-  'wss://nos.lol',
-  'wss://relay.nostr.band'
-]);
+export const DEFAULT_RELAYS = Object.freeze(['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.nostr.band']);
 
-const SECP256K1_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
-const SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
-const SECP256K1_GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n;
-const SECP256K1_GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n;
+const SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const SECP256K1_GX = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n;
+const SECP256K1_GY = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n;
 const SECP256K1_SQRT_EXP = (SECP256K1_P + 1n) >> 2n;
 
 const ECDSA_KEY_PARAMS = Object.freeze({ name: 'ECDSA', namedCurve: 'P-256' });
@@ -577,7 +573,10 @@ export function disambiguateDisplayNames(entries) {
   for (const entry of entries) {
     const key = typeof entry.baseName === 'string' ? entry.baseName.trim().toLowerCase() : '';
     if (!key || (counts.get(key) || 0) <= 1) continue;
-    const tag4 = String(entry.fingerprint || entry.keyId || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase();
+    const tag4 = String(entry.fingerprint || entry.keyId || '')
+      .replace(/[^A-Za-z0-9]/g, '')
+      .slice(0, 4)
+      .toUpperCase();
     const composite = `${key}|${tag4}`;
     shortCounts.set(composite, (shortCounts.get(composite) || 0) + 1);
   }
@@ -589,12 +588,15 @@ export function disambiguateDisplayNames(entries) {
       result.set(entry.id, base);
       continue;
     }
-    const rawId = String(entry.fingerprint || entry.keyId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    const rawId = String(entry.fingerprint || entry.keyId || '')
+      .replace(/[^A-Za-z0-9]/g, '')
+      .toUpperCase();
     const tag4 = rawId.slice(0, 4);
     const composite = `${key}|${tag4}`;
-    const suffix = (shortCounts.get(composite) || 0) > 1 && rawId.length >= 8
-      ? `${rawId.slice(0, 4)}-${rawId.slice(4, 8)}`
-      : tag4 || 'ID';
+    const suffix =
+      (shortCounts.get(composite) || 0) > 1 && rawId.length >= 8
+        ? `${rawId.slice(0, 4)}-${rawId.slice(4, 8)}`
+        : tag4 || 'ID';
     result.set(entry.id, `${base} · ${suffix}`);
   }
   return result;
@@ -624,13 +626,7 @@ export async function signAccountBinding({ keyRecord, nostrPubkey, cryptoObj }) 
   };
 }
 
-export async function verifyAccountBinding({
-  binding,
-  expectedKeyId,
-  expectedPublicJwk,
-  nostrPubkey,
-  cryptoObj
-}) {
+export async function verifyAccountBinding({ binding, expectedKeyId, expectedPublicJwk, nostrPubkey, cryptoObj }) {
   if (!isPlainObject(binding)) return { ok: false, reason: 'missing-binding' };
   if (!isValidKeyId(expectedKeyId) || binding.keyId !== expectedKeyId) {
     return { ok: false, reason: 'binding-key-mismatch' };
@@ -655,14 +651,7 @@ export async function verifyAccountBinding({
 }
 
 export async function computeNostrEventId(event, cryptoObj) {
-  const serialized = JSON.stringify([
-    0,
-    event.pubkey,
-    event.created_at,
-    event.kind,
-    event.tags,
-    event.content
-  ]);
+  const serialized = JSON.stringify([0, event.pubkey, event.created_at, event.kind, event.tags, event.content]);
   const digest = await sha256(textEncoder.encode(serialized), cryptoObj);
   return bytesToHex(digest);
 }
@@ -943,9 +932,7 @@ function publishToSingleRelay(relayUrl, event, { WebSocketImpl, timeoutMs }) {
       if (ws) {
         try {
           ws.close();
-        } catch {
-
-        }
+        } catch {}
       }
       resolve({ relay: relayUrl, ...result });
     };
@@ -1045,14 +1032,10 @@ function fetchFromSingleRelay(relayUrl, pubkey, { WebSocketImpl, timeoutMs }) {
       if (ws) {
         try {
           if (ws.readyState === 1) ws.send(JSON.stringify(['CLOSE', subId]));
-        } catch {
-
-        }
+        } catch {}
         try {
           ws.close();
-        } catch {
-
-        }
+        } catch {}
       }
       resolve({ relay: relayUrl, events, error: errorReason });
     };

@@ -12,7 +12,7 @@ Standalone local humanoid embodiment and stereo-safe planar mirror for [A-Frame 
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8">
+    <meta charset="utf-8" />
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
     <script src="./libraries/avatar/avatar.js"></script>
   </head>
@@ -41,25 +41,26 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 
 ### `aw-avatar` (attach to `#rig`)
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `src` | `string` | `''` | URL to a humanoid `.glb` or `.vrm` asset. Empty or invalid/non-humanoid assets render the built-in robot. |
-| `camera` | `string \| Element` | `` | Selector or element for the camera inside `#rig` (matched via `this.el.querySelector` first before falling back to `document.querySelector`, or auto-detected if omitted). |
-| `leftHand` | `string \| Element` | `` | Selector or element for the left WebXR controller (child-first resolution, or auto-detected if omitted). |
-| `rightHand` | `string \| Element` | `` | Selector or element for the right WebXR controller (child-first resolution, or auto-detected if omitted). |
-| `autoScale` | `boolean` | `true` | Uniformly scales the avatar so eye height matches standing camera height while keeping feet grounded on `y = 0`. |
-| `height` | `number` | `0` | Optional explicit target eye height in meters (`0` = calibrate from camera). |
-| `firstPersonHide` | `boolean` | `true` | Hides head meshes (and head-weighted triangles of mixed `SkinnedMesh` bodies) from the first-person camera while keeping them visible in `aw-mirror`. |
-| `thirdPersonLayer` | `int` | `10` | Three.js layer assigned to third-person-only head geometry. |
-| `firstPersonOnlyLayer` | `int` | `11` | Three.js layer assigned to VRM `firstPersonOnly` geometry. |
-| `trackHands` | `string` | `'auto'` | `'auto'` (WebXR tracked controllers), `'always'` (always solve arms to `#left`/`#right`), or `'never'` (idle pose). |
-| `idleAnimation` | `boolean` | `true` | Subtle breathing and relaxed desktop arm pose when hands are not tracked. |
-| `walkCycle` | `boolean` | `true` | Real mocap-driven continuous locomotion blendspace (embedded CC0-1.0 Quaternius UAL1 22-bone loops for idle, walk, jog, sprint, jump, crouch idle, and crouch walk, with 360-degree strafe/backwards steering, exact floor-contact grounding, and seamless VR/FBT layering). |
-| `headOffset` | `vec3` | `0 0 0.20` | First-person body offset relative to the eyes (positive Z behind gaze when `firstPersonHide` is `true`); third-person/remote avatars (`firstPersonHide: false`) align directly to their measured eye offset, and guests follow the camera exactly. |
-| `springBone` | `boolean` | `true` | Simulates VRM 1.0 `VRMC_springBone` (with sphere, capsule, extended inside-sphere/capsule and plane colliders) and VRM 0.x `secondaryAnimation` hair/cloth physics locally via frame-rate-independent Verlet integration. |
-| `fbt` | `boolean` | `true` | Out-of-the-box Full-Body Tracking (FBT) supporting SteamVR / OpenXR `XRSession.inputSources` trackers (Vive, Tundra, SlimeVR), WebXR Body Tracking (`frame.body`), external programmatic trackers, and remote multiplayer FBT poses. |
+| Property               | Type                | Default    | Description                                                                                                                                                                                                                                                                  |
+| ---------------------- | ------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src`                  | `string`            | `''`       | URL to a humanoid `.glb` or `.vrm` asset. Empty or invalid/non-humanoid assets render the built-in robot.                                                                                                                                                                    |
+| `camera`               | `string \| Element` | ``         | Selector or element for the camera inside `#rig` (matched via `this.el.querySelector` first before falling back to `document.querySelector`, or auto-detected if omitted).                                                                                                   |
+| `leftHand`             | `string \| Element` | ``         | Selector or element for the left WebXR controller (child-first resolution, or auto-detected if omitted).                                                                                                                                                                     |
+| `rightHand`            | `string \| Element` | ``         | Selector or element for the right WebXR controller (child-first resolution, or auto-detected if omitted).                                                                                                                                                                    |
+| `autoScale`            | `boolean`           | `true`     | Uniformly scales the avatar so eye height matches standing camera height while keeping feet grounded on `y = 0`.                                                                                                                                                             |
+| `height`               | `number`            | `0`        | Optional explicit target eye height in meters (`0` = calibrate from camera).                                                                                                                                                                                                 |
+| `firstPersonHide`      | `boolean`           | `true`     | Hides head meshes (and head-weighted triangles of mixed `SkinnedMesh` bodies) from the first-person camera while keeping them visible in `aw-mirror`.                                                                                                                        |
+| `thirdPersonLayer`     | `int`               | `10`       | Three.js layer assigned to third-person-only head geometry.                                                                                                                                                                                                                  |
+| `firstPersonOnlyLayer` | `int`               | `11`       | Three.js layer assigned to VRM `firstPersonOnly` geometry.                                                                                                                                                                                                                   |
+| `trackHands`           | `string`            | `'auto'`   | `'auto'` (WebXR tracked controllers), `'always'` (always solve arms to `#left`/`#right`), or `'never'` (idle pose).                                                                                                                                                          |
+| `idleAnimation`        | `boolean`           | `true`     | Subtle breathing and relaxed desktop arm pose when hands are not tracked.                                                                                                                                                                                                    |
+| `walkCycle`            | `boolean`           | `true`     | Real mocap-driven continuous locomotion blendspace (embedded CC0-1.0 Quaternius UAL1 22-bone loops for idle, walk, jog, sprint, jump, crouch idle, and crouch walk, with 360-degree strafe/backwards steering, exact floor-contact grounding, and seamless VR/FBT layering). |
+| `headOffset`           | `vec3`              | `0 0 0.20` | First-person body offset relative to the eyes (positive Z behind gaze when `firstPersonHide` is `true`); third-person/remote avatars (`firstPersonHide: false`) align directly to their measured eye offset, and guests follow the camera exactly.                           |
+| `springBone`           | `boolean`           | `true`     | Simulates VRM 1.0 `VRMC_springBone` (with sphere, capsule, extended inside-sphere/capsule and plane colliders) and VRM 0.x `secondaryAnimation` hair/cloth physics locally via frame-rate-independent Verlet integration.                                                    |
+| `fbt`                  | `boolean`           | `true`     | Out-of-the-box Full-Body Tracking (FBT) supporting SteamVR / OpenXR `XRSession.inputSources` trackers (Vive, Tundra, SlimeVR), WebXR Body Tracking (`frame.body`), external programmatic trackers, and remote multiplayer FBT poses.                                         |
 
 **Methods** (`rigEl.components['aw-avatar']`):
+
 - `load(url)` — load a new GLB/VRM URL (cancels stale in-flight loads and disposes the previous model).
 - `calibrate(targetEyeHeight?)` — recalibrate uniform scale to current or specified eye height.
 - `setFirstPersonHide(enabled)` — toggle first-person head hiding dynamically.
@@ -85,6 +86,7 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 - `getState()` — returns `{ format, isFallback, scale, eyeHeight, trackedLeft, trackedRight, bones, fingerBoneCount, animationTrackCount, toggleCount, springJointCount, springActiveJointCount, mtoonMaterialCount, mtoonOutlineCount, expressionCount, lookAtType, activeExpression, fbtActive, fbtSource, fbtRoles }`.
 
 **Shared module API** (`window.AWorldsAvatar`):
+
 - `isMirrorRendering()` / `setMirrorRendering(active)` — shared re-entrancy guard used by `aw-mirror` and `aw-avatar-stand` so mirrors never recursively render inside each other.
 - `mirrors.setBudget(sceneEl, { maxResolution, maxLiveTotal, maxLiveMirrors, maxLiveStands, maxDistance, focusOnly })` — scene mirror budget; `aw-graphics` sets it from the active tier. `mirrors.getStats(sceneEl)` reports live counts and the primary target size.
 - `springBones.setBudget(sceneEl, { enabled, maxAvatars, maxJointsPerAvatar, stepHz, maxDistance, handColliders })` — scene spring-bone physics budget and interactive hand-collider toggle (every active local/remote avatar registers world-space hand spheres scaled by root scale that collide with nearby spring joints within ~1.5 m). `springBones.getStats(sceneEl)` reports active avatars, joints, and `activeHandColliders`.
@@ -94,13 +96,13 @@ Leave `src` empty (`aw-avatar=""`) to start directly in the built-in robot avata
 - `inspectGltfCompressionExtensions(buffer)` — inspects GLB/glTF headers for `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, and `KHR_texture_basisu` so decoders are configured lazily only when declared.
 
 **Events** (DOM bubbling from `#rig`):
+
 - `aw-avatar-loaded` — `{ src, format: 'gltf'|'vrm0'|'vrm1'|'robot', isFallback, boneCount, fingerBoneCount, springJointCount, mtoonMaterialCount, mtoonOutlineCount, expressionCount, lookAtType, animationTrackCount, toggleCount, eyeHeight, scale }`
 - `aw-avatar-expression-change` — `{ name, weight }` (emitted when `setExpression` or `clearExpressions` changes the active manual expression)
 - `aw-avatar-fallback` — `{ src, reason }` (emitted before activating the robot fallback on load error or non-humanoid asset)
 - `aw-avatar-gesture` — `{ side, gesture, curls }` (emitted when explicit hand gestures or curls change)
 - `aw-avatar-toggle` — `{ id, visible, bitmask }` (emitted when an accessory prop toggle changes)
 - `aw-avatar-fbt-change` — `{ enabled, active, source, calibrated, roles, trackerCount }` (emitted when FBT activation, tracker roles, source, or calibration changes)
-
 
 ## Mocap locomotion blendspace & streaming
 
@@ -130,19 +132,19 @@ When `walkCycle` is enabled and limbs are not overridden by VR/FBT trackers, `aw
 
 ### `aw-mirror` (attach to any positioned `<a-entity>`)
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `width` | `number` | `1.6` | Mirror surface width in meters. |
-| `height` | `number` | `2.2` | Mirror surface height in meters. |
-| `resolution` | `int` | `0` | Optional per-mirror cap on the live reflection's long edge (`256`–`2048`). `0` follows the scene budget: the graphics tier, or 1024 px without `aw-graphics`. The target never exceeds the drawing buffer or XR eye viewport. |
-| `tint` | `color` | `#eef4fa` | Subtle reflection tint. |
-| `clipBias` | `number` | `0` | Oblique near-plane clip bias to avoid coplanar z-fighting. |
-| `frame` | `boolean` | `true` | Renders an architectural frame and opaque back panel. |
-| `frameColor` | `color` | `#1f2937` | Frame and back panel color. |
-| `frameWidth` | `number` | `0.06` | Frame border thickness in meters. |
-| `thirdPersonLayer` | `int` | `10` | Layer enabled in the mirror camera so full avatar head renders. |
-| `firstPersonOnlyLayer` | `int` | `11` | Layer disabled in the mirror camera. |
-| `enabled` | `boolean` | `true` | Pauses reflection rendering when `false`. |
+| Property               | Type      | Default   | Description                                                                                                                                                                                                                   |
+| ---------------------- | --------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `width`                | `number`  | `1.6`     | Mirror surface width in meters.                                                                                                                                                                                               |
+| `height`               | `number`  | `2.2`     | Mirror surface height in meters.                                                                                                                                                                                              |
+| `resolution`           | `int`     | `0`       | Optional per-mirror cap on the live reflection's long edge (`256`–`2048`). `0` follows the scene budget: the graphics tier, or 1024 px without `aw-graphics`. The target never exceeds the drawing buffer or XR eye viewport. |
+| `tint`                 | `color`   | `#eef4fa` | Subtle reflection tint.                                                                                                                                                                                                       |
+| `clipBias`             | `number`  | `0`       | Oblique near-plane clip bias to avoid coplanar z-fighting.                                                                                                                                                                    |
+| `frame`                | `boolean` | `true`    | Renders an architectural frame and opaque back panel.                                                                                                                                                                         |
+| `frameColor`           | `color`   | `#1f2937` | Frame and back panel color.                                                                                                                                                                                                   |
+| `frameWidth`           | `number`  | `0.06`    | Frame border thickness in meters.                                                                                                                                                                                             |
+| `thirdPersonLayer`     | `int`     | `10`      | Layer enabled in the mirror camera so full avatar head renders.                                                                                                                                                               |
+| `firstPersonOnlyLayer` | `int`     | `11`      | Layer disabled in the mirror camera.                                                                                                                                                                                          |
+| `enabled`              | `boolean` | `true`    | Pauses reflection rendering when `false`.                                                                                                                                                                                     |
 
 ## Clean removal
 

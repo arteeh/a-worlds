@@ -1,16 +1,24 @@
-FROM docker.io/library/node:22-alpine
+FROM docker.io/oven/bun:1.5.0-alpine AS build
 
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund --ignore-scripts \
-  && npm cache clean --force \
-  && chmod -R a-w /app/node_modules
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --production --ignore-scripts
 
-COPY --chmod=0444 config.mjs ice.mjs counters.mjs relay.mjs ./
+COPY config.mjs ice.mjs counters.mjs relay.mjs ./
+RUN bun compile --trim --outfile=/app/relay ./relay.mjs
 
-USER node
+FROM docker.io/library/alpine:3.24
+
+RUN apk add --no-cache libstdc++ libgcc \
+  && adduser -D -u 1000 relay
+
+WORKDIR /app
+
+COPY --from=build --chmod=0555 /app/relay /app/relay
+
+USER 1000:1000
 
 EXPOSE 8080
 
-CMD ["node", "relay.mjs"]
+ENTRYPOINT ["/app/relay"]

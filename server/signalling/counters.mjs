@@ -14,7 +14,9 @@ export function createCounterStore({
     return {
       enabled: false,
       recordVisit() {},
-      snapshot() { return { total: {}, days: {} }; },
+      snapshot() {
+        return { total: {}, days: {} };
+      },
       flush() {}
     };
   }
@@ -65,11 +67,9 @@ export function createCounterStore({
 
   function increment(room, key) {
     const day = today();
-    const scopes = key === 'unique'
-      ? [counts.days[day] ??= {}]
-      : [counts.total, counts.days[day] ??= {}];
+    const scopes = key === 'unique' ? [(counts.days[day] ??= {})] : [counts.total, (counts.days[day] ??= {})];
     for (const scope of scopes) {
-      const site = scope[room] ??= {};
+      const site = (scope[room] ??= {});
       site[key] = (site[key] ?? 0) + 1;
     }
     scheduleSave();
@@ -81,10 +81,7 @@ export function createCounterStore({
       seen = { day, secret: randomKey(), codes: new Set() };
     }
     if (!address || seen.codes.size >= maxUniquePerDay) return false;
-    const digest = createHmac('sha256', seen.secret)
-      .update(`${room}\n${address}`)
-      .digest('base64url')
-      .slice(0, 16);
+    const digest = createHmac('sha256', seen.secret).update(`${room}\n${address}`).digest('base64url').slice(0, 16);
     if (seen.codes.has(digest)) return false;
     seen.codes.add(digest);
     return true;

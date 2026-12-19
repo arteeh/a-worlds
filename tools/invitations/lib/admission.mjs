@@ -27,7 +27,11 @@ export function createAdmissionGate({
   allowInsecureOrigin = false,
   now = () => Math.floor(Date.now() / 1000)
 } = {}) {
-  if (!replayStore || typeof replayStore.consumeInvite !== 'function' || typeof replayStore.consumeChallenge !== 'function') {
+  if (
+    !replayStore ||
+    typeof replayStore.consumeInvite !== 'function' ||
+    typeof replayStore.consumeChallenge !== 'function'
+  ) {
     throw new Error('A durable atomic replayStore is required.');
   }
   if (!Number.isInteger(challengeTtlSec) || challengeTtlSec < 5 || challengeTtlSec > MAX_CHALLENGE_TTL_SEC) {
@@ -203,11 +207,7 @@ export function createAdmissionGate({
       pendingChallenges.delete(proofChallengeId);
       return { ok: false, code: 'challenge_expired', message: 'Server challenge has expired.' };
     }
-    if (
-      challenge.origin !== policy.origin ||
-      challenge.app !== policy.app ||
-      challenge.room !== policy.room
-    ) {
+    if (challenge.origin !== policy.origin || challenge.app !== policy.app || challenge.room !== policy.room) {
       return { ok: false, code: 'challenge_binding_mismatch', message: 'Challenge does not match target room.' };
     }
 

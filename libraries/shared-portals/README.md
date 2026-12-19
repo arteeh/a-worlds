@@ -41,18 +41,18 @@ Sites that do not load this script keep Phase 1 `Only me` personal portals uncha
 
 ## Schema options (`aw-shared-portals="..."` on `<a-scene>`)
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `maxRemotePerPeer` | `int` | `2` | Maximum active remote portals accepted per creator. |
-| `maxRemoteTotal` | `int` | `12` | Maximum active remote portals across the room. |
-| `maxRemoteTtl` | `number` | `600` | Maximum remaining lifetime (seconds) accepted for any remote portal. |
-| `rateLimitCount` | `int` | `3` | Maximum new remote portal placements accepted per creator per window. |
-| `rateLimitWindowMs` | `number` | `30000` | Sliding rate-limit window (milliseconds). |
-| `helloCooldownMs` | `number` | `5000` | Minimum interval before answering repeated late-join `hello` requests from the same peer. |
-| `maxMessageBytes` | `int` | `14000` | Outbound JSON payload byte budget (kept safely under the 16 KiB WebRTC channel cap). |
-| `retryDelayMs` | `number` | `250` | Base retry backoff (ms) when `AWorldsRoom.send()` signals backpressure (`false`). |
-| `maxRetries` | `int` | `6` | Maximum backpressure retries per queued message. |
-| `ownerLabel` | `string` | `''` | Optional human display label sent with shared portals (empty by default; never falls back to a raw peer ID). |
+| Property            | Type     | Default | Description                                                                                                  |
+| ------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `maxRemotePerPeer`  | `int`    | `2`     | Maximum active remote portals accepted per creator.                                                          |
+| `maxRemoteTotal`    | `int`    | `12`    | Maximum active remote portals across the room.                                                               |
+| `maxRemoteTtl`      | `number` | `600`   | Maximum remaining lifetime (seconds) accepted for any remote portal.                                         |
+| `rateLimitCount`    | `int`    | `3`     | Maximum new remote portal placements accepted per creator per window.                                        |
+| `rateLimitWindowMs` | `number` | `30000` | Sliding rate-limit window (milliseconds).                                                                    |
+| `helloCooldownMs`   | `number` | `5000`  | Minimum interval before answering repeated late-join `hello` requests from the same peer.                    |
+| `maxMessageBytes`   | `int`    | `14000` | Outbound JSON payload byte budget (kept safely under the 16 KiB WebRTC channel cap).                         |
+| `retryDelayMs`      | `number` | `250`   | Base retry backoff (ms) when `AWorldsRoom.send()` signals backpressure (`false`).                            |
+| `maxRetries`        | `int`    | `6`     | Maximum backpressure retries per queued message.                                                             |
+| `ownerLabel`        | `string` | `''`    | Optional human display label sent with shared portals (empty by default; never falls back to a raw peer ID). |
 
 ## Room contract (`window.AWorldsRoom`)
 

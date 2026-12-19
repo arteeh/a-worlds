@@ -10,26 +10,26 @@ Initialize the site submodules once (or point `--hub` / `--greenhouse` at an exi
 
 ```sh
 git submodule update --init hub greenhouse
-node tools/preview/build.mjs
+bun tools/preview/build.mjs
 ```
 
 Pass an optional local avatar model (`.glb` or `.vrm`, such as Eris) with `--avatar`:
 
 ```sh
-node tools/preview/build.mjs --avatar ../V6.glb
+bun tools/preview/build.mjs --avatar ../V6.glb
 ```
 
 If `--avatar` is omitted, `aw-avatar` falls back to its built-in robot.
 
 ### Options
 
-| Flag | Default | Purpose |
-| --- | --- | --- |
-| `--hub <dir>` | `<repo>/hub` | Source Hub submodule directory |
-| `--greenhouse <dir>` | `<repo>/greenhouse` | Source Greenhouse submodule directory |
-| `--out <dir>` | `tools/preview/out` | Output directory (recreated on each build) |
-| `--avatar <file>` | *(none)* | Optional local `.glb`/`.vrm` copied into `<out>/avatar/` for `aw-avatar` |
-| `--aframe <url\|file>` | A-Frame 1.8.0 CDN | Override A-Frame script URL or copy a local `aframe.min.js` |
+| Flag                   | Default             | Purpose                                                                  |
+| ---------------------- | ------------------- | ------------------------------------------------------------------------ |
+| `--hub <dir>`          | `<repo>/hub`        | Source Hub submodule directory                                           |
+| `--greenhouse <dir>`   | `<repo>/greenhouse` | Source Greenhouse submodule directory                                    |
+| `--out <dir>`          | `tools/preview/out` | Output directory (recreated on each build)                               |
+| `--avatar <file>`      | _(none)_            | Optional local `.glb`/`.vrm` copied into `<out>/avatar/` for `aw-avatar` |
+| `--aframe <url\|file>` | A-Frame 1.8.0 CDN   | Override A-Frame script URL or copy a local `aframe.min.js`              |
 
 ## Serve and try the solo flow
 

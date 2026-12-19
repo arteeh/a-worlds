@@ -19,10 +19,10 @@ This document specifies the opt-in private invitation and room-admission prototy
 
 A-Worlds intentionally keeps two identities separate:
 
-| Layer | Key type & storage | Used for | Relays required? |
-| --- | --- | --- | --- |
-| **Local browser identity bridge (#19 / #20)** | Non-extractable WebCrypto ECDSA P-256 keypair inside the browser extension's local storage | Origin-bound site verification and local mutual friend approval | Never |
-| **Opt-in Nostr invitation identity (#21)** | secp256k1 BIP-340 keypair (`npub` / `nsec`) stored in an explicit `0600` key file or external Nostr signer | Encrypting/decrypting NIP-17 private invitations and proving recipient possession to a private room server | Only when explicitly publishing or fetching invites |
+| Layer                                         | Key type & storage                                                                                         | Used for                                                                                                   | Relays required?                                    |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| **Local browser identity bridge (#19 / #20)** | Non-extractable WebCrypto ECDSA P-256 keypair inside the browser extension's local storage                 | Origin-bound site verification and local mutual friend approval                                            | Never                                               |
+| **Opt-in Nostr invitation identity (#21)**    | secp256k1 BIP-340 keypair (`npub` / `nsec`) stored in an explicit `0600` key file or external Nostr signer | Encrypting/decrypting NIP-17 private invitations and proving recipient possession to a private room server | Only when explicitly publishing or fetching invites |
 
 Neither identity is derived from or exported to the other. A visitor can use public sites anonymously or use the local WebCrypto identity bridge without creating a Nostr key or contacting any relay.
 
@@ -54,6 +54,7 @@ The invite envelope `{ schema: "a-worlds.invite.v1", note, roomUrl, token }` is 
 3. **Gift Wrap (`kind: 1059`)**: NIP-44 v2 encrypted seal signed by a fresh ephemeral throwaway keypair, carrying only `["p", recipientPubkey]` so relays cannot correlate sender, room, or payload.
 
 On unwrap, the receiver verifies:
+
 - the outer `kind: 1059` signature,
 - the inner `kind: 13` seal signature and `rumor.pubkey === seal.pubkey`,
 - `rumor.kind === 14` and a matching `["p", recipientPubkey]` tag,

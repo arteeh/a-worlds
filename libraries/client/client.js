@@ -62,8 +62,7 @@
     if (proto === null || proto === Object.prototype) {
       return true;
     }
-    return Object.getPrototypeOf(proto) === null &&
-      Object.prototype.toString.call(value) === '[object Object]';
+    return Object.getPrototypeOf(proto) === null && Object.prototype.toString.call(value) === '[object Object]';
   }
 
   function hasOwn(obj, key) {
@@ -205,9 +204,9 @@
   }
 
   function base64ToBytes(b64, maxBytes) {
-    if (typeof b64 !== 'string' || b64.length === 0 || (b64.length % 4) !== 0) return null;
+    if (typeof b64 !== 'string' || b64.length === 0 || b64.length % 4 !== 0) return null;
     if (!BASE64_RE.test(b64)) return null;
-    const pad = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
+    const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
     const est = (b64.length / 4) * 3 - pad;
     if (est <= 0 || (typeof maxBytes === 'number' && est > maxBytes)) return null;
     try {
@@ -253,7 +252,7 @@
     if (dv.getUint32(0, true) !== GLB_MAGIC) return false;
     if (dv.getUint32(4, true) !== GLB_VERSION) return false;
     const hdrLen = dv.getUint32(8, true);
-    if (hdrLen < 20 || hdrLen > bytes.byteLength || (bytes.byteLength - hdrLen) > 3) return false;
+    if (hdrLen < 20 || hdrLen > bytes.byteLength || bytes.byteLength - hdrLen > 3) return false;
     const jsonLen = dv.getUint32(12, true);
     const jsonType = dv.getUint32(16, true);
     if (jsonType !== CHUNK_JSON || jsonLen === 0 || 20 + jsonLen > hdrLen) {
@@ -265,7 +264,7 @@
       const binLen = dv.getUint32(binOffset, true);
       const binType = dv.getUint32(binOffset + 4, true);
       const binEnd = binOffset + 8 + binLen;
-      if (binType !== CHUNK_BIN || binEnd > bytes.byteLength || binEnd > hdrLen || (bytes.byteLength - binEnd) > 3) {
+      if (binType !== CHUNK_BIN || binEnd > bytes.byteLength || binEnd > hdrLen || bytes.byteLength - binEnd > 3) {
         return false;
       }
     }
@@ -277,9 +276,13 @@
     if (typeof raw.sha256 !== 'string' || !SHA256_RE.test(raw.sha256)) return null;
     if (typeof raw.bytes !== 'number' || !Number.isSafeInteger(raw.bytes) || raw.bytes < 20) return null;
     const name = sanitizeAvatarName(raw.name) || 'Custom avatar';
-    const updatedAt = typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 && raw.updatedAt.length <= 64 && !CONTROL_CHAR_RE.test(raw.updatedAt)
-      ? raw.updatedAt
-      : null;
+    const updatedAt =
+      typeof raw.updatedAt === 'string' &&
+      raw.updatedAt.length > 0 &&
+      raw.updatedAt.length <= 64 &&
+      !CONTROL_CHAR_RE.test(raw.updatedAt)
+        ? raw.updatedAt
+        : null;
     const stats = sanitizeAvatarStats(raw.stats);
     const out = {
       sha256: raw.sha256,
@@ -314,7 +317,16 @@
 
   function validateAvatarSelection(raw) {
     if (!isPlainObject(raw)) return { ok: false, reason: 'avatar-type' };
-    const allowedKeys = { b64: true, data: true, url: true, sha256: true, bytes: true, name: true, stats: true, updatedAt: true };
+    const allowedKeys = {
+      b64: true,
+      data: true,
+      url: true,
+      sha256: true,
+      bytes: true,
+      name: true,
+      stats: true,
+      updatedAt: true
+    };
     const keys = Object.keys(raw);
     const extraKeys = [];
     for (let i = 0; i < keys.length; i++) {
@@ -357,9 +369,13 @@
     }
     const name = sanitizeAvatarName(raw.name) || 'Custom avatar';
     const stats = sanitizeAvatarStats(raw.stats);
-    const updatedAt = typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 && raw.updatedAt.length <= 64 && !CONTROL_CHAR_RE.test(raw.updatedAt)
-      ? raw.updatedAt
-      : null;
+    const updatedAt =
+      typeof raw.updatedAt === 'string' &&
+      raw.updatedAt.length > 0 &&
+      raw.updatedAt.length <= 64 &&
+      !CONTROL_CHAR_RE.test(raw.updatedAt)
+        ? raw.updatedAt
+        : null;
     const avatar = {
       data: bytesData,
       sha256: raw.sha256,
@@ -471,9 +487,7 @@
 
   function readQueryGraphicsQuality(win) {
     try {
-      const search = win && win.location && typeof win.location.search === 'string'
-        ? win.location.search
-        : '';
+      const search = win && win.location && typeof win.location.search === 'string' ? win.location.search : '';
       if (!search) return null;
       const params = new URLSearchParams(search);
       const raw = params.get('graphics') || params.get('quality');
@@ -509,12 +523,21 @@
         return 'low';
       }
       const isLaptop = /laptop|max-q|\bmobile\b/.test(r);
-      const isUltraFlagship = /rtx\s*(30[89]0|40[89]0|50[89]0|a[456]\d{3}|pro\s*[456]\d{3}|[456]000\s*ada)|titan\s*rtx|rx\s*(69\d0|79\d0|90[789]0)|apple\s*m[2-9]\s*(max|ultra)/.test(r);
-      const isUltraDesktop = !isLaptop && /rtx\s*(30[67]0|40[67]0|50[67]0)|rx\s*(6[78]\d0|7[78]\d0|9060)|arc\s*b[57]\d{2}|apple\s*m[2-9]\s*pro/.test(r);
+      const isUltraFlagship =
+        /rtx\s*(30[89]0|40[89]0|50[89]0|a[456]\d{3}|pro\s*[456]\d{3}|[456]000\s*ada)|titan\s*rtx|rx\s*(69\d0|79\d0|90[789]0)|apple\s*m[2-9]\s*(max|ultra)/.test(
+          r
+        );
+      const isUltraDesktop =
+        !isLaptop &&
+        /rtx\s*(30[67]0|40[67]0|50[67]0)|rx\s*(6[78]\d0|7[78]\d0|9060)|arc\s*b[57]\d{2}|apple\s*m[2-9]\s*pro/.test(r);
       if (isUltraFlagship || isUltraDesktop) {
         return 'ultra';
       }
-      if (/\brtx\b|\bgtx\b|quadro|radeon\s*rx|radeon\s*pro|radeon\s*[678]80m|radeon\s*890m|arc\s*a\d|iris\s*xe|\bxe\s+graphics\b|apple\s*m[1-9]\b|geforce|nvidia|amd\s*radeon/.test(r)) {
+      if (
+        /\brtx\b|\bgtx\b|quadro|radeon\s*rx|radeon\s*pro|radeon\s*[678]80m|radeon\s*890m|arc\s*a\d|iris\s*xe|\bxe\s+graphics\b|apple\s*m[1-9]\b|geforce|nvidia|amd\s*radeon/.test(
+          r
+        )
+      ) {
         return 'high';
       }
       if (/intel.*uhd|iris\s*plus|vega|adreno\s*[67]\d\d|apple\s*gpu/.test(r)) {
@@ -532,18 +555,17 @@
     try {
       if (doc && typeof doc.querySelector === 'function') {
         const scene = doc.querySelector('a-scene');
-        const gl = scene && scene.renderer && typeof scene.renderer.getContext === 'function'
-          ? scene.renderer.getContext()
-          : null;
+        const gl =
+          scene && scene.renderer && typeof scene.renderer.getContext === 'function'
+            ? scene.renderer.getContext()
+            : null;
         if (gl) {
           const dbg = gl.getExtension('WEBGL_debug_renderer_info');
           const str = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
           if (typeof str === 'string' && str) return str;
         }
       }
-    } catch (_err) {
-
-    }
+    } catch (_err) {}
     try {
       if (doc && typeof doc.createElement === 'function') {
         const canvas = doc.createElement('canvas');
@@ -558,9 +580,7 @@
           if (typeof str === 'string' && str) return str;
         }
       }
-    } catch (_err2) {
-
-    }
+    } catch (_err2) {}
     return '';
   }
 
@@ -574,7 +594,7 @@
       const urlCheck = validateHttpsUrl(item.url);
       if (!urlCheck.ok || seen[urlCheck.url]) continue;
       const nameCheck = validateDestinationName(item.name);
-      const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : ('site_' + sites.length);
+      const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : 'site_' + sites.length;
       seen[urlCheck.url] = true;
       sites.push({
         id,
@@ -586,9 +606,8 @@
   }
 
   function validateSelection(input, allowedCapabilities) {
-    const allowedList = allowedCapabilities === undefined
-      ? SUPPORTED_CAPABILITIES
-      : normalizeCapabilities(allowedCapabilities);
+    const allowedList =
+      allowedCapabilities === undefined ? SUPPORTED_CAPABILITIES : normalizeCapabilities(allowedCapabilities);
     const allowed = Object.create(null);
     for (let i = 0; i < allowedList.length; i++) {
       allowed[allowedList[i]] = true;
@@ -604,7 +623,13 @@
     const keys = Object.keys(input);
     for (let k = 0; k < keys.length; k++) {
       const key = keys[k];
-      if (key !== 'avatar' && key !== 'avatars' && key !== 'preferences' && key !== 'savedSites' && key !== 'destination') {
+      if (
+        key !== 'avatar' &&
+        key !== 'avatars' &&
+        key !== 'preferences' &&
+        key !== 'savedSites' &&
+        key !== 'destination'
+      ) {
         rejected.push(key);
       }
     }
@@ -650,7 +675,17 @@
         const pKeys = Object.keys(input.preferences);
         for (let p = 0; p < pKeys.length; p++) {
           const pk = pKeys[p];
-          if (pk !== 'speed' && pk !== 'snapAngle' && pk !== 'listenEnabled' && pk !== 'portalAudience' && pk !== 'maxPeerAvatarBytes' && pk !== 'showPortals' && pk !== 'personalSpaceEnabled' && pk !== 'avatarFilter' && pk !== 'graphicsQuality') {
+          if (
+            pk !== 'speed' &&
+            pk !== 'snapAngle' &&
+            pk !== 'listenEnabled' &&
+            pk !== 'portalAudience' &&
+            pk !== 'maxPeerAvatarBytes' &&
+            pk !== 'showPortals' &&
+            pk !== 'personalSpaceEnabled' &&
+            pk !== 'avatarFilter' &&
+            pk !== 'graphicsQuality'
+          ) {
             rejected.push('preferences.' + pk);
           }
         }
@@ -694,7 +729,11 @@
           if (af.ok) prefs.avatarFilter = af.value;
           else rejected.push('preferences.avatarFilter');
         }
-        if (hasOwn(input.preferences, 'graphicsQuality') && input.preferences.graphicsQuality !== undefined && input.preferences.graphicsQuality !== null) {
+        if (
+          hasOwn(input.preferences, 'graphicsQuality') &&
+          input.preferences.graphicsQuality !== undefined &&
+          input.preferences.graphicsQuality !== null
+        ) {
           const gq = validateGraphicsQuality(input.preferences.graphicsQuality);
           if (gq.ok) prefs.graphicsQuality = gq.value;
           else rejected.push('preferences.graphicsQuality');
@@ -747,7 +786,7 @@
     }
     let isTop;
     try {
-      isTop = (win === win.top);
+      isTop = win === win.top;
     } catch (_err) {
       isTop = false;
     }
@@ -836,9 +875,7 @@
       if (af.ok) out.avatarFilter = af.value;
       const gq = validateGraphicsQuality(parsed.graphicsQuality);
       if (gq.ok) out.graphicsQuality = gq.value;
-    } catch (_err) {
-
-    }
+    } catch (_err) {}
     return out;
   }
 
@@ -855,9 +892,7 @@
       if (prefs.avatarFilter !== undefined) toSave.avatarFilter = prefs.avatarFilter;
       if (prefs.graphicsQuality !== undefined) toSave.graphicsQuality = prefs.graphicsQuality;
       storage.setItem(LOCAL_PREFS_KEY, JSON.stringify(toSave));
-    } catch (_err) {
-
-    }
+    } catch (_err) {}
   }
 
   function createClient(win, options) {
@@ -866,9 +901,8 @@
     const defaultCapabilities = normalizeCapabilities(
       opts.capabilities !== undefined ? opts.capabilities : readDeclarativeCapabilities(doc)
     );
-    const defaultTimeoutMs = (typeof opts.timeoutMs === 'number' && opts.timeoutMs >= 0)
-      ? opts.timeoutMs
-      : DEFAULT_TIMEOUT_MS;
+    const defaultTimeoutMs =
+      typeof opts.timeoutMs === 'number' && opts.timeoutMs >= 0 ? opts.timeoutMs : DEFAULT_TIMEOUT_MS;
 
     let destroyed = false;
     let status = 'idle';
@@ -917,9 +951,7 @@
       if (blobUrl && urlApi && typeof urlApi.revokeObjectURL === 'function') {
         try {
           urlApi.revokeObjectURL(blobUrl);
-        } catch (_err) {
-
-        }
+        } catch (_err) {}
       }
     }
 
@@ -1018,20 +1050,23 @@
       if (!ctx.ok) return Promise.resolve({ ok: false, error: 'Unsupported context.' });
       const nonce = generateNonce(win);
       return new Promise(function (resolve) {
-        const setT = (win && typeof win.setTimeout === 'function') ? win.setTimeout.bind(win) : setTimeout;
+        const setT = win && typeof win.setTimeout === 'function' ? win.setTimeout.bind(win) : setTimeout;
         const timer = setT(function () {
           pendingChunkReads.delete(nonce);
           resolve({ ok: false, error: 'Timed out reading avatar chunk.' });
         }, AVATAR_CHUNK_TIMEOUT_MS);
         pendingChunkReads.set(nonce, { resolve, timer });
-        ctx.win.postMessage({
-          type: MSG_AVATAR_CHUNK,
-          version: PROTOCOL_VERSION,
-          nonce,
-          sha256,
-          offset,
-          length
-        }, ctx.origin);
+        ctx.win.postMessage(
+          {
+            type: MSG_AVATAR_CHUNK,
+            version: PROTOCOL_VERSION,
+            nonce,
+            sha256,
+            offset,
+            length
+          },
+          ctx.origin
+        );
       });
     }
 
@@ -1112,9 +1147,7 @@
           return cachedRecommendedGraphics;
         }
       }
-      const ua = win && win.navigator && typeof win.navigator.userAgent === 'string'
-        ? win.navigator.userAgent
-        : '';
+      const ua = win && win.navigator && typeof win.navigator.userAgent === 'string' ? win.navigator.userAgent : '';
       const renderer = probeWebGLRenderer(doc);
       cachedRecommendedGraphics = classifyGraphicsQuality(ua, renderer);
       return cachedRecommendedGraphics;
@@ -1163,25 +1196,26 @@
         graphicsQualitySource: gfx.source,
         recommendedGraphicsQuality: gfx.recommended,
         selection: {
-          avatar: (activeAvatar && activeAvatarBlobUrl)
-            ? {
-              url: activeAvatarBlobUrl,
-              sha256: activeAvatar.sha256,
-              bytes: activeAvatar.bytes,
-              name: activeAvatar.name,
-              stats: activeAvatar.stats || null,
-              updatedAt: activeAvatar.updatedAt
-            }
-            : (activeAvatarMetaList.length > 0 && activeAvatarMetaList[0].url
+          avatar:
+            activeAvatar && activeAvatarBlobUrl
               ? {
-                url: activeAvatarMetaList[0].url,
-                sha256: activeAvatarMetaList[0].sha256,
-                bytes: activeAvatarMetaList[0].bytes,
-                name: activeAvatarMetaList[0].name,
-                stats: activeAvatarMetaList[0].stats || null,
-                updatedAt: activeAvatarMetaList[0].updatedAt
-              }
-              : null),
+                  url: activeAvatarBlobUrl,
+                  sha256: activeAvatar.sha256,
+                  bytes: activeAvatar.bytes,
+                  name: activeAvatar.name,
+                  stats: activeAvatar.stats || null,
+                  updatedAt: activeAvatar.updatedAt
+                }
+              : activeAvatarMetaList.length > 0 && activeAvatarMetaList[0].url
+                ? {
+                    url: activeAvatarMetaList[0].url,
+                    sha256: activeAvatarMetaList[0].sha256,
+                    bytes: activeAvatarMetaList[0].bytes,
+                    name: activeAvatarMetaList[0].name,
+                    stats: activeAvatarMetaList[0].stats || null,
+                    updatedAt: activeAvatarMetaList[0].updatedAt
+                  }
+                : null,
           avatars: activeAvatarMetaList.map(function (m) {
             const entry = {
               sha256: m.sha256,
@@ -1198,9 +1232,7 @@
           savedSites: cloneSavedSites(activeSavedSites),
           destination: activeDestination ? { name: activeDestination.name, url: activeDestination.url } : null
         },
-        pendingDestination: pendingDestination
-          ? { name: pendingDestination.name, url: pendingDestination.url }
-          : null
+        pendingDestination: pendingDestination ? { name: pendingDestination.name, url: pendingDestination.url } : null
       };
     }
 
@@ -1211,17 +1243,13 @@
       if (typeof win.dispatchEvent === 'function' && CustomEventCtor) {
         try {
           win.dispatchEvent(new CustomEventCtor('aw-client-change', { detail }));
-        } catch (_err) {
-
-        }
+        } catch (_err) {}
       }
-      const scene = (doc && typeof doc.querySelector === 'function') ? doc.querySelector('a-scene') : null;
+      const scene = doc && typeof doc.querySelector === 'function' ? doc.querySelector('a-scene') : null;
       if (scene && typeof scene.dispatchEvent === 'function' && CustomEventCtor) {
         try {
           scene.dispatchEvent(new CustomEventCtor('aw-client-change', { detail, bubbles: true }));
-        } catch (_err2) {
-
-        }
+        } catch (_err2) {}
       }
       const prevGfx = lastEmittedGraphicsQuality;
       if (prevGfx !== null && detail.graphicsQuality !== prevGfx) {
@@ -1235,16 +1263,14 @@
         if (typeof win.dispatchEvent === 'function' && CustomEventCtor) {
           try {
             win.dispatchEvent(new CustomEventCtor('aw-graphics-quality-change', { detail: gfxDetail }));
-          } catch (_err3) {
-
-          }
+          } catch (_err3) {}
         }
         if (scene && typeof scene.dispatchEvent === 'function' && CustomEventCtor) {
           try {
-            scene.dispatchEvent(new CustomEventCtor('aw-graphics-quality-change', { detail: gfxDetail, bubbles: false }));
-          } catch (_err4) {
-
-          }
+            scene.dispatchEvent(
+              new CustomEventCtor('aw-graphics-quality-change', { detail: gfxDetail, bubbles: false })
+            );
+          } catch (_err4) {}
         }
       } else if (prevGfx === null) {
         lastEmittedGraphicsQuality = detail.graphicsQuality;
@@ -1443,7 +1469,8 @@
       const explicitPref = activePreferences.graphicsQuality;
       if (explicitPref !== undefined) {
         if (!graphicsState.has(el)) {
-          const origRaw = comp.data && typeof comp.data.quality === 'string' ? comp.data.quality.trim().toLowerCase() : 'auto';
+          const origRaw =
+            comp.data && typeof comp.data.quality === 'string' ? comp.data.quality.trim().toLowerCase() : 'auto';
           graphicsState.set(el, { origQuality: origRaw || 'auto' });
         }
         if (forceOverride) {
@@ -1457,10 +1484,12 @@
       if (graphicsState.has(el) || forceOverride) {
         const rec = graphicsState.get(el);
         graphicsState.delete(el);
-        const orig = rec ? rec.origQuality : (comp.data && typeof comp.data.quality === 'string' ? comp.data.quality.trim().toLowerCase() : 'auto');
-        const restoreTier = VALID_GRAPHICS_QUALITIES.indexOf(orig) !== -1
-          ? orig
-          : getRecommendedGraphicsQuality();
+        const orig = rec
+          ? rec.origQuality
+          : comp.data && typeof comp.data.quality === 'string'
+            ? comp.data.quality.trim().toLowerCase()
+            : 'auto';
+        const restoreTier = VALID_GRAPHICS_QUALITIES.indexOf(orig) !== -1 ? orig : getRecommendedGraphicsQuality();
         if (forceOverride) {
           ctrl.setQuality(restoreTier, { clearQueryOverride: true });
         } else {
@@ -1700,7 +1729,11 @@
       const sharingEls = queryAll('[aw-sharing]');
       for (let sh = 0; sh < sharingEls.length; sh++) {
         const sharingComp = sharingEls[sh] && sharingEls[sh].components && sharingEls[sh].components['aw-sharing'];
-        if (sharingComp && typeof sharingComp.applyClientPreferences === 'function' && activePreferences.maxPeerAvatarBytes !== undefined) {
+        if (
+          sharingComp &&
+          typeof sharingComp.applyClientPreferences === 'function' &&
+          activePreferences.maxPeerAvatarBytes !== undefined
+        ) {
           sharingComp.applyClientPreferences({ maxPeerAvatarBytes: activePreferences.maxPeerAvatarBytes });
         }
       }
@@ -1785,13 +1818,15 @@
           clearActiveAvatarBlob();
         }
 
-        activePreferences = hasOwn(validated, 'preferences') && isPlainObject(validated.preferences)
-          ? clonePreferences(validated.preferences)
-          : {};
+        activePreferences =
+          hasOwn(validated, 'preferences') && isPlainObject(validated.preferences)
+            ? clonePreferences(validated.preferences)
+            : {};
 
-        activeSavedSites = hasOwn(validated, 'savedSites') && Array.isArray(validated.savedSites)
-          ? cloneSavedSites(validated.savedSites)
-          : null;
+        activeSavedSites =
+          hasOwn(validated, 'savedSites') && Array.isArray(validated.savedSites)
+            ? cloneSavedSites(validated.savedSites)
+            : null;
 
         if (hasOwn(validated, 'destination') && validated.destination) {
           activeDestination = { name: validated.destination.name, url: validated.destination.url };
@@ -1889,9 +1924,8 @@
       requestedCapabilities = normalizeCapabilities(
         reqOpts.capabilities !== undefined ? reqOpts.capabilities : defaultCapabilities
       );
-      const timeoutMs = (typeof reqOpts.timeoutMs === 'number' && reqOpts.timeoutMs >= 0)
-        ? reqOpts.timeoutMs
-        : defaultTimeoutMs;
+      const timeoutMs =
+        typeof reqOpts.timeoutMs === 'number' && reqOpts.timeoutMs >= 0 ? reqOpts.timeoutMs : defaultTimeoutMs;
 
       if (!reqOpts._fromReady) {
         consecutiveReadyCount = 0;
@@ -1902,7 +1936,7 @@
       inRequest = true;
       status = 'requesting';
 
-      const setT = (win && typeof win.setTimeout === 'function') ? win.setTimeout.bind(win) : setTimeout;
+      const setT = win && typeof win.setTimeout === 'function' ? win.setTimeout.bind(win) : setTimeout;
       const nonceAtSend = latestNonce;
       responseTimer = setT(function () {
         responseTimer = null;
@@ -1916,12 +1950,15 @@
         emitChange();
       }, timeoutMs);
 
-      ctx.win.postMessage({
-        type: MSG_REQUEST,
-        version: PROTOCOL_VERSION,
-        nonce: latestNonce,
-        capabilities: requestedCapabilities.slice()
-      }, ctx.origin);
+      ctx.win.postMessage(
+        {
+          type: MSG_REQUEST,
+          version: PROTOCOL_VERSION,
+          nonce: latestNonce,
+          capabilities: requestedCapabilities.slice()
+        },
+        ctx.origin
+      );
 
       return { sent: true, nonce: latestNonce, capabilities: requestedCapabilities.slice() };
     }
@@ -1939,22 +1976,31 @@
       }
 
       const nonce = generateNonce(win);
-      const timeoutMs = (action === 'set-avatar' || action === 'add-avatar' || action === 'add-avatar-url' || action === 'upload-avatar-chunk') ? AVATAR_MUTATE_TIMEOUT_MS : MUTATE_TIMEOUT_MS;
+      const timeoutMs =
+        action === 'set-avatar' ||
+        action === 'add-avatar' ||
+        action === 'add-avatar-url' ||
+        action === 'upload-avatar-chunk'
+          ? AVATAR_MUTATE_TIMEOUT_MS
+          : MUTATE_TIMEOUT_MS;
       return new Promise(function (resolve) {
-        const setT = (win && typeof win.setTimeout === 'function') ? win.setTimeout.bind(win) : setTimeout;
+        const setT = win && typeof win.setTimeout === 'function' ? win.setTimeout.bind(win) : setTimeout;
         const timer = setT(function () {
           pendingMutations.delete(nonce);
           resolve({ ok: false, error: 'Extension did not reply in time.' });
         }, timeoutMs);
 
         pendingMutations.set(nonce, { resolve, timer });
-        ctx.win.postMessage({
-          type: MSG_MUTATE,
-          version: PROTOCOL_VERSION,
-          nonce,
-          action,
-          payload: isPlainObject(payload) ? payload : {}
-        }, ctx.origin);
+        ctx.win.postMessage(
+          {
+            type: MSG_MUTATE,
+            version: PROTOCOL_VERSION,
+            nonce,
+            action,
+            payload: isPlainObject(payload) ? payload : {}
+          },
+          ctx.origin
+        );
       });
     }
 
@@ -2010,7 +2056,9 @@
           touchesGraphics = true;
         } else {
           const gq = validateGraphicsQuality(patch.graphicsQuality);
-          if (!gq.ok) return Promise.resolve({ ok: false, error: 'Graphics quality must be low, medium, high, or ultra.' });
+          if (!gq.ok) {
+            return Promise.resolve({ ok: false, error: 'Graphics quality must be low, medium, high, or ultra.' });
+          }
           clean.graphicsQuality = gq.value;
           touchesGraphics = true;
         }
@@ -2075,9 +2123,8 @@
       if (!isTrusted()) {
         return Promise.resolve({ ok: false, local: true });
       }
-      const payload = typeof target === 'string'
-        ? { id: target }
-        : (isPlainObject(target) ? { id: target.id, url: target.url } : {});
+      const payload =
+        typeof target === 'string' ? { id: target } : isPlainObject(target) ? { id: target.id, url: target.url } : {};
       return mutate('remove-saved-site', payload);
     }
 
@@ -2118,7 +2165,8 @@
           stats: meta.stats || null,
           updatedAt: meta.updatedAt,
           data: cached ? cached.slice() : null,
-          url: meta.url || (idx === 0 && activeAvatar && activeAvatar.sha256 === meta.sha256 ? activeAvatarBlobUrl : null)
+          url:
+            meta.url || (idx === 0 && activeAvatar && activeAvatar.sha256 === meta.sha256 ? activeAvatarBlobUrl : null)
         };
       });
     }
@@ -2190,7 +2238,9 @@
           if (isTrusted()) {
             const nowStr = new Date().toISOString();
             avatarBinaryCache.set(input.sha256, copy);
-            const nextList = activeAvatarMetaList.filter(function (m) { return m.sha256 !== input.sha256; });
+            const nextList = activeAvatarMetaList.filter(function (m) {
+              return m.sha256 !== input.sha256;
+            });
             const entry = { sha256: input.sha256, bytes: copy.byteLength, name, stats, updatedAt: nowStr };
             if (position === 'start') nextList.unshift(entry);
             else nextList.push(entry);
@@ -2294,7 +2344,9 @@
         if (!reply || !reply.ok) {
           return { ok: false, error: (reply && reply.error) || 'Could not remove avatar.' };
         }
-        activeAvatarMetaList = activeAvatarMetaList.filter(function (m) { return m.sha256 !== sha256; });
+        activeAvatarMetaList = activeAvatarMetaList.filter(function (m) {
+          return m.sha256 !== sha256;
+        });
         pruneAvatarBinaryCache();
         if (activeAvatarMetaList.length > 0) {
           refreshPrimaryAvatarFromCache();
@@ -2505,9 +2557,8 @@
         return;
       }
 
-      const respRevision = typeof data.revision === 'number' && Number.isInteger(data.revision) && data.revision >= 0
-        ? data.revision
-        : 0;
+      const respRevision =
+        typeof data.revision === 'number' && Number.isInteger(data.revision) && data.revision >= 0 ? data.revision : 0;
       if (selectionSource === 'extension' && respRevision > 0 && respRevision < currentRevision) {
         return;
       }
@@ -2526,9 +2577,14 @@
       const pending = pendingMutations.get(data.nonce);
       if (!pending) return;
       pendingMutations.delete(data.nonce);
-      const clearT = (win && typeof win.clearTimeout === 'function') ? win.clearTimeout.bind(win) : clearTimeout;
+      const clearT = win && typeof win.clearTimeout === 'function' ? win.clearTimeout.bind(win) : clearTimeout;
       clearT(pending.timer);
-      if (data.ok && typeof data.revision === 'number' && Number.isInteger(data.revision) && data.revision > currentRevision) {
+      if (
+        data.ok &&
+        typeof data.revision === 'number' &&
+        Number.isInteger(data.revision) &&
+        data.revision > currentRevision
+      ) {
         currentRevision = data.revision;
       }
       pending.resolve({
@@ -2566,7 +2622,7 @@
         const pending = pendingChunkReads.get(data.nonce);
         if (!pending) return;
         pendingChunkReads.delete(data.nonce);
-        const clearT = (win && typeof win.clearTimeout === 'function') ? win.clearTimeout.bind(win) : clearTimeout;
+        const clearT = win && typeof win.clearTimeout === 'function' ? win.clearTimeout.bind(win) : clearTimeout;
         clearT(pending.timer);
         pending.resolve(data);
       }
@@ -2582,9 +2638,12 @@
       if (typeof doc.addEventListener === 'function' && doc.readyState === 'loading') {
         doc.addEventListener('DOMContentLoaded', onDomReady);
       }
-      const MO = win && typeof win.MutationObserver === 'function'
-        ? win.MutationObserver
-        : (typeof MutationObserver === 'function' ? MutationObserver : null);
+      const MO =
+        win && typeof win.MutationObserver === 'function'
+          ? win.MutationObserver
+          : typeof MutationObserver === 'function'
+            ? MutationObserver
+            : null;
       const rootNode = doc.documentElement || doc.body;
       if (MO && rootNode) {
         try {
@@ -2595,7 +2654,15 @@
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['aw-avatar', 'aw-controls', 'aw-graphics', 'aw-menu', 'aw-voice', 'aw-portals', 'aw-shared-portals']
+            attributeFilter: [
+              'aw-avatar',
+              'aw-controls',
+              'aw-graphics',
+              'aw-menu',
+              'aw-voice',
+              'aw-portals',
+              'aw-shared-portals'
+            ]
           });
         } catch (_err) {
           mutationObserver = null;
@@ -2610,13 +2677,13 @@
       clearResponseTimer();
       clearActiveAvatarBlob();
       pendingMutations.forEach(function (entry) {
-        const clearT = (win && typeof win.clearTimeout === 'function') ? win.clearTimeout.bind(win) : clearTimeout;
+        const clearT = win && typeof win.clearTimeout === 'function' ? win.clearTimeout.bind(win) : clearTimeout;
         clearT(entry.timer);
         entry.resolve({ ok: false, error: 'Destroyed.' });
       });
       pendingMutations.clear();
       pendingChunkReads.forEach(function (entry) {
-        const clearT = (win && typeof win.clearTimeout === 'function') ? win.clearTimeout.bind(win) : clearTimeout;
+        const clearT = win && typeof win.clearTimeout === 'function' ? win.clearTimeout.bind(win) : clearTimeout;
         clearT(entry.timer);
         entry.resolve({ ok: false, error: 'Destroyed.' });
       });
@@ -2632,9 +2699,7 @@
       if (mutationObserver) {
         try {
           mutationObserver.disconnect();
-        } catch (_err) {
-
-        }
+        } catch (_err) {}
         mutationObserver = null;
       }
     }

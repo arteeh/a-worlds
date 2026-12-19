@@ -23,10 +23,7 @@ A trusted-site list is a UTF-8 JSON document served over HTTPS (with `Content-Ty
   "sequence": 1,
   "issuedAt": "2026-12-14T00:00:00.000Z",
   "expiresAt": "2027-01-13T00:00:00.000Z",
-  "origins": [
-    "https://arteeh.com",
-    "https://greenhouse.a-worlds.org"
-  ],
+  "origins": ["https://arteeh.com", "https://greenhouse.a-worlds.org"],
   "signature": "<base64url 64-byte ECDSA P-256 SHA-256 signature>"
 }
 ```
@@ -38,7 +35,15 @@ A trusted-site list is a UTF-8 JSON document served over HTTPS (with `Content-Ty
 - `signature` is a base64url-encoded 64-byte raw ECDSA P-256 SHA-256 signature over the UTF-8 bytes of `canonicalTrustedListPayload(list)`:
 
 ```json
-{"format":"a-worlds-trusted-sites","schemaVersion":1,"publisher":{"id":"...","name":"...","publicKey":{"crv":"P-256","kty":"EC","x":"...","y":"..."}},"sequence":1,"issuedAt":"...","expiresAt":"...","origins":["https://..."]}
+{
+  "format": "a-worlds-trusted-sites",
+  "schemaVersion": 1,
+  "publisher": { "id": "...", "name": "...", "publicKey": { "crv": "P-256", "kty": "EC", "x": "...", "y": "..." } },
+  "sequence": 1,
+  "issuedAt": "...",
+  "expiresAt": "...",
+  "origins": ["https://..."]
+}
 ```
 
 ## Security properties

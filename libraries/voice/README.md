@@ -26,24 +26,24 @@ Load `libraries/voice/voice.js` after A-Frame (and alongside `presence.js` and `
 
 ## Schema options (`aw-voice="..."` on `<a-scene>`)
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `listen` | `boolean` | `true` | Default **Hear others** state for new visitors with no saved explicit preference. |
-| `storageKey` | `string` | `'aw-voice:prefs:v1'` | Per-origin `localStorage` key used to remember an explicit **Hear others** choice (`''` disables persistence). |
-| `ptt` | `boolean` | `true` | Default push-to-talk preference for the legacy `enableMic()` helper. |
-| `pttKey` | `string` | `'v'` | Desktop hold-to-talk key (ignored while typing or when the virtual keyboard is open). |
-| `pttXrHand` | `string` | `'left'` | Controller element for XR PTT (`'left'` → `#left`, `'right'` → `#right`). |
-| `pttXrButton` | `string` | `'xbutton'` | XR button event prefix (`<btn>down` / `<btn>up`). |
-| `personalSpace` | `boolean` | `true` | Hide remote rigs that come closer than `personalSpaceRadius`. |
-| `personalSpaceRadius` | `number` | `0.85` | Personal space radius in meters (with 0.12 m exit hysteresis). |
-| `avatarFilter` | `string` | `'all'` | Remote avatar mode: `'all'`, `'fallback'` (built-in default avatar, labelled **Default** in the People tab), or `'hidden'`. |
-| `relayOnly` | `boolean` | `false` | Require `iceTransportPolicy: 'relay'` + TURN servers (fail closed if unavailable). |
-| `refDistance` | `number` | `1.0` | Spatial audio reference distance in meters. |
-| `maxDistance` | `number` | `20.0` | Distance beyond which remote audio attenuates to silence. |
-| `rolloffFactor` | `number` | `1.5` | Spatial audio inverse rolloff factor. |
-| `distanceModel` | `string` | `'inverse'` | Web Audio `PannerNode` distance model. |
-| `peerHeadHeight` | `number` | `1.5` | Vertical head offset applied to remote rig positions for audio and personal space. |
-| `menuPanel` | `boolean` | `true` | Register the `People` panel with `aw-menu`. |
+| Property              | Type      | Default               | Description                                                                                                                 |
+| --------------------- | --------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `listen`              | `boolean` | `true`                | Default **Hear others** state for new visitors with no saved explicit preference.                                           |
+| `storageKey`          | `string`  | `'aw-voice:prefs:v1'` | Per-origin `localStorage` key used to remember an explicit **Hear others** choice (`''` disables persistence).              |
+| `ptt`                 | `boolean` | `true`                | Default push-to-talk preference for the legacy `enableMic()` helper.                                                        |
+| `pttKey`              | `string`  | `'v'`                 | Desktop hold-to-talk key (ignored while typing or when the virtual keyboard is open).                                       |
+| `pttXrHand`           | `string`  | `'left'`              | Controller element for XR PTT (`'left'` → `#left`, `'right'` → `#right`).                                                   |
+| `pttXrButton`         | `string`  | `'xbutton'`           | XR button event prefix (`<btn>down` / `<btn>up`).                                                                           |
+| `personalSpace`       | `boolean` | `true`                | Hide remote rigs that come closer than `personalSpaceRadius`.                                                               |
+| `personalSpaceRadius` | `number`  | `0.85`                | Personal space radius in meters (with 0.12 m exit hysteresis).                                                              |
+| `avatarFilter`        | `string`  | `'all'`               | Remote avatar mode: `'all'`, `'fallback'` (built-in default avatar, labelled **Default** in the People tab), or `'hidden'`. |
+| `relayOnly`           | `boolean` | `false`               | Require `iceTransportPolicy: 'relay'` + TURN servers (fail closed if unavailable).                                          |
+| `refDistance`         | `number`  | `1.0`                 | Spatial audio reference distance in meters.                                                                                 |
+| `maxDistance`         | `number`  | `20.0`                | Distance beyond which remote audio attenuates to silence.                                                                   |
+| `rolloffFactor`       | `number`  | `1.5`                 | Spatial audio inverse rolloff factor.                                                                                       |
+| `distanceModel`       | `string`  | `'inverse'`           | Web Audio `PannerNode` distance model.                                                                                      |
+| `peerHeadHeight`      | `number`  | `1.5`                 | Vertical head offset applied to remote rig positions for audio and personal space.                                          |
+| `menuPanel`           | `boolean` | `true`                | Register the `People` panel with `aw-menu`.                                                                                 |
 
 ## Public API (`scene.components['aw-voice']`)
 

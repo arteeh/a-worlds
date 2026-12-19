@@ -11,7 +11,7 @@ This guide covers converting an **authorized, editable** VRChat avatar source pr
 3. **Choose your export path:**
    - **Browser converter (no Unity install needed):** Open **[converter.a-worlds.org](https://converter.a-worlds.org/)** (source in [`tools/vrchat-to-vrm/`](../../tools/vrchat-to-vrm/)) in your browser to convert an authorized `.unitypackage`, `.zip`, or `.fbx` VRChat avatar directly to VRM 1.0 client-side (zero server uploads).
    - **Unity + UniVRM:** Install UniVRM for VRM 1.0 (`com.vrmc.vrm` / `com.vrmc.gltf`) per the [UniVRM VRM 1.0 tutorial](https://vrm.dev/en/univrm1/vrm1_tutorial/index.html).
-   - **Blender:** Export VRM 1.0 directly with *VRM Add-on for Blender* (see [From Blender (`VRM Add-on for Blender`)](#from-blender-vrm-add-on-for-blender) below).
+   - **Blender:** Export VRM 1.0 directly with _VRM Add-on for Blender_ (see [From Blender (`VRM Add-on for Blender`)](#from-blender-vrm-add-on-for-blender) below).
 4. **Remove or bake hidden VRChat toggles.** VRChat avatars often pack multiple outfits, props, and disabled GameObjects controlled by FX Animator layers. Delete unused toggle meshes and props before export—otherwise they bloat file size, triangle count, and node count even when hidden.
 5. **Strip VRChat SDK components** from the export duplicate: `VRC Avatar Descriptor`, `VRC PhysBone` / `VRC PhysBone Collider`, `VRC Contact Sender/Receiver`, `VRC Constraint`, `AudioSource`, `ParticleSystem`, and extra `Light` / `Camera` objects.
 
@@ -22,7 +22,7 @@ If your authorized avatar source is a `.blend` or `.fbx` file, you do not need U
 1. In Blender 4.2+, open **Edit → Preferences → Get Extensions**, search for **"VRM"**, and install **VRM Add-on for Blender** (by `saturday06`).
 2. Prepare the armature in **T-pose** facing `+Z` (or use the add-on's **VRM 1.0** panel in the `N` sidebar to assign **Humanoid** bone mappings and rest pose), apply all object transforms (`Ctrl+A` → Scale & Rotation) so scales are `[1, 1, 1]`, and rest the soles at `Z = 0` (Blender up) / `Y = 0` (glTF up).
 3. Configure materials (PBR or **VRM MToon 1.0**), optional **SpringBone** chains/colliders, **First Person** annotations, and **Expressions** (`aa/ih/ou/ee/oh`, `blink`, emotions) right inside the VRM sidebar panel.
-4. Export via **File → Export → VRM (.vrm)** with **VRM 1.0** selected, then run `node tools/vrm/vrm-tool.mjs inspect your-avatar.vrm`.
+4. Export via **File → Export → VRM (.vrm)** with **VRM 1.0** selected, then run `bun tools/vrm/vrm-tool.mjs inspect your-avatar.vrm`.
 
 ## 2. Map humanoid bones, pose, and hierarchy
 
@@ -30,13 +30,13 @@ VRM 1.0 uses the [`VRMC_vrm` humanoid specification](https://github.com/vrm-c/vr
 
 ### Required vs. optional bones
 
-| Region | Required in VRM 1.0 (15 bones) | Optional in VRM 1.0 |
-| --- | --- | --- |
-| **Torso** | `hips`, `spine` | `chest`, `upperChest` *(requires `chest`)*, `neck` |
-| **Head** | `head` | `leftEye`, `rightEye`, `jaw` |
-| **Legs** | `leftUpperLeg`, `leftLowerLeg`, `leftFoot`, `rightUpperLeg`, `rightLowerLeg`, `rightFoot` | `leftToes`, `rightToes` |
-| **Arms** | `leftUpperArm`, `leftLowerArm`, `leftHand`, `rightUpperArm`, `rightLowerArm`, `rightHand` | `leftShoulder`, `rightShoulder` |
-| **Fingers** | *(none required)* | `left/rightThumb{Metacarpal,Proximal,Distal}`, `left/right{Index,Middle,Ring,Little}{Proximal,Intermediate,Distal}` *(each distal/intermediate requires its parent)* |
+| Region      | Required in VRM 1.0 (15 bones)                                                            | Optional in VRM 1.0                                                                                                                                                  |
+| ----------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Torso**   | `hips`, `spine`                                                                           | `chest`, `upperChest` _(requires `chest`)_, `neck`                                                                                                                   |
+| **Head**    | `head`                                                                                    | `leftEye`, `rightEye`, `jaw`                                                                                                                                         |
+| **Legs**    | `leftUpperLeg`, `leftLowerLeg`, `leftFoot`, `rightUpperLeg`, `rightLowerLeg`, `rightFoot` | `leftToes`, `rightToes`                                                                                                                                              |
+| **Arms**    | `leftUpperArm`, `leftLowerArm`, `leftHand`, `rightUpperArm`, `rightLowerArm`, `rightHand` | `leftShoulder`, `rightShoulder`                                                                                                                                      |
+| **Fingers** | _(none required)_                                                                         | `left/rightThumb{Metacarpal,Proximal,Distal}`, `left/right{Index,Middle,Ring,Little}{Proximal,Intermediate,Distal}` _(each distal/intermediate requires its parent)_ |
 
 ### Pose and coordinate rules
 
@@ -54,17 +54,17 @@ In Unity, confirm the FBX import rig is **Animation Type: Humanoid**, click **Co
 
 VRChat drives lip-sync with 15 Oculus viseme blendshapes (`vrc.v_sil`, `vrc.v_aa`, `vrc.v_oh`, etc.) and eye movement with [VRChat Eye Look](https://creators.vrchat.com/avatars/creating-your-first-avatar/). VRM 1.0 replaces legacy BlendShapeClips with [`VRMC_vrm.expressions`](https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm-1.0/expressions.md) and [`VRMC_vrm.lookAt`](https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm-1.0/lookAt.md).
 
-| VRChat source binding | VRM 1.0 target | Notes |
-| --- | --- | --- |
-| `vrc.v_aa` | `expressions.preset.aa` | Primary open vowel |
-| `vrc.v_ih` | `expressions.preset.ih` | Narrow front vowel |
-| `vrc.v_ou` | `expressions.preset.ou` | Rounded vowel |
-| `vrc.v_e` | `expressions.preset.ee` | Wide vowel |
-| `vrc.v_oh` | `expressions.preset.oh` | Open rounded vowel |
-| Remaining 10 Oculus visemes (`sil`, `PP`, `FF`, `TH`, `DD`, `kk`, `CH`, `SS`, `nn`, `RR`) | *(not standard presets)* | Drop or keep only as custom expressions if needed; removing unused blendshapes saves file size |
-| Blink blendshapes (Eye Look Eyelids) | `expressions.preset.blink`, `blinkLeft`, `blinkRight` | Set `overrideBlink` on conflicting emotions |
-| FX gesture facial emotions | `expressions.preset.{happy,angry,sad,relaxed,surprised,neutral}` | Keep weights normalized `[0, 1]` |
-| Eye Look eye bones / look blendshapes | `lookAt` (`type: "bone"` or `"expression"`) | Set `offsetFromHeadBone` to the eye center |
+| VRChat source binding                                                                     | VRM 1.0 target                                                   | Notes                                                                                          |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `vrc.v_aa`                                                                                | `expressions.preset.aa`                                          | Primary open vowel                                                                             |
+| `vrc.v_ih`                                                                                | `expressions.preset.ih`                                          | Narrow front vowel                                                                             |
+| `vrc.v_ou`                                                                                | `expressions.preset.ou`                                          | Rounded vowel                                                                                  |
+| `vrc.v_e`                                                                                 | `expressions.preset.ee`                                          | Wide vowel                                                                                     |
+| `vrc.v_oh`                                                                                | `expressions.preset.oh`                                          | Open rounded vowel                                                                             |
+| Remaining 10 Oculus visemes (`sil`, `PP`, `FF`, `TH`, `DD`, `kk`, `CH`, `SS`, `nn`, `RR`) | _(not standard presets)_                                         | Drop or keep only as custom expressions if needed; removing unused blendshapes saves file size |
+| Blink blendshapes (Eye Look Eyelids)                                                      | `expressions.preset.blink`, `blinkLeft`, `blinkRight`            | Set `overrideBlink` on conflicting emotions                                                    |
+| FX gesture facial emotions                                                                | `expressions.preset.{happy,angry,sad,relaxed,surprised,neutral}` | Keep weights normalized `[0, 1]`                                                               |
+| Eye Look eye bones / look blendshapes                                                     | `lookAt` (`type: "bone"` or `"expression"`)                      | Set `offsetFromHeadBone` to the eye center                                                     |
 
 **Current A-Worlds support:** `libraries/avatar/avatar.js` drives VRM 1.0 and VRM 0.x facial expressions (with automatic **Expressions** tab buttons in `aw-menu`), automatic natural blinking, real-time `aw-voice` lip-sync (`aa/ih/ou/ee/oh`), automatic `lookAt` eye gaze, all 30 humanoid finger bones, MToon shading (with tier-scaled outlines and UV animation), SpringBone hair/cloth physics, and non-humanoid accessory toggles (`Toggle_*`, `Prop_*`, `Accessory_*`). Binding the core VRM 1.0 presets during export unlocks all of these out of the box—just remove unused VRChat-only blendshapes so they do not inflate vertex/buffer size.
 
@@ -90,35 +90,36 @@ VRChat avatars commonly use custom Unity shaders (**Poiyomi**, **LilToon**, **Si
 
 ## 6. Unsupported platform features
 
-| Feature | VRChat SDK3 | VRM 1.0 spec | A-Worlds runtime (`aw-avatar` / `aw-sharing`) |
-| --- | --- | --- | --- |
-| [PhysBones](https://creators.vrchat.com/avatars/avatar-dynamics/physbones/) & Contacts | Supported | Partial equivalent: `VRMC_springBone` (no VRChat contacts) | **`VRMC_springBone` & extended colliders supported** locally and in `aw-sharing` (plus interactive hand colliders) |
-| Custom shaders (Poiyomi, LilToon, grab-pass) | Supported (PC) | Partial equivalent: `VRMC_materials_mtoon` | **`VRMC_materials_mtoon`, PBR & `KHR_materials_unlit` supported** locally and in `aw-sharing` (convert Poiyomi/LilToon to MToon 1.0 or PBR) |
-| FX / Action / Gesture Animator layers, Radial Expression Menu toggles | Supported | Expressions + separate accessory nodes | **Expressions & non-humanoid accessory toggles supported** (`Toggle_*` / `Prop_*` / `Accessory_*`, synced via bitmask); bake complex Animator state machines before export |
-| Avatar OSC & custom Animator parameters | Supported | Not in VRM 1.0 | **Not supported** |
-| Oculus 15-viseme lip-sync & Eye Look | Supported | 5 preset visemes (`aa/ih/ou/ee/oh`) + `lookAt` | **Supported** (`aw-voice` drives live visemes; `aw-avatar` drives blink, expressions, and `lookAt` gaze) |
-| Finger curl / hand gesture poses | Supported | Finger bones mapped in `humanoid` | **Supported** (all 30 VRM finger bones via WebXR `XRHand`, controller curls, or gestures) |
-| Particle systems, Trail renderers, Audio sources | Supported | Not in VRM 1.0 | **Not supported** (remove before export) |
-| Real-time Lights | Discouraged | Not in VRM 1.0 core (via `KHR_lights_punctual`) | Allowed locally and in `aw-sharing` up to **4 lights** (prefer baked emissive textures instead) |
-| Unity Parent/Position/Scale Constraints | Supported | `VRMC_node_constraint` (aim/roll/rotation only) | `VRMC_node_constraint` supported by `aw-avatar` & `aw-sharing` |
+| Feature                                                                                | VRChat SDK3    | VRM 1.0 spec                                               | A-Worlds runtime (`aw-avatar` / `aw-sharing`)                                                                                                                              |
+| -------------------------------------------------------------------------------------- | -------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [PhysBones](https://creators.vrchat.com/avatars/avatar-dynamics/physbones/) & Contacts | Supported      | Partial equivalent: `VRMC_springBone` (no VRChat contacts) | **`VRMC_springBone` & extended colliders supported** locally and in `aw-sharing` (plus interactive hand colliders)                                                         |
+| Custom shaders (Poiyomi, LilToon, grab-pass)                                           | Supported (PC) | Partial equivalent: `VRMC_materials_mtoon`                 | **`VRMC_materials_mtoon`, PBR & `KHR_materials_unlit` supported** locally and in `aw-sharing` (convert Poiyomi/LilToon to MToon 1.0 or PBR)                                |
+| FX / Action / Gesture Animator layers, Radial Expression Menu toggles                  | Supported      | Expressions + separate accessory nodes                     | **Expressions & non-humanoid accessory toggles supported** (`Toggle_*` / `Prop_*` / `Accessory_*`, synced via bitmask); bake complex Animator state machines before export |
+| Avatar OSC & custom Animator parameters                                                | Supported      | Not in VRM 1.0                                             | **Not supported**                                                                                                                                                          |
+| Oculus 15-viseme lip-sync & Eye Look                                                   | Supported      | 5 preset visemes (`aa/ih/ou/ee/oh`) + `lookAt`             | **Supported** (`aw-voice` drives live visemes; `aw-avatar` drives blink, expressions, and `lookAt` gaze)                                                                   |
+| Finger curl / hand gesture poses                                                       | Supported      | Finger bones mapped in `humanoid`                          | **Supported** (all 30 VRM finger bones via WebXR `XRHand`, controller curls, or gestures)                                                                                  |
+| Particle systems, Trail renderers, Audio sources                                       | Supported      | Not in VRM 1.0                                             | **Not supported** (remove before export)                                                                                                                                   |
+| Real-time Lights                                                                       | Discouraged    | Not in VRM 1.0 core (via `KHR_lights_punctual`)            | Allowed locally and in `aw-sharing` up to **4 lights** (prefer baked emissive textures instead)                                                                            |
+| Unity Parent/Position/Scale Constraints                                                | Supported      | `VRMC_node_constraint` (aim/roll/rotation only)            | `VRMC_node_constraint` supported by `aw-avatar` & `aw-sharing`                                                                                                             |
 
 ## 7. Optimization and budgets
 
 A-Worlds does **not** enforce central size, triangle, or texture budgets — every visitor sets their own **Max avatar size to load** slider locally, and you can stack lighter fallback copies in your **Avatars** fallback list (drag to sort priority) for mobile/Quest visitors. For practical WebXR smoothness, these guidelines align with VRChat's [Avatar Performance Ranking System](https://creators.vrchat.com/avatars/avatar-performance-ranking-system/):
 
-| Metric | VRChat PC Good / Quest Medium | A-Worlds `aw-sharing` hard limit |
-| --- | --- | --- |
-| File size (`public-url`) | — | **≤ 4.0 MiB** (`4,194,304` bytes) |
-| File size (`nearby` WebRTC copy) | — | **≤ 2.5 MiB** (`2,621,440` bytes) |
-| Triangles | ≤ 70,000 / ≤ 15,000 | **≤ 50,000** (aim for ≤ 15,000–25,000 for smooth WebXR) |
-| Vertices | — | **≤ 65,536** |
-| Meshes | ≤ 2–8 skinned | **≤ 64** (merge meshes to 1–4 for draw-call efficiency) |
-| Nodes (bones + meshes) | — | **≤ 256** |
-| Textures / Images | 75–110 MB VRAM | **≤ 16**, max **2048 px** edge, **≤ 8,388,608** total pixels |
-| Lights (`KHR_lights_punctual`) | Discouraged | **≤ 4** |
-| External / data URIs & Cameras | N/A | **0** (must be a self-contained binary `.vrm` with no cameras) |
+| Metric                           | VRChat PC Good / Quest Medium | A-Worlds `aw-sharing` hard limit                               |
+| -------------------------------- | ----------------------------- | -------------------------------------------------------------- |
+| File size (`public-url`)         | —                             | **≤ 4.0 MiB** (`4,194,304` bytes)                              |
+| File size (`nearby` WebRTC copy) | —                             | **≤ 2.5 MiB** (`2,621,440` bytes)                              |
+| Triangles                        | ≤ 70,000 / ≤ 15,000           | **≤ 50,000** (aim for ≤ 15,000–25,000 for smooth WebXR)        |
+| Vertices                         | —                             | **≤ 65,536**                                                   |
+| Meshes                           | ≤ 2–8 skinned                 | **≤ 64** (merge meshes to 1–4 for draw-call efficiency)        |
+| Nodes (bones + meshes)           | —                             | **≤ 256**                                                      |
+| Textures / Images                | 75–110 MB VRAM                | **≤ 16**, max **2048 px** edge, **≤ 8,388,608** total pixels   |
+| Lights (`KHR_lights_punctual`)   | Discouraged                   | **≤ 4**                                                        |
+| External / data URIs & Cameras   | N/A                           | **0** (must be a self-contained binary `.vrm` with no cameras) |
 
 Practical reduction steps (see also [VRChat Avatar Optimizing Tips](https://creators.vrchat.com/avatars/avatar-optimizing-tips/)):
+
 - **Downscale textures** from 4K (`4096×4096`) to `1024×1024` or `2048×2048` and use JPEG or WebP for opaque diffuse maps (PNG only where alpha is needed). Textures are usually 70–90% of `.vrm` file size.
 - **Atlas materials and merge meshes** to cut draw calls (keep the head/body mesh `auto`-annotated or split into clean body + head meshes).
 - **Delete unused VRChat toggle outfits, hair physics bones, and unused shape keys** so node, vertex, and byte counts stay well under the 2.5 MiB `nearby` cap.
@@ -130,10 +131,10 @@ Fill out [`VRMC_vrm.meta`](https://github.com/vrm-c/vrm-specification/blob/maste
 
 Understand how A-Worlds handles your local `.vrm` / `.glb` file before wearing it in multiplayer rooms:
 
-| A-Worlds state | Who receives the avatar bytes? | License requirement |
-| --- | --- | --- |
-| **Guest (`Use guest` — default)** | Nobody. Other visitors see the built-in floating guest robot head. | Safe for any session where you do not want to send a custom avatar. |
-| **Custom local GLB/VRM in a solo site** | Only your own browser (in local storage / extension storage). Zero network transfer occurs on solo sites. | Safe for local mirror/fitting checks. |
+| A-Worlds state                                 | Who receives the avatar bytes?                                                                                                                                                                                                                                 | License requirement                                                                                                         |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| **Guest (`Use guest` — default)**              | Nobody. Other visitors see the built-in floating guest robot head.                                                                                                                                                                                             | Safe for any session where you do not want to send a custom avatar.                                                         |
+| **Custom local GLB/VRM in a solo site**        | Only your own browser (in local storage / extension storage). Zero network transfer occurs on solo sites.                                                                                                                                                      | Safe for local mirror/fitting checks.                                                                                       |
 | **Custom local GLB/VRM in a multiplayer room** | A-Worlds strips `VRMC_vrm.meta`, thumbnails, `extras`, and image metadata and automatically streams the compiled bytes (≤ 4 MiB) over WebRTC to people in the same room so they see your avatar. **Recipients receive the bytes in memory and can copy them.** | Only wear avatars whose license permits showing/streaming the compiled geometry and textures to other visitors in the room. |
 
 If you bought a commercial VRChat avatar base whose EULA forbids sharing compiled bytes with other visitors, **use it only on solo sites or click `Use guest` before joining shared rooms**.
@@ -145,10 +146,11 @@ If you bought a commercial VRChat avatar base whose EULA forbids sharing compile
 Check VRM 1.0 spec compliance and A-Worlds sharing budgets before loading the file in a browser:
 
 ```sh
-node tools/vrm/vrm-tool.mjs inspect path/to/your-avatar.vrm
+bun tools/vrm/vrm-tool.mjs inspect path/to/your-avatar.vrm
 ```
 
 Confirm:
+
 - `VRM 1.0 valid: yes` (all 15 required humanoid bones, valid hierarchy, uniform scale, valid `meta` and `firstPerson.meshAnnotations`).
 - `A-Worlds sharing` budgets pass (file size ≤ 4 MiB, textures ≤ 2048 px, clean humanoid rig).
 - Resolve any `A-Worlds sharing blockers` (such as disallowed custom extensions, external URIs, or malformed nodes) before testing multiplayer sharing.

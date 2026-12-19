@@ -26,8 +26,6 @@
   const MAX_WIRE_JSON_BYTES = 15360;
   const DEFAULT_CHUNK_BYTES = 10240;
 
-
-
   const ALLOWED_EXTENSIONS = Object.freeze({
     KHR_materials_unlit: true,
     KHR_materials_emissive_strength: true,
@@ -192,7 +190,11 @@
         return { ok: true, url: parsed.href, hostname: host };
       }
       if (warnOnLoopbackReject && typeof console !== 'undefined' && typeof console.warn === 'function') {
-        console.warn('[aw-sharing] Rejected cross-origin loopback avatar URL (' + parsed.origin + '). Add aw-sharing="allowLocalhost: true" for cross-origin local testing.');
+        console.warn(
+          '[aw-sharing] Rejected cross-origin loopback avatar URL (' +
+            parsed.origin +
+            '). Add aw-sharing="allowLocalhost: true" for cross-origin local testing.'
+        );
       }
     }
     if (parsed.protocol !== 'https:') {
@@ -220,14 +222,14 @@
       const segs = parsed.pathname.split('/').filter(Boolean);
       if (segs.length > 0) {
         let last = segs[segs.length - 1];
-        try { last = decodeURIComponent(last); } catch (_e) {}
+        try {
+          last = decodeURIComponent(last);
+        } catch (_e) {}
         last = last.replace(/\.(vrm|glb)$/i, '');
         const clean = sanitizeAvatarName(last);
         if (clean) return clean;
       }
-    } catch (_err) {
-
-    }
+    } catch (_err) {}
     return 'Custom avatar';
   }
 
@@ -317,9 +319,9 @@
   }
 
   function base64ToBytes(b64, maxDecodedBytes) {
-    if (typeof b64 !== 'string' || b64.length === 0 || (b64.length % 4) !== 0) return null;
+    if (typeof b64 !== 'string' || b64.length === 0 || b64.length % 4 !== 0) return null;
     if (!BASE64_RE.test(b64)) return null;
-    const pad = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
+    const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
     const est = (b64.length / 4) * 3 - pad;
     if (typeof maxDecodedBytes === 'number' && est > maxDecodedBytes) return null;
     try {
@@ -417,7 +419,7 @@
       const end = pos + 12 + len;
       if (PNG_KEEP_CHUNKS[type]) {
         kept.push(bytes.subarray(pos, end));
-        total += (end - pos);
+        total += end - pos;
       }
       pos = end;
       if (type === 'IEND') break;
@@ -455,8 +457,12 @@
         return { ok: false, reason: 'JPEG segment length out of bounds' };
       }
 
-      if ((marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7) ||
-        (marker >= 0xc9 && marker <= 0xcb) || (marker >= 0xcd && marker <= 0xcf)) {
+      if (
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf)
+      ) {
         if (segLen < 8) return { ok: false, reason: 'Truncated JPEG SOF' };
         height = (bytes[pos + 3] << 8) | bytes[pos + 4];
         width = (bytes[pos + 5] << 8) | bytes[pos + 6];
@@ -502,7 +508,6 @@
       const segLen = (bytes[pos] << 8) | bytes[pos + 1];
       const segEnd = pos + segLen;
       if (marker === 0xda) {
-
         const tail = bytes.subarray(segStart);
         parts.push(tail);
         total += tail.length;
@@ -694,7 +699,11 @@
       return { ok: false, code: 'MALFORMED', reason: 'GLB smaller than 12-byte header' };
     }
     if (bytes.byteLength > maxBytes) {
-      return { ok: false, code: 'LIMIT_BYTES', reason: 'GLB exceeds size limit (' + formatBytes(bytes.byteLength) + ' > ' + formatBytes(maxBytes) + ')' };
+      return {
+        ok: false,
+        code: 'LIMIT_BYTES',
+        reason: 'GLB exceeds size limit (' + formatBytes(bytes.byteLength) + ' > ' + formatBytes(maxBytes) + ')'
+      };
     }
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (dv.getUint32(0, true) !== GLB_MAGIC) {
@@ -704,7 +713,7 @@
       return { ok: false, code: 'UNSUPPORTED', reason: 'Only glTF 2.0 GLB is supported' };
     }
     const hdrLen = dv.getUint32(8, true);
-    if (hdrLen < 20 || hdrLen > bytes.byteLength || (bytes.byteLength - hdrLen) > 3) {
+    if (hdrLen < 20 || hdrLen > bytes.byteLength || bytes.byteLength - hdrLen > 3) {
       return { ok: false, code: 'MALFORMED', reason: 'GLB header length mismatch' };
     }
     if (bytes.byteLength < 20) {
@@ -732,7 +741,7 @@
         return { ok: false, code: 'MALFORMED', reason: 'Second GLB chunk must be BIN' };
       }
       const binEnd = binOffset + 8 + binLen;
-      if (binEnd > bytes.byteLength || binEnd > hdrLen || (bytes.byteLength - binEnd) > 3) {
+      if (binEnd > bytes.byteLength || binEnd > hdrLen || bytes.byteLength - binEnd > 3) {
         return { ok: false, code: 'MALFORMED', reason: 'Unexpected trailing chunks or bytes in GLB' };
       }
       bin = bytes.subarray(binOffset + 8, binEnd);
@@ -777,7 +786,11 @@
       if (!Array.isArray(list)) return { ok: false, code: 'MALFORMED', reason: 'Malformed extension list' };
       for (let ei = 0; ei < list.length; ei++) {
         if (typeof list[ei] !== 'string' || !ALLOWED_EXTENSIONS[list[ei]]) {
-          return { ok: false, code: 'UNSUPPORTED_EXTENSION', reason: 'Unsupported glTF extension: ' + String(list[ei]) };
+          return {
+            ok: false,
+            code: 'UNSUPPORTED_EXTENSION',
+            reason: 'Unsupported glTF extension: ' + String(list[ei])
+          };
         }
       }
     }
@@ -868,7 +881,7 @@
         }
       }
       if (bv.byteStride !== undefined) {
-        if (!isSafeInt(bv.byteStride) || bv.byteStride < 4 || bv.byteStride > 252 || (bv.byteStride % 4) !== 0) {
+        if (!isSafeInt(bv.byteStride) || bv.byteStride < 4 || bv.byteStride > 252 || bv.byteStride % 4 !== 0) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid bufferView byteStride' };
         }
       }
@@ -903,12 +916,24 @@
       }
       if (acc.sparse !== undefined) {
         const sp = acc.sparse;
-        if (!sp || typeof sp !== 'object' || !isSafeInt(sp.count) || sp.count > acc.count ||
-          !sp.indices || !sp.values) {
+        if (
+          !sp ||
+          typeof sp !== 'object' ||
+          !isSafeInt(sp.count) ||
+          sp.count > acc.count ||
+          !sp.indices ||
+          !sp.values
+        ) {
           return { ok: false, code: 'MALFORMED', reason: 'Malformed sparse accessor' };
         }
-        const spIdxBytes = (sp.indices.componentType === 5121 ? 1 :
-          (sp.indices.componentType === 5123 ? 2 : (sp.indices.componentType === 5125 ? 4 : 0)));
+        const spIdxBytes =
+          sp.indices.componentType === 5121
+            ? 1
+            : sp.indices.componentType === 5123
+              ? 2
+              : sp.indices.componentType === 5125
+                ? 4
+                : 0;
         if (!spIdxBytes || !isSafeInt(sp.indices.bufferView) || sp.indices.bufferView >= bufferViews.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid sparse indices bufferView' };
         }
@@ -1011,7 +1036,9 @@
           totalMorphTargets += prim.targets.length;
           for (let ti = 0; ti < prim.targets.length; ti++) {
             const tgt = prim.targets[ti];
-            if (!tgt || typeof tgt !== 'object') return { ok: false, code: 'MALFORMED', reason: 'Invalid morph target' };
+            if (!tgt || typeof tgt !== 'object') {
+              return { ok: false, code: 'MALFORMED', reason: 'Invalid morph target' };
+            }
             const tKeys = Object.keys(tgt);
             for (let tk = 0; tk < tKeys.length; tk++) {
               const tAcc = tgt[tKeys[tk]];
@@ -1145,8 +1172,10 @@
           return { ok: false, code: 'MALFORMED', reason: 'Invalid skin joint node index' };
         }
       }
-      if (sk.inverseBindMatrices !== undefined &&
-        (!isSafeInt(sk.inverseBindMatrices) || sk.inverseBindMatrices >= accessors.length)) {
+      if (
+        sk.inverseBindMatrices !== undefined &&
+        (!isSafeInt(sk.inverseBindMatrices) || sk.inverseBindMatrices >= accessors.length)
+      ) {
         return { ok: false, code: 'MALFORMED', reason: 'Invalid skin inverseBindMatrices accessor' };
       }
     }
@@ -1162,8 +1191,13 @@
       }
       for (let asi = 0; asi < anim.samplers.length; asi++) {
         const asmp = anim.samplers[asi];
-        if (!asmp || !isSafeInt(asmp.input) || asmp.input >= accessors.length ||
-          !isSafeInt(asmp.output) || asmp.output >= accessors.length) {
+        if (
+          !asmp ||
+          !isSafeInt(asmp.input) ||
+          asmp.input >= accessors.length ||
+          !isSafeInt(asmp.output) ||
+          asmp.output >= accessors.length
+        ) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid animation sampler accessor' };
         }
       }
@@ -1172,8 +1206,11 @@
         if (!ach || !isSafeInt(ach.sampler) || ach.sampler >= anim.samplers.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid animation channel sampler' };
         }
-        if (ach.target && ach.target.node !== undefined &&
-          (!isSafeInt(ach.target.node) || ach.target.node >= nodes.length)) {
+        if (
+          ach.target &&
+          ach.target.node !== undefined &&
+          (!isSafeInt(ach.target.node) || ach.target.node >= nodes.length)
+        ) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid animation channel target node' };
         }
       }
@@ -1228,7 +1265,11 @@
         return { ok: false, code: 'MALFORMED_IMAGE', reason: 'Image mimeType does not match binary header' };
       }
       if (info.width < 1 || info.height < 1) {
-        return { ok: false, code: 'MALFORMED_IMAGE', reason: 'Invalid texture dimensions (' + info.width + 'x' + info.height + ')' };
+        return {
+          ok: false,
+          code: 'MALFORMED_IMAGE',
+          reason: 'Invalid texture dimensions (' + info.width + 'x' + info.height + ')'
+        };
       }
       if (info.width > maxTextureDimension) maxTextureDimension = info.width;
       if (info.height > maxTextureDimension) maxTextureDimension = info.height;
@@ -1249,13 +1290,25 @@
       }
       if (tx.extensions && tx.extensions.KHR_texture_basisu !== undefined) {
         const basisu = tx.extensions.KHR_texture_basisu;
-        if (!basisu || typeof basisu !== 'object' || Array.isArray(basisu) || !isSafeInt(basisu.source) || basisu.source >= images.length) {
+        if (
+          !basisu ||
+          typeof basisu !== 'object' ||
+          Array.isArray(basisu) ||
+          !isSafeInt(basisu.source) ||
+          basisu.source >= images.length
+        ) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid KHR_texture_basisu source image index' };
         }
       }
       if (tx.extensions && tx.extensions.EXT_texture_webp !== undefined) {
         const webp = tx.extensions.EXT_texture_webp;
-        if (!webp || typeof webp !== 'object' || Array.isArray(webp) || !isSafeInt(webp.source) || webp.source >= images.length) {
+        if (
+          !webp ||
+          typeof webp !== 'object' ||
+          Array.isArray(webp) ||
+          !isSafeInt(webp.source) ||
+          webp.source >= images.length
+        ) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid EXT_texture_webp source image index' };
         }
         if (imageInfos[webp.source].mimeType !== 'image/webp') {
@@ -1280,7 +1333,9 @@
       const v0Mats = json.extensions.VRM.materialProperties;
       for (let vmi = 0; vmi < v0Mats.length; vmi++) {
         const vmp = v0Mats[vmi];
-        if (!vmp || typeof vmp !== 'object' || !vmp.textureProperties || typeof vmp.textureProperties !== 'object') continue;
+        if (!vmp || typeof vmp !== 'object' || !vmp.textureProperties || typeof vmp.textureProperties !== 'object') {
+          continue;
+        }
         const tKeys = Object.keys(vmp.textureProperties);
         for (let tki = 0; tki < tKeys.length; tki++) {
           const tIdx = vmp.textureProperties[tKeys[tki]];
@@ -1428,7 +1483,6 @@
     }
   }
 
-
   function sanitizeMToonTexInfo(raw, allowScale) {
     if (!raw || typeof raw !== 'object' || !isSafeInt(raw.index)) return undefined;
     const out = { index: raw.index };
@@ -1436,13 +1490,28 @@
     if (allowScale && typeof raw.scale === 'number' && Number.isFinite(raw.scale)) {
       out.scale = Math.max(-100, Math.min(100, raw.scale));
     }
-    if (raw.extensions && typeof raw.extensions === 'object' && raw.extensions.KHR_texture_transform && typeof raw.extensions.KHR_texture_transform === 'object') {
+    if (
+      raw.extensions &&
+      typeof raw.extensions === 'object' &&
+      raw.extensions.KHR_texture_transform &&
+      typeof raw.extensions.KHR_texture_transform === 'object'
+    ) {
       const xt = raw.extensions.KHR_texture_transform;
       const cleanXt = {};
-      if (Array.isArray(xt.offset) && xt.offset.length === 2 && Number.isFinite(xt.offset[0]) && Number.isFinite(xt.offset[1])) {
+      if (
+        Array.isArray(xt.offset) &&
+        xt.offset.length === 2 &&
+        Number.isFinite(xt.offset[0]) &&
+        Number.isFinite(xt.offset[1])
+      ) {
         cleanXt.offset = [Math.max(-1e4, Math.min(1e4, xt.offset[0])), Math.max(-1e4, Math.min(1e4, xt.offset[1]))];
       }
-      if (Array.isArray(xt.scale) && xt.scale.length === 2 && Number.isFinite(xt.scale[0]) && Number.isFinite(xt.scale[1])) {
+      if (
+        Array.isArray(xt.scale) &&
+        xt.scale.length === 2 &&
+        Number.isFinite(xt.scale[0]) &&
+        Number.isFinite(xt.scale[1])
+      ) {
         cleanXt.scale = [Math.max(-1e4, Math.min(1e4, xt.scale[0])), Math.max(-1e4, Math.min(1e4, xt.scale[1]))];
       }
       if (typeof xt.rotation === 'number' && Number.isFinite(xt.rotation)) {
@@ -1495,7 +1564,10 @@
     if (matcapTex) out.matcapTexture = matcapTex;
     const rimCol = sanitizeVec3(raw.parametricRimColorFactor, 0, 100);
     if (rimCol) out.parametricRimColorFactor = rimCol;
-    if (typeof raw.parametricRimFresnelPowerFactor === 'number' && Number.isFinite(raw.parametricRimFresnelPowerFactor)) {
+    if (
+      typeof raw.parametricRimFresnelPowerFactor === 'number' &&
+      Number.isFinite(raw.parametricRimFresnelPowerFactor)
+    ) {
       out.parametricRimFresnelPowerFactor = Math.max(0, Math.min(1000, raw.parametricRimFresnelPowerFactor));
     }
     if (typeof raw.parametricRimLiftFactor === 'number' && Number.isFinite(raw.parametricRimLiftFactor)) {
@@ -1506,7 +1578,11 @@
     if (typeof raw.rimLightingMixFactor === 'number' && Number.isFinite(raw.rimLightingMixFactor)) {
       out.rimLightingMixFactor = Math.max(0, Math.min(1, raw.rimLightingMixFactor));
     }
-    if (raw.outlineWidthMode === 'none' || raw.outlineWidthMode === 'worldCoordinates' || raw.outlineWidthMode === 'screenCoordinates') {
+    if (
+      raw.outlineWidthMode === 'none' ||
+      raw.outlineWidthMode === 'worldCoordinates' ||
+      raw.outlineWidthMode === 'screenCoordinates'
+    ) {
       out.outlineWidthMode = raw.outlineWidthMode;
     }
     if (typeof raw.outlineWidthFactor === 'number' && Number.isFinite(raw.outlineWidthFactor)) {
@@ -1640,37 +1716,77 @@
     return out;
   }
 
-
   const VRM1_EXPRESSION_PRESET_WHITELIST = {
-    happy: true, angry: true, sad: true, relaxed: true, surprised: true, neutral: true,
-    aa: true, ih: true, ou: true, ee: true, oh: true,
-    blink: true, blinkLeft: true, blinkRight: true,
-    lookUp: true, lookDown: true, lookLeft: true, lookRight: true
+    happy: true,
+    angry: true,
+    sad: true,
+    relaxed: true,
+    surprised: true,
+    neutral: true,
+    aa: true,
+    ih: true,
+    ou: true,
+    ee: true,
+    oh: true,
+    blink: true,
+    blinkLeft: true,
+    blinkRight: true,
+    lookUp: true,
+    lookDown: true,
+    lookLeft: true,
+    lookRight: true
   };
 
   const VRM1_MATERIAL_COLOR_TYPE_WHITELIST = {
-    color: true, emissionColor: true, shadeColor: true,
-    matcapColor: true, rimColor: true, outlineColor: true
+    color: true,
+    emissionColor: true,
+    shadeColor: true,
+    matcapColor: true,
+    rimColor: true,
+    outlineColor: true
   };
 
   const VRM1_OVERRIDE_WHITELIST = { none: true, block: true, blend: true };
 
   const VRM0_PRESET_WHITELIST = {
-    unknown: true, neutral: true, a: true, i: true, u: true, e: true, o: true,
-    blink: true, joy: true, angry: true, sorrow: true, fun: true,
-    lookup: true, lookdown: true, lookleft: true, lookright: true,
-    blink_l: true, blink_r: true
+    unknown: true,
+    neutral: true,
+    a: true,
+    i: true,
+    u: true,
+    e: true,
+    o: true,
+    blink: true,
+    joy: true,
+    angry: true,
+    sorrow: true,
+    fun: true,
+    lookup: true,
+    lookdown: true,
+    lookleft: true,
+    lookright: true,
+    blink_l: true,
+    blink_r: true
   };
 
   const VRM0_MATERIAL_PROP_WHITELIST = {
-    _Color: true, _LitColor: true, _EmissionColor: true, _ShadeColor: true,
-    _RimColor: true, _OutlineColor: true, _MainTex_ST: true,
-    _ShadeTexture_ST: true, _EmissionMap_ST: true
+    _Color: true,
+    _LitColor: true,
+    _EmissionColor: true,
+    _ShadeColor: true,
+    _RimColor: true,
+    _OutlineColor: true,
+    _MainTex_ST: true,
+    _ShadeTexture_ST: true,
+    _EmissionMap_ST: true
   };
 
   function sanitizeExpressionName(raw) {
     if (typeof raw !== 'string') return '';
-    const cleaned = raw.replace(/[^A-Za-z0-9_ -]/g, '').trim().slice(0, 64);
+    const cleaned = raw
+      .replace(/[^A-Za-z0-9_ -]/g, '')
+      .trim()
+      .slice(0, 64);
     if (!cleaned || cleaned === '__proto__' || cleaned === 'constructor' || cleaned === 'prototype') {
       return '';
     }
@@ -1815,10 +1931,7 @@
     }
     const off = sanitizeFiniteArray(lookAt.offsetFromHeadBone, 3);
     if (off) out.offsetFromHeadBone = off;
-    const rmKeys = [
-      'rangeMapHorizontalInner', 'rangeMapHorizontalOuter',
-      'rangeMapVerticalDown', 'rangeMapVerticalUp'
-    ];
+    const rmKeys = ['rangeMapHorizontalInner', 'rangeMapHorizontalOuter', 'rangeMapVerticalDown', 'rangeMapVerticalUp'];
     for (let i = 0; i < rmKeys.length; i++) {
       const rm = sanitizeVrm1RangeMap(lookAt[rmKeys[i]]);
       if (rm) out[rmKeys[i]] = rm;
@@ -1840,7 +1953,10 @@
       let valid = true;
       for (let i = 0; i < raw.curve.length; i++) {
         const v = Number(raw.curve[i]);
-        if (!Number.isFinite(v)) { valid = false; break; }
+        if (!Number.isFinite(v)) {
+          valid = false;
+          break;
+        }
         curve.push(v);
       }
       if (valid && curve.length > 0) out.curve = curve;
@@ -1876,10 +1992,7 @@
     if (fp.lookAtTypeName === 'Bone' || fp.lookAtTypeName === 'BlendShape') {
       out.lookAtTypeName = fp.lookAtTypeName;
     }
-    const rmKeys = [
-      'lookAtHorizontalInner', 'lookAtHorizontalOuter',
-      'lookAtVerticalDown', 'lookAtVerticalUp'
-    ];
+    const rmKeys = ['lookAtHorizontalInner', 'lookAtHorizontalOuter', 'lookAtVerticalDown', 'lookAtVerticalUp'];
     for (let k = 0; k < rmKeys.length; k++) {
       const rm = sanitizeVrm0RangeMap(fp[rmKeys[k]]);
       if (rm) out[rmKeys[k]] = rm;
@@ -2054,7 +2167,19 @@
       }
     }
 
-    const stripNameArrays = ['scenes', 'meshes', 'materials', 'textures', 'images', 'samplers', 'skins', 'animations', 'accessors', 'bufferViews', 'buffers'];
+    const stripNameArrays = [
+      'scenes',
+      'meshes',
+      'materials',
+      'textures',
+      'images',
+      'samplers',
+      'skins',
+      'animations',
+      'accessors',
+      'bufferViews',
+      'buffers'
+    ];
     for (let sni = 0; sni < stripNameArrays.length; sni++) {
       const list = clean[stripNameArrays[sni]];
       if (Array.isArray(list)) {
@@ -2370,7 +2495,9 @@
     if (remExts.length > 0) {
       clean.extensionsUsed = remExts;
       const prevReq = Array.isArray(clean.extensionsRequired) ? clean.extensionsRequired : [];
-      const nextReq = prevReq.filter(function (e) { return !!remainingExtSet[e]; });
+      const nextReq = prevReq.filter(function (e) {
+        return !!remainingExtSet[e];
+      });
       if (nextReq.length > 0) clean.extensionsRequired = nextReq;
       else delete clean.extensionsRequired;
     } else {
@@ -2461,7 +2588,7 @@
 
   function readLocalPeerLimit(storage) {
     try {
-      const st = storage || (global.localStorage || null);
+      const st = storage || global.localStorage || null;
       if (!st || typeof st.getItem !== 'function') return DEFAULT_MAX_PEER_AVATAR_BYTES;
       const raw = st.getItem(LOCAL_PEER_LIMIT_KEY);
       if (raw === null || raw === '') return DEFAULT_MAX_PEER_AVATAR_BYTES;
@@ -2475,12 +2602,10 @@
 
   function writeLocalPeerLimit(limitBytes, storage) {
     try {
-      const st = storage || (global.localStorage || null);
+      const st = storage || global.localStorage || null;
       if (!st || typeof st.setItem !== 'function') return;
       st.setItem(LOCAL_PEER_LIMIT_KEY, String(limitBytes));
-    } catch (_err) {
-
-    }
+    } catch (_err) {}
   }
 
   function createLocalAvatarStore(options) {
@@ -2488,9 +2613,8 @@
     const dbName = opts.dbName || LOCAL_DB_NAME;
     const storeName = opts.storeName || LOCAL_STORE_NAME;
     const allowLocalhost = Boolean(opts.allowLocalhost);
-    const idb = opts.indexedDB !== undefined
-      ? opts.indexedDB
-      : (typeof global.indexedDB !== 'undefined' ? global.indexedDB : null);
+    const idb =
+      opts.indexedDB !== undefined ? opts.indexedDB : typeof global.indexedDB !== 'undefined' ? global.indexedDB : null;
 
     let dbPromise = null;
     let memoryList = [];
@@ -2515,7 +2639,9 @@
               db.createObjectStore(storeName);
             }
           };
-          req.onsuccess = function () { resolve(req.result); };
+          req.onsuccess = function () {
+            resolve(req.result);
+          };
           req.onerror = function () {
             dbPromise = null;
             reject(req.error || new Error('Failed to open local avatar store'));
@@ -2540,12 +2666,22 @@
           }
           let result;
           if (req && typeof req === 'object') {
-            req.onsuccess = function () { result = req.result; };
-            req.onerror = function () { reject(req.error || new Error('IndexedDB request failed')); };
+            req.onsuccess = function () {
+              result = req.result;
+            };
+            req.onerror = function () {
+              reject(req.error || new Error('IndexedDB request failed'));
+            };
           }
-          tx.oncomplete = function () { resolve(result); };
-          tx.onerror = function () { reject(tx.error || new Error('IndexedDB transaction failed')); };
-          tx.onabort = function () { reject(tx.error || new Error('IndexedDB transaction aborted')); };
+          tx.oncomplete = function () {
+            resolve(result);
+          };
+          tx.onerror = function () {
+            reject(tx.error || new Error('IndexedDB transaction failed'));
+          };
+          tx.onabort = function () {
+            reject(tx.error || new Error('IndexedDB transaction aborted'));
+          };
         });
       });
     }
@@ -2585,9 +2721,11 @@
     }
 
     function cloneMemoryList() {
-      return memoryList.map(function (item) {
-        return normalizeRecord(item);
-      }).filter(Boolean);
+      return memoryList
+        .map(function (item) {
+          return normalizeRecord(item);
+        })
+        .filter(Boolean);
     }
 
     function getList() {
@@ -2596,36 +2734,44 @@
       }
       return runTx('readonly', function (store) {
         return store.get(LOCAL_LIST_KEY);
-      }).then(function (listRec) {
-        if (listRec && Array.isArray(listRec.order)) {
-          const order = listRec.order.filter(function (h) { return typeof h === 'string' && HEX_SHA256_RE.test(h); });
-          return Promise.all(order.map(function (h) {
-            return runTx('readonly', function (store) {
-              return store.get(LOCAL_BIN_PREFIX + h);
-            }).then(function (rec) {
-              return normalizeRecord(rec);
-            }).catch(function () {
-              return null;
+      })
+        .then(function (listRec) {
+          if (listRec && Array.isArray(listRec.order)) {
+            const order = listRec.order.filter(function (h) {
+              return typeof h === 'string' && HEX_SHA256_RE.test(h);
             });
-          })).then(function (items) {
-            const valid = items.filter(Boolean);
-            memoryList = valid;
-            return valid;
-          });
-        }
-        return runTx('readonly', function (store) {
-          return store.get(LOCAL_LEGACY_KEY);
-        }).then(function (legacy) {
-          const clean = normalizeRecord(legacy);
-          if (clean) {
-            memoryList = [clean];
-            return [clean];
+            return Promise.all(
+              order.map(function (h) {
+                return runTx('readonly', function (store) {
+                  return store.get(LOCAL_BIN_PREFIX + h);
+                })
+                  .then(function (rec) {
+                    return normalizeRecord(rec);
+                  })
+                  .catch(function () {
+                    return null;
+                  });
+              })
+            ).then(function (items) {
+              const valid = items.filter(Boolean);
+              memoryList = valid;
+              return valid;
+            });
           }
+          return runTx('readonly', function (store) {
+            return store.get(LOCAL_LEGACY_KEY);
+          }).then(function (legacy) {
+            const clean = normalizeRecord(legacy);
+            if (clean) {
+              memoryList = [clean];
+              return [clean];
+            }
+            return cloneMemoryList();
+          });
+        })
+        .catch(function () {
           return cloneMemoryList();
         });
-      }).catch(function () {
-        return cloneMemoryList();
-      });
     }
 
     function saveList(items) {
@@ -2653,34 +2799,40 @@
       }
       return runTx('readonly', function (store) {
         return store.getAllKeys();
-      }).catch(function () {
-        return [];
-      }).then(function (existingKeys) {
-        const toDelete = Array.isArray(existingKeys)
-          ? existingKeys.filter(function (k) { return !keepKeys.has(k); })
-          : [];
-        return runTx('readwrite', function (store) {
-          for (let i = 0; i < cleanList.length; i++) {
-            const item = cleanList[i];
-            store.put(item, LOCAL_BIN_PREFIX + item.sha256);
-          }
-          store.put({ order }, LOCAL_LIST_KEY);
-          for (let d = 0; d < toDelete.length; d++) {
-            store.delete(toDelete[d]);
-          }
-          return null;
+      })
+        .catch(function () {
+          return [];
+        })
+        .then(function (existingKeys) {
+          const toDelete = Array.isArray(existingKeys)
+            ? existingKeys.filter(function (k) {
+                return !keepKeys.has(k);
+              })
+            : [];
+          return runTx('readwrite', function (store) {
+            for (let i = 0; i < cleanList.length; i++) {
+              const item = cleanList[i];
+              store.put(item, LOCAL_BIN_PREFIX + item.sha256);
+            }
+            store.put({ order }, LOCAL_LIST_KEY);
+            for (let d = 0; d < toDelete.length; d++) {
+              store.delete(toDelete[d]);
+            }
+            return null;
+          });
+        })
+        .then(function () {
+          return { persisted: true };
+        })
+        .catch(function (err) {
+          return {
+            persisted: false,
+            fallback: 'memory',
+            reason: isQuotaError(err)
+              ? 'Browser storage is full; avatars kept for this session only.'
+              : 'Could not persist avatars; kept for this session only.'
+          };
         });
-      }).then(function () {
-        return { persisted: true };
-      }).catch(function (err) {
-        return {
-          persisted: false,
-          fallback: 'memory',
-          reason: isQuotaError(err)
-            ? 'Browser storage is full; avatars kept for this session only.'
-            : 'Could not persist avatars; kept for this session only.'
-        };
-      });
     }
 
     function clear() {
@@ -2696,7 +2848,9 @@
       saveList,
       clear,
       get: function () {
-        return getList().then(function (list) { return list.length > 0 ? list[0] : null; });
+        return getList().then(function (list) {
+          return list.length > 0 ? list[0] : null;
+        });
       },
       set: function (rec) {
         return saveList(rec ? [rec] : []);
@@ -2707,11 +2861,12 @@
 
   function createSharingController(options) {
     const opts = options || {};
-    const chunkSize = isSafeInt(opts.chunkSize) && opts.chunkSize >= 512 && opts.chunkSize <= 10240
-      ? opts.chunkSize
-      : DEFAULT_CHUNK_BYTES;
-    const chunkIntervalMs = typeof opts.chunkIntervalMs === 'number' && opts.chunkIntervalMs >= 0
-      ? opts.chunkIntervalMs : 10;
+    const chunkSize =
+      isSafeInt(opts.chunkSize) && opts.chunkSize >= 512 && opts.chunkSize <= 10240
+        ? opts.chunkSize
+        : DEFAULT_CHUNK_BYTES;
+    const chunkIntervalMs =
+      typeof opts.chunkIntervalMs === 'number' && opts.chunkIntervalMs >= 0 ? opts.chunkIntervalMs : 10;
     const maxBackpressureRetries = typeof opts.maxBackpressureRetries === 'number' ? opts.maxBackpressureRetries : 120;
     const maxConcurrentOutgoing = typeof opts.maxConcurrentOutgoing === 'number' ? opts.maxConcurrentOutgoing : 2;
     const maxConcurrentIncoming = typeof opts.maxConcurrentIncoming === 'number' ? opts.maxConcurrentIncoming : 3;
@@ -2726,12 +2881,32 @@
     const BlobCtor = opts.Blob || global.Blob;
     const fetchImpl = opts.fetch || (typeof global.fetch === 'function' ? global.fetch.bind(global) : null);
     const AbortControllerCtor = opts.AbortController || global.AbortController || null;
-    const nowFn = opts.now || function () { return Date.now(); };
-    const setTimer = opts.setTimeout || function (fn, ms) { return global.setTimeout(fn, ms); };
-    const clearTimer = opts.clearTimeout || function (id) { global.clearTimeout(id); };
+    const nowFn =
+      opts.now ||
+      function () {
+        return Date.now();
+      };
+    const setTimer =
+      opts.setTimeout ||
+      function (fn, ms) {
+        return global.setTimeout(fn, ms);
+      };
+    const clearTimer =
+      opts.clearTimeout ||
+      function (id) {
+        global.clearTimeout(id);
+      };
 
-    const getRoom = opts.getRoom || function () { return global.AWorldsRoom || null; };
-    const getClient = opts.getClient || function () { return global.AWorldsClient || null; };
+    const getRoom =
+      opts.getRoom ||
+      function () {
+        return global.AWorldsRoom || null;
+      };
+    const getClient =
+      opts.getClient ||
+      function () {
+        return global.AWorldsClient || null;
+      };
     const localStore = opts.localStore || createLocalAvatarStore({ indexedDB: opts.indexedDB, allowLocalhost });
     const applyLocalAvatar = opts.applyLocalAvatar || function () {};
     const setLocalAvatarOverride = opts.setLocalAvatarOverride || function () {};
@@ -2740,9 +2915,10 @@
     const emitEvent = opts.emitEvent || function () {};
     const onStateChange = opts.onStateChange || function () {};
 
-    let maxPeerAvatarBytes = opts.maxPeerAvatarBytes !== undefined
-      ? (sanitizePeerLimitBytes(opts.maxPeerAvatarBytes) ?? DEFAULT_MAX_PEER_AVATAR_BYTES)
-      : readLocalPeerLimit(opts.localStorage);
+    let maxPeerAvatarBytes =
+      opts.maxPeerAvatarBytes !== undefined
+        ? (sanitizePeerLimitBytes(opts.maxPeerAvatarBytes) ?? DEFAULT_MAX_PEER_AVATAR_BYTES)
+        : readLocalPeerLimit(opts.localStorage);
 
     let localAvatars = [];
     let ephemeralAvatar = null;
@@ -2811,18 +2987,23 @@
         endProcessing(token);
         return Promise.reject(err);
       }
-      return promise.then(function (val) {
-        endProcessing(token);
-        return val;
-      }, function (err) {
-        endProcessing(token);
-        throw err;
-      });
+      return promise.then(
+        function (val) {
+          endProcessing(token);
+          return val;
+        },
+        function (err) {
+          endProcessing(token);
+          throw err;
+        }
+      );
     }
 
     function revokeBlobUrl(blobUrl) {
       if (blobUrl && urlApi && typeof urlApi.revokeObjectURL === 'function') {
-        try { urlApi.revokeObjectURL(blobUrl); } catch (_e) {}
+        try {
+          urlApi.revokeObjectURL(blobUrl);
+        } catch (_e) {}
       }
     }
 
@@ -2890,7 +3071,9 @@
 
     function totalIncomingBufferedBytes() {
       let sum = 0;
-      incomingTransfers.forEach(function (tr) { sum += tr.totalBytes; });
+      incomingTransfers.forEach(function (tr) {
+        sum += tr.totalBytes;
+      });
       return sum;
     }
 
@@ -2908,7 +3091,9 @@
     }
 
     function removeIncomingQueued(peerId) {
-      incomingQueue = incomingQueue.filter(function (entry) { return entry.peerId !== peerId; });
+      incomingQueue = incomingQueue.filter(function (entry) {
+        return entry.peerId !== peerId;
+      });
     }
 
     function cancelIncoming(peerId) {
@@ -2919,7 +3104,9 @@
       if (tr) {
         if (tr.timer) clearTimer(tr.timer);
         if (tr.abortController) {
-          try { tr.abortController.abort(); } catch (_e) {}
+          try {
+            tr.abortController.abort();
+          } catch (_e) {}
         }
         incomingTransfers.delete(peerId);
       }
@@ -2931,7 +3118,9 @@
         if (out.timer) clearTimer(out.timer);
         outgoingTransfers.delete(peerId);
       }
-      outgoingQueue = outgoingQueue.filter(function (q) { return q.peerId !== peerId; });
+      outgoingQueue = outgoingQueue.filter(function (q) {
+        return q.peerId !== peerId;
+      });
       pumpOutgoingQueue();
     }
 
@@ -2982,9 +3171,7 @@
     }
 
     function localUrlValidationOptions(warn, customBaseUrl) {
-      const base = typeof customBaseUrl === 'string' && customBaseUrl.trim()
-        ? customBaseUrl.trim()
-        : getLocalBaseUrl();
+      const base = typeof customBaseUrl === 'string' && customBaseUrl.trim() ? customBaseUrl.trim() : getLocalBaseUrl();
       return {
         allowLocalhost,
         allowSameOriginLoopback: true,
@@ -3002,12 +3189,14 @@
       if (!fetchImpl) {
         return Promise.resolve({ ok: false, code: 'FETCH_UNAVAILABLE', reason: 'Fetch API unavailable.' });
       }
-      const expectedBytes = typeof fOpts.expectedBytes === 'number' && isFinite(fOpts.expectedBytes) && fOpts.expectedBytes >= 20
-        ? fOpts.expectedBytes
-        : null;
-      const maxBytes = (typeof fOpts.maxBytes === 'number' && isFinite(fOpts.maxBytes) && fOpts.maxBytes >= 0)
-        ? fOpts.maxBytes
-        : Infinity;
+      const expectedBytes =
+        typeof fOpts.expectedBytes === 'number' && isFinite(fOpts.expectedBytes) && fOpts.expectedBytes >= 20
+          ? fOpts.expectedBytes
+          : null;
+      const maxBytes =
+        typeof fOpts.maxBytes === 'number' && isFinite(fOpts.maxBytes) && fOpts.maxBytes >= 0
+          ? fOpts.maxBytes
+          : Infinity;
       if (expectedBytes !== null && expectedBytes > maxBytes) {
         return Promise.resolve({ ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeds max avatar size.' });
       }
@@ -3020,7 +3209,9 @@
       function onExternalAbort() {
         externalAborted = true;
         if (ac) {
-          try { ac.abort(); } catch (_e) {}
+          try {
+            ac.abort();
+          } catch (_e) {}
         }
       }
       if (extSignal) {
@@ -3034,7 +3225,9 @@
       const timer = setTimer(function () {
         timedOut = true;
         if (ac) {
-          try { ac.abort(); } catch (_e) {}
+          try {
+            ac.abort();
+          } catch (_e) {}
         }
       }, timeout);
 
@@ -3053,9 +3246,10 @@
       if (ac) init.signal = ac.signal;
 
       const awAvatar = global && global.AWorldsAvatar ? global.AWorldsAvatar : null;
-      const cachedAb = !fOpts.forceReload && awAvatar && typeof awAvatar.getCachedBuffer === 'function'
-        ? awAvatar.getCachedBuffer(urlCheck.url)
-        : null;
+      const cachedAb =
+        !fOpts.forceReload && awAvatar && typeof awAvatar.getCachedBuffer === 'function'
+          ? awAvatar.getCachedBuffer(urlCheck.url)
+          : null;
       const useCached = Boolean(
         cachedAb &&
         cachedAb.byteLength >= 20 &&
@@ -3064,65 +3258,78 @@
       );
 
       function fetchFromNetwork() {
-        return Promise.resolve().then(function () {
-          return fetchImpl(urlCheck.url, init);
-        }).then(function (response) {
-          if (!response || !response.ok) {
-            const statusCode = response && typeof response.status === 'number' ? response.status : 0;
-            return { ok: false, code: 'FETCH_HTTP', reason: 'Could not download avatar (HTTP ' + statusCode + ').' };
-          }
-          const clHeader = response.headers && typeof response.headers.get === 'function'
-            ? response.headers.get('content-length')
-            : null;
-          if (clHeader !== null && clHeader !== '') {
-            const cl = Number(clHeader);
-            if (isFinite(cl) && cl > byteCap) {
-              if (ac) {
-                try { ac.abort(); } catch (_e) {}
+        return Promise.resolve()
+          .then(function () {
+            return fetchImpl(urlCheck.url, init);
+          })
+          .then(function (response) {
+            if (!response || !response.ok) {
+              const statusCode = response && typeof response.status === 'number' ? response.status : 0;
+              return { ok: false, code: 'FETCH_HTTP', reason: 'Could not download avatar (HTTP ' + statusCode + ').' };
+            }
+            const clHeader =
+              response.headers && typeof response.headers.get === 'function'
+                ? response.headers.get('content-length')
+                : null;
+            if (clHeader !== null && clHeader !== '') {
+              const cl = Number(clHeader);
+              if (isFinite(cl) && cl > byteCap) {
+                if (ac) {
+                  try {
+                    ac.abort();
+                  } catch (_e) {}
+                }
+                return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeds byte limit.' };
               }
-              return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeds byte limit.' };
             }
-          }
-          if (response.body && typeof response.body.getReader === 'function') {
-            const reader = response.body.getReader();
-            const parts = [];
-            let total = 0;
-            function readLoop() {
-              return reader.read().then(function (step) {
-                if (!step || step.done) {
-                  const merged = new Uint8Array(total);
-                  let off = 0;
-                  for (let pi = 0; pi < parts.length; pi++) {
-                    merged.set(parts[pi], off);
-                    off += parts[pi].byteLength;
-                  }
-                  return { ok: true, bytes: merged, fromCache: false };
-                }
-                const chunk = toUint8Array(step.value);
-                if (chunk && chunk.byteLength > 0) {
-                  total += chunk.byteLength;
-                  if (total > byteCap) {
-                    try { reader.cancel(); } catch (_e) {}
-                    if (ac) {
-                      try { ac.abort(); } catch (_e2) {}
+            if (response.body && typeof response.body.getReader === 'function') {
+              const reader = response.body.getReader();
+              const parts = [];
+              let total = 0;
+              function readLoop() {
+                return reader.read().then(function (step) {
+                  if (!step || step.done) {
+                    const merged = new Uint8Array(total);
+                    let off = 0;
+                    for (let pi = 0; pi < parts.length; pi++) {
+                      merged.set(parts[pi], off);
+                      off += parts[pi].byteLength;
                     }
-                    return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeded byte limit while downloading.' };
+                    return { ok: true, bytes: merged, fromCache: false };
                   }
-                  parts.push(chunk);
-                }
-                return readLoop();
-              });
+                  const chunk = toUint8Array(step.value);
+                  if (chunk && chunk.byteLength > 0) {
+                    total += chunk.byteLength;
+                    if (total > byteCap) {
+                      try {
+                        reader.cancel();
+                      } catch (_e) {}
+                      if (ac) {
+                        try {
+                          ac.abort();
+                        } catch (_e2) {}
+                      }
+                      return {
+                        ok: false,
+                        code: 'LIMIT_BYTES',
+                        reason: 'Avatar exceeded byte limit while downloading.'
+                      };
+                    }
+                    parts.push(chunk);
+                  }
+                  return readLoop();
+                });
+              }
+              return readLoop();
             }
-            return readLoop();
-          }
-          return response.arrayBuffer().then(function (ab) {
-            const buf = new Uint8Array(ab);
-            if (buf.byteLength > byteCap) {
-              return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeds byte limit.' };
-            }
-            return { ok: true, bytes: buf, fromCache: false };
+            return response.arrayBuffer().then(function (ab) {
+              const buf = new Uint8Array(ab);
+              if (buf.byteLength > byteCap) {
+                return { ok: false, code: 'LIMIT_BYTES', reason: 'Avatar exceeds byte limit.' };
+              }
+              return { ok: true, bytes: buf, fromCache: false };
+            });
           });
-        });
       }
 
       function validateReadRes(readRes) {
@@ -3137,9 +3344,10 @@
         function storeInAvatarCache() {
           if (!readRes.fromCache && awAvatar && typeof awAvatar.setCachedBuffer === 'function') {
             try {
-              const ab = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-                ? bytes.buffer
-                : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+              const ab =
+                bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+                  ? bytes.buffer
+                  : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
               awAvatar.setCachedBuffer(urlCheck.url, ab);
             } catch (_e) {}
           }
@@ -3164,19 +3372,22 @@
         ? Promise.resolve({ ok: true, bytes: new Uint8Array(cachedAb), fromCache: true })
         : fetchFromNetwork();
 
-      return initialRead.then(validateReadRes).catch(function (err) {
-        if (externalAborted) {
-          return { ok: false, code: 'ABORTED', reason: 'Aborted.' };
-        }
-        if (timedOut) {
-          return { ok: false, code: 'TIMEOUT', reason: 'Timed out downloading avatar.' };
-        }
-        return {
-          ok: false,
-          code: 'FETCH_FAILED',
-          reason: (err && err.message) ? err.message : 'Could not download avatar.'
-        };
-      }).finally(cleanup);
+      return initialRead
+        .then(validateReadRes)
+        .catch(function (err) {
+          if (externalAborted) {
+            return { ok: false, code: 'ABORTED', reason: 'Aborted.' };
+          }
+          if (timedOut) {
+            return { ok: false, code: 'TIMEOUT', reason: 'Timed out downloading avatar.' };
+          }
+          return {
+            ok: false,
+            code: 'FETCH_FAILED',
+            reason: err && err.message ? err.message : 'Could not download avatar.'
+          };
+        })
+        .finally(cleanup);
     }
 
     function resetPeerAvatar(peerId, keepAnnouncement) {
@@ -3359,24 +3570,26 @@
         expectedSha256: targetSha,
         timeoutMs: transferTimeoutMs,
         urlValidation: localUrlValidationOptions(false)
-      }).then(function (fRes) {
-        if (destroyed || hGen !== primaryHydrateGen) return;
-        if (!fRes || !fRes.ok) return;
-        const sRes = stripAndReconstructGlb(fRes.bytes);
-        if (!sRes.ok) return;
-        const cleanStats = sanitizeAvatarStats(sRes.stats);
-        cacheUrlBytes(targetSha, targetUrl, fRes.bytes, sRes.bytes, cleanStats);
-        if (destroyed || hGen !== primaryHydrateGen) return;
-        const active = activeWornAvatar();
-        if (!active || active.sha256 !== targetSha) return;
-        active.bytes = fRes.bytes;
-        active.renderBytes = sRes.bytes;
-        active.totalChunks = Math.max(1, Math.ceil(fRes.bytes.byteLength / chunkSize));
-        if (!active.stats && cleanStats) active.stats = cleanStats;
-        applyLocalBlobBytes(active.sha256, active.renderBytes);
-        broadcastLocalState();
-        notify();
-      }).catch(function () {});
+      })
+        .then(function (fRes) {
+          if (destroyed || hGen !== primaryHydrateGen) return;
+          if (!fRes || !fRes.ok) return;
+          const sRes = stripAndReconstructGlb(fRes.bytes);
+          if (!sRes.ok) return;
+          const cleanStats = sanitizeAvatarStats(sRes.stats);
+          cacheUrlBytes(targetSha, targetUrl, fRes.bytes, sRes.bytes, cleanStats);
+          if (destroyed || hGen !== primaryHydrateGen) return;
+          const active = activeWornAvatar();
+          if (!active || active.sha256 !== targetSha) return;
+          active.bytes = fRes.bytes;
+          active.renderBytes = sRes.bytes;
+          active.totalChunks = Math.max(1, Math.ceil(fRes.bytes.byteLength / chunkSize));
+          if (!active.stats && cleanStats) active.stats = cleanStats;
+          applyLocalBlobBytes(active.sha256, active.renderBytes);
+          broadcastLocalState();
+          notify();
+        })
+        .catch(function () {});
     }
 
     function applyEffectiveLocalDom(shouldApplySavedDom) {
@@ -3551,34 +3764,36 @@
         timeoutMs: transferTimeoutMs,
         forceReload: Boolean(uOpts.forceReload),
         urlValidation: localUrlValidationOptions(false, uOpts.baseUrl)
-      }).then(function (fRes) {
-        if (!fRes || !fRes.ok) {
-          return { ok: false, error: (fRes && fRes.reason) || 'Could not download avatar.' };
-        }
-        const sRes = stripAndReconstructGlb(fRes.bytes);
-        if (!sRes.ok) {
-          return { ok: false, error: sRes.reason || 'Avatar failed validation.' };
-        }
-        return sha256Hex(fRes.bytes).then(function (sha256) {
-          const stats = sanitizeAvatarStats(sRes.stats);
-          cacheUrlBytes(sha256, normUrl, fRes.bytes, sRes.bytes, stats);
+      })
+        .then(function (fRes) {
+          if (!fRes || !fRes.ok) {
+            return { ok: false, error: (fRes && fRes.reason) || 'Could not download avatar.' };
+          }
+          const sRes = stripAndReconstructGlb(fRes.bytes);
+          if (!sRes.ok) {
+            return { ok: false, error: sRes.reason || 'Avatar failed validation.' };
+          }
+          return sha256Hex(fRes.bytes).then(function (sha256) {
+            const stats = sanitizeAvatarStats(sRes.stats);
+            cacheUrlBytes(sha256, normUrl, fRes.bytes, sRes.bytes, stats);
+            return {
+              ok: true,
+              url: normUrl,
+              rawBytes: fRes.bytes,
+              renderBytes: sRes.bytes,
+              sha256,
+              bytes: fRes.bytes.byteLength,
+              stats,
+              name: customName || deriveNameFromUrl(normUrl)
+            };
+          });
+        })
+        .catch(function (err) {
           return {
-            ok: true,
-            url: normUrl,
-            rawBytes: fRes.bytes,
-            renderBytes: sRes.bytes,
-            sha256,
-            bytes: fRes.bytes.byteLength,
-            stats,
-            name: customName || deriveNameFromUrl(normUrl)
+            ok: false,
+            error: err && err.message ? err.message : 'Could not load avatar.'
           };
         });
-      }).catch(function (err) {
-        return {
-          ok: false,
-          error: (err && err.message) ? err.message : 'Could not load avatar.'
-        };
-      });
     }
 
     function wearAvatarFromUrl(rawUrl, urlOptions) {
@@ -3588,48 +3803,53 @@
       const gen = ++localGen;
       lastError = '';
       return runProcessingOp(function () {
-        return fetchAndPrepareHostedAvatar(rawUrl, urlOptions).then(function (prep) {
-          if (destroyed || gen !== localGen) {
-            return { ok: false, error: 'Superseded by newer selection.' };
-          }
-          if (!prep || !prep.ok) {
-            lastError = (prep && prep.error) || 'Could not load avatar.';
-            return { ok: false, error: lastError };
-          }
-          const updatedAt = new Date().toISOString();
-          ephemeralAvatar = makeLocalEntry({
-            data: prep.rawBytes,
-            renderData: prep.renderBytes,
-            sha256: prep.sha256,
-            bytes: prep.bytes,
-            name: prep.name,
-            stats: prep.stats,
-            updatedAt,
-            url: prep.url
-          }, 'ephemeral');
-          primaryHydrateGen++;
-          applyEffectiveLocalDom(true);
-          broadcastLocalState();
-          emitLocalAvatarChange();
-          lastError = '';
-          return {
-            ok: true,
-            entry: {
-              sha256: ephemeralAvatar.sha256,
-              bytes: ephemeralAvatar.size,
-              name: ephemeralAvatar.name,
-              stats: ephemeralAvatar.stats,
-              url: ephemeralAvatar.url,
-              updatedAt: ephemeralAvatar.updatedAt
+        return fetchAndPrepareHostedAvatar(rawUrl, urlOptions)
+          .then(function (prep) {
+            if (destroyed || gen !== localGen) {
+              return { ok: false, error: 'Superseded by newer selection.' };
             }
-          };
-        }).catch(function (err) {
-          if (destroyed || gen !== localGen) {
-            return { ok: false, error: 'Superseded by newer selection.' };
-          }
-          lastError = (err && err.message) ? err.message : 'Could not load avatar.';
-          return { ok: false, error: lastError };
-        });
+            if (!prep || !prep.ok) {
+              lastError = (prep && prep.error) || 'Could not load avatar.';
+              return { ok: false, error: lastError };
+            }
+            const updatedAt = new Date().toISOString();
+            ephemeralAvatar = makeLocalEntry(
+              {
+                data: prep.rawBytes,
+                renderData: prep.renderBytes,
+                sha256: prep.sha256,
+                bytes: prep.bytes,
+                name: prep.name,
+                stats: prep.stats,
+                updatedAt,
+                url: prep.url
+              },
+              'ephemeral'
+            );
+            primaryHydrateGen++;
+            applyEffectiveLocalDom(true);
+            broadcastLocalState();
+            emitLocalAvatarChange();
+            lastError = '';
+            return {
+              ok: true,
+              entry: {
+                sha256: ephemeralAvatar.sha256,
+                bytes: ephemeralAvatar.size,
+                name: ephemeralAvatar.name,
+                stats: ephemeralAvatar.stats,
+                url: ephemeralAvatar.url,
+                updatedAt: ephemeralAvatar.updatedAt
+              }
+            };
+          })
+          .catch(function (err) {
+            if (destroyed || gen !== localGen) {
+              return { ok: false, error: 'Superseded by newer selection.' };
+            }
+            lastError = err && err.message ? err.message : 'Could not load avatar.';
+            return { ok: false, error: lastError };
+          });
       });
     }
 
@@ -3666,80 +3886,88 @@
       lastError = '';
       storageNotice = '';
       return runProcessingOp(function () {
-        return fetchAndPrepareHostedAvatar(rawUrl, urlOptions).then(function (prep) {
-          if (destroyed || gen !== localGen) {
-            return { ok: false, error: 'Superseded by newer selection.' };
-          }
-          if (!prep || !prep.ok) {
-            lastError = (prep && prep.error) || 'Could not load avatar.';
-            return { ok: false, error: lastError };
-          }
-          const alreadySaved = localAvatars.some(function (a) {
-            return a.url === prep.url || a.sha256 === prep.sha256;
-          });
-          if (!alreadySaved && localAvatars.length >= MAX_AVATAR_LIST) {
-            lastError = 'Avatar list is full (max ' + MAX_AVATAR_LIST + ' avatars). Remove one first.';
-            return { ok: false, code: 'LIST_FULL', error: lastError };
-          }
-          const updatedAt = new Date().toISOString();
-          const record = {
-            data: prep.rawBytes,
-            renderData: prep.renderBytes,
-            sha256: prep.sha256,
-            bytes: prep.bytes,
-            name: prep.name,
-            stats: prep.stats,
-            updatedAt,
-            url: prep.url
-          };
-          const client = getClient();
-          if (!isClientTrusted() || !client || typeof client.addAvatarUrl !== 'function') {
-            return { ok: false, code: 'EXTENSION_REQUIRED', error: 'Install the browser extension to save avatars across worlds.' };
-          }
-          return client.addAvatarUrl({
-            url: prep.url,
-            sha256: prep.sha256,
-            bytes: prep.bytes,
-            name: prep.name,
-            stats: prep.stats
-          }).then(function (reply) {
+        return fetchAndPrepareHostedAvatar(rawUrl, urlOptions)
+          .then(function (prep) {
             if (destroyed || gen !== localGen) {
               return { ok: false, error: 'Superseded by newer selection.' };
             }
-            if (!reply || !reply.ok) {
-              lastError = (reply && reply.error) || 'Could not save avatar in browser helper.';
+            if (!prep || !prep.ok) {
+              lastError = (prep && prep.error) || 'Could not load avatar.';
               return { ok: false, error: lastError };
             }
-            storageNotice = '';
-            setLocalAvatarList(mergeAppendRecord(record), 'extension', false);
-            let position = -1;
-            for (let i = 0; i < localAvatars.length; i++) {
-              if (localAvatars[i].sha256 === prep.sha256) {
-                position = i;
-                break;
-              }
+            const alreadySaved = localAvatars.some(function (a) {
+              return a.url === prep.url || a.sha256 === prep.sha256;
+            });
+            if (!alreadySaved && localAvatars.length >= MAX_AVATAR_LIST) {
+              lastError = 'Avatar list is full (max ' + MAX_AVATAR_LIST + ' avatars). Remove one first.';
+              return { ok: false, code: 'LIST_FULL', error: lastError };
             }
-            return {
-              ok: true,
-              alreadySaved,
-              position,
-              entry: {
+            const updatedAt = new Date().toISOString();
+            const record = {
+              data: prep.rawBytes,
+              renderData: prep.renderBytes,
+              sha256: prep.sha256,
+              bytes: prep.bytes,
+              name: prep.name,
+              stats: prep.stats,
+              updatedAt,
+              url: prep.url
+            };
+            const client = getClient();
+            if (!isClientTrusted() || !client || typeof client.addAvatarUrl !== 'function') {
+              return {
+                ok: false,
+                code: 'EXTENSION_REQUIRED',
+                error: 'Install the browser extension to save avatars across worlds.'
+              };
+            }
+            return client
+              .addAvatarUrl({
+                url: prep.url,
                 sha256: prep.sha256,
                 bytes: prep.bytes,
                 name: prep.name,
-                stats: prep.stats,
-                url: prep.url,
-                updatedAt
-              }
-            };
+                stats: prep.stats
+              })
+              .then(function (reply) {
+                if (destroyed || gen !== localGen) {
+                  return { ok: false, error: 'Superseded by newer selection.' };
+                }
+                if (!reply || !reply.ok) {
+                  lastError = (reply && reply.error) || 'Could not save avatar in browser helper.';
+                  return { ok: false, error: lastError };
+                }
+                storageNotice = '';
+                setLocalAvatarList(mergeAppendRecord(record), 'extension', false);
+                let position = -1;
+                for (let i = 0; i < localAvatars.length; i++) {
+                  if (localAvatars[i].sha256 === prep.sha256) {
+                    position = i;
+                    break;
+                  }
+                }
+                return {
+                  ok: true,
+                  alreadySaved,
+                  position,
+                  entry: {
+                    sha256: prep.sha256,
+                    bytes: prep.bytes,
+                    name: prep.name,
+                    stats: prep.stats,
+                    url: prep.url,
+                    updatedAt
+                  }
+                };
+              });
+          })
+          .catch(function (err) {
+            if (destroyed || gen !== localGen) {
+              return { ok: false, error: 'Superseded by newer selection.' };
+            }
+            lastError = err && err.message ? err.message : 'Could not save avatar in browser helper.';
+            return { ok: false, error: lastError };
           });
-        }).catch(function (err) {
-          if (destroyed || gen !== localGen) {
-            return { ok: false, error: 'Superseded by newer selection.' };
-          }
-          lastError = (err && err.message) ? err.message : 'Could not save avatar in browser helper.';
-          return { ok: false, error: lastError };
-        });
       });
     }
 
@@ -3811,7 +4039,7 @@
       try {
         sRes = stripAndReconstructGlb(bytesView);
       } catch (err) {
-        lastError = (err && err.message) ? err.message : 'Avatar failed validation.';
+        lastError = err && err.message ? err.message : 'Avatar failed validation.';
         notify();
         return Promise.resolve({ ok: false, code: 'MALFORMED', reason: lastError });
       }
@@ -3827,84 +4055,102 @@
       storageNotice = '';
 
       return runProcessingOp(function () {
-        return sha256Hex(sRes.bytes).then(function (sha256) {
-          if (destroyed || gen !== localGen) {
-            return { ok: false, reason: 'Superseded by newer selection' };
-          }
-          const nowStr = new Date().toISOString();
-          const stats = sanitizeAvatarStats(sRes.stats);
-          const record = {
-            data: sRes.bytes,
-            sha256,
-            bytes: sRes.bytes.byteLength,
-            name,
-            stats,
-            updatedAt: nowStr
-          };
-
-          if (isClientTrusted()) {
-            const client = getClient();
-            const fn = replaceMode && client && typeof client.setAvatar === 'function'
-              ? client.setAvatar
-              : (client && typeof client.addAvatar === 'function' ? client.addAvatar : null);
-            if (fn) {
-              return fn(record).then(function (reply) {
-                if (destroyed || gen !== localGen) {
-                  return { ok: false, reason: 'Superseded by newer selection' };
-                }
-                if (!reply || !reply.ok) {
-                  lastError = (reply && reply.error) || 'Could not save avatar in browser helper.';
-                  return { ok: false, reason: lastError };
-                }
-                storageNotice = '';
-                const nextRecords = replaceMode
-                  ? [record]
-                  : localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(entryToRecord).concat([record]);
-                setLocalAvatarList(nextRecords, 'extension', false);
-                return { ok: true, sha256, bytes: record.bytes, stats };
-              });
-            }
-          }
-
-          const existingRecords = replaceMode
-            ? []
-            : localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(entryToRecord);
-          existingRecords.push(record);
-
-          setLocalAvatarList(existingRecords, 'local', true);
-          return persistLocalList(localAvatars).then(function () {
+        return sha256Hex(sRes.bytes)
+          .then(function (sha256) {
             if (destroyed || gen !== localGen) {
               return { ok: false, reason: 'Superseded by newer selection' };
             }
-            return {
-              ok: true,
+            const nowStr = new Date().toISOString();
+            const stats = sanitizeAvatarStats(sRes.stats);
+            const record = {
+              data: sRes.bytes,
               sha256,
-              bytes: record.bytes,
+              bytes: sRes.bytes.byteLength,
+              name,
               stats,
-              persisted: !storageNotice
+              updatedAt: nowStr
             };
+
+            if (isClientTrusted()) {
+              const client = getClient();
+              const fn =
+                replaceMode && client && typeof client.setAvatar === 'function'
+                  ? client.setAvatar
+                  : client && typeof client.addAvatar === 'function'
+                    ? client.addAvatar
+                    : null;
+              if (fn) {
+                return fn(record).then(function (reply) {
+                  if (destroyed || gen !== localGen) {
+                    return { ok: false, reason: 'Superseded by newer selection' };
+                  }
+                  if (!reply || !reply.ok) {
+                    lastError = (reply && reply.error) || 'Could not save avatar in browser helper.';
+                    return { ok: false, reason: lastError };
+                  }
+                  storageNotice = '';
+                  const nextRecords = replaceMode
+                    ? [record]
+                    : localAvatars
+                        .filter(function (a) {
+                          return a.sha256 !== sha256;
+                        })
+                        .map(entryToRecord)
+                        .concat([record]);
+                  setLocalAvatarList(nextRecords, 'extension', false);
+                  return { ok: true, sha256, bytes: record.bytes, stats };
+                });
+              }
+            }
+
+            const existingRecords = replaceMode
+              ? []
+              : localAvatars
+                  .filter(function (a) {
+                    return a.sha256 !== sha256;
+                  })
+                  .map(entryToRecord);
+            existingRecords.push(record);
+
+            setLocalAvatarList(existingRecords, 'local', true);
+            return persistLocalList(localAvatars).then(function () {
+              if (destroyed || gen !== localGen) {
+                return { ok: false, reason: 'Superseded by newer selection' };
+              }
+              return {
+                ok: true,
+                sha256,
+                bytes: record.bytes,
+                stats,
+                persisted: !storageNotice
+              };
+            });
+          })
+          .catch(function (err) {
+            if (destroyed || gen !== localGen) {
+              return { ok: false, reason: 'Superseded by newer selection' };
+            }
+            lastError = err && err.message ? err.message : 'Failed to process avatar.';
+            return { ok: false, reason: lastError };
           });
-        }).catch(function (err) {
-          if (destroyed || gen !== localGen) {
-            return { ok: false, reason: 'Superseded by newer selection' };
-          }
-          lastError = (err && err.message) ? err.message : 'Failed to process avatar.';
-          return { ok: false, reason: lastError };
-        });
       });
     }
 
-
-
     function readFileAsBytes(file) {
       if (typeof file.arrayBuffer === 'function') {
-        return file.arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+        return file.arrayBuffer().then(function (ab) {
+          return new Uint8Array(ab);
+        });
       }
       if (typeof FileReader !== 'undefined') {
         return new Promise(function (resolve, reject) {
           const fr = new FileReader();
-          fr.onload = function () { resolve(new Uint8Array(fr.result)); };
-          fr.onerror = function () { reject(fr.error || new Error('Failed to read file')); };
+          fr.onload = function () {
+            resolve(new Uint8Array(fr.result));
+          };
+          fr.onerror = function () {
+            reject(fr.error || new Error('Failed to read file'));
+          };
           fr.readAsArrayBuffer(file);
         });
       }
@@ -3917,12 +4163,14 @@
       }
       lastError = '';
       return runProcessingOp(function () {
-        return readFileAsBytes(file).then(function (bytes) {
-          return addLocalAvatarBytes(bytes, file.name || 'Custom avatar', addOpts);
-        }).catch(function (err) {
-          lastError = (err && err.message) ? err.message : 'Could not read selected file.';
-          return { ok: false, reason: lastError };
-        });
+        return readFileAsBytes(file)
+          .then(function (bytes) {
+            return addLocalAvatarBytes(bytes, file.name || 'Custom avatar', addOpts);
+          })
+          .catch(function (err) {
+            lastError = err && err.message ? err.message : 'Could not read selected file.';
+            return { ok: false, reason: lastError };
+          });
       });
     }
 
@@ -3934,16 +4182,20 @@
       for (let i = 0; i < list.length; i++) {
         (function (f) {
           chain = chain.then(function () {
-            return addLocalAvatarFile(f).then(function (res) {
-              results.push(res);
-            }).catch(function (err) {
-              const reason = (err && err.message) ? err.message : 'Could not read selected file.';
-              results.push({ ok: false, reason });
-            });
+            return addLocalAvatarFile(f)
+              .then(function (res) {
+                results.push(res);
+              })
+              .catch(function (err) {
+                const reason = err && err.message ? err.message : 'Could not read selected file.';
+                results.push({ ok: false, reason });
+              });
           });
         })(list[i]);
       }
-      return chain.then(function () { return results; });
+      return chain.then(function () {
+        return results;
+      });
     }
 
     function selectLocalAvatarBytes(rawBytes, rawName) {
@@ -3964,47 +4216,61 @@
         if (isClientTrusted()) {
           const client = getClient();
           if (client && typeof client.removeAvatar === 'function') {
-            return client.removeAvatar(sha256).then(function (reply) {
-              if (destroyed || gen !== localGen) {
-                return { ok: false, reason: 'Superseded' };
-              }
-              if (!reply || !reply.ok) {
-                lastError = (reply && reply.error) || 'Could not remove avatar.';
+            return client
+              .removeAvatar(sha256)
+              .then(function (reply) {
+                if (destroyed || gen !== localGen) {
+                  return { ok: false, reason: 'Superseded' };
+                }
+                if (!reply || !reply.ok) {
+                  lastError = (reply && reply.error) || 'Could not remove avatar.';
+                  return { ok: false, reason: lastError };
+                }
+                const remaining = localAvatars
+                  .filter(function (a) {
+                    return a.sha256 !== sha256;
+                  })
+                  .map(entryToRecord);
+                setLocalAvatarList(remaining, 'extension', false);
+                return { ok: true };
+              })
+              .catch(function (err) {
+                if (destroyed || gen !== localGen) {
+                  return { ok: false, reason: 'Superseded' };
+                }
+                lastError = err && err.message ? err.message : 'Could not remove avatar.';
                 return { ok: false, reason: lastError };
-              }
-              const remaining = localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(entryToRecord);
-              setLocalAvatarList(remaining, 'extension', false);
-              return { ok: true };
-            }).catch(function (err) {
-              if (destroyed || gen !== localGen) {
-                return { ok: false, reason: 'Superseded' };
-              }
-              lastError = (err && err.message) ? err.message : 'Could not remove avatar.';
-              return { ok: false, reason: lastError };
-            });
+              });
           }
         }
 
-        const nextList = localAvatars.filter(function (a) { return a.sha256 !== sha256; });
+        const nextList = localAvatars.filter(function (a) {
+          return a.sha256 !== sha256;
+        });
         const records = nextList.map(entryToRecord);
         setLocalAvatarList(records, 'local', true);
-        return persistLocalList(localAvatars).then(function () {
-          return { ok: true };
-        }).catch(function (err) {
-          if (destroyed || gen !== localGen) {
-            return { ok: false, reason: 'Superseded' };
-          }
-          lastError = (err && err.message) ? err.message : 'Could not remove avatar.';
-          return { ok: false, reason: lastError };
-        });
+        return persistLocalList(localAvatars)
+          .then(function () {
+            return { ok: true };
+          })
+          .catch(function (err) {
+            if (destroyed || gen !== localGen) {
+              return { ok: false, reason: 'Superseded' };
+            }
+            lastError = err && err.message ? err.message : 'Could not remove avatar.';
+            return { ok: false, reason: lastError };
+          });
       });
     }
 
     function reorderLocalAvatars(fromIndex, toIndex) {
       if (
-        typeof fromIndex !== 'number' || typeof toIndex !== 'number' ||
-        fromIndex < 0 || fromIndex >= localAvatars.length ||
-        toIndex < 0 || toIndex >= localAvatars.length ||
+        typeof fromIndex !== 'number' ||
+        typeof toIndex !== 'number' ||
+        fromIndex < 0 ||
+        fromIndex >= localAvatars.length ||
+        toIndex < 0 ||
+        toIndex >= localAvatars.length ||
         fromIndex === toIndex
       ) {
         return Promise.resolve({ ok: false, reason: 'Invalid reorder indices.' });
@@ -4012,7 +4278,9 @@
       const nextOrder = localAvatars.slice();
       const moved = nextOrder.splice(fromIndex, 1)[0];
       nextOrder.splice(toIndex, 0, moved);
-      const orderHashes = nextOrder.map(function (a) { return a.sha256; });
+      const orderHashes = nextOrder.map(function (a) {
+        return a.sha256;
+      });
       return reorderLocalAvatarsByHash(orderHashes);
     }
 
@@ -4041,35 +4309,42 @@
       }
 
       const records = next.map(entryToRecord);
-      const hashes = records.map(function (r) { return r.sha256; });
+      const hashes = records.map(function (r) {
+        return r.sha256;
+      });
 
       if (isClientTrusted()) {
         const client = getClient();
         if (client && typeof client.reorderAvatars === 'function') {
           setLocalAvatarList(records, 'extension', false);
-          return client.reorderAvatars(hashes).then(function (reply) {
-            if (!reply || !reply.ok) {
-              lastError = (reply && reply.error) || 'Could not reorder avatars.';
+          return client
+            .reorderAvatars(hashes)
+            .then(function (reply) {
+              if (!reply || !reply.ok) {
+                lastError = (reply && reply.error) || 'Could not reorder avatars.';
+                notify();
+                return { ok: false, reason: lastError };
+              }
+              return { ok: true };
+            })
+            .catch(function (err) {
+              lastError = err && err.message ? err.message : 'Could not reorder avatars.';
               notify();
               return { ok: false, reason: lastError };
-            }
-            return { ok: true };
-          }).catch(function (err) {
-            lastError = (err && err.message) ? err.message : 'Could not reorder avatars.';
-            notify();
-            return { ok: false, reason: lastError };
-          });
+            });
         }
       }
 
       setLocalAvatarList(records, 'local', true);
-      return persistLocalList(localAvatars).then(function () {
-        return { ok: true };
-      }).catch(function (err) {
-        lastError = (err && err.message) ? err.message : 'Could not reorder avatars.';
-        notify();
-        return { ok: false, reason: lastError };
-      });
+      return persistLocalList(localAvatars)
+        .then(function () {
+          return { ok: true };
+        })
+        .catch(function (err) {
+          lastError = err && err.message ? err.message : 'Could not reorder avatars.';
+          notify();
+          return { ok: false, reason: lastError };
+        });
     }
 
     function useGuest() {
@@ -4079,43 +4354,49 @@
       return runProcessingOp(function () {
         if (isClientTrusted()) {
           const client = getClient();
-          const clearFn = client && (typeof client.clearAvatars === 'function' ? client.clearAvatars : client.clearAvatar);
+          const clearFn =
+            client && (typeof client.clearAvatars === 'function' ? client.clearAvatars : client.clearAvatar);
           if (typeof clearFn === 'function') {
-            return clearFn().then(function (reply) {
-              if (destroyed || gen !== localGen) {
-                return { ok: false, reason: 'Superseded' };
-              }
-              if (!reply || !reply.ok) {
-                lastError = (reply && reply.error) || 'Could not reset avatar to default.';
+            return clearFn()
+              .then(function (reply) {
+                if (destroyed || gen !== localGen) {
+                  return { ok: false, reason: 'Superseded' };
+                }
+                if (!reply || !reply.ok) {
+                  lastError = (reply && reply.error) || 'Could not reset avatar to default.';
+                  return { ok: false, reason: lastError };
+                }
+                return localStore.clear().then(function () {
+                  clearLocalAvatarState(true);
+                  return { ok: true };
+                });
+              })
+              .catch(function (err) {
+                if (destroyed || gen !== localGen) {
+                  return { ok: false, reason: 'Superseded' };
+                }
+                lastError = err && err.message ? err.message : 'Could not reset avatar to default.';
                 return { ok: false, reason: lastError };
-              }
-              return localStore.clear().then(function () {
-                clearLocalAvatarState(true);
-                return { ok: true };
               });
-            }).catch(function (err) {
-              if (destroyed || gen !== localGen) {
-                return { ok: false, reason: 'Superseded' };
-              }
-              lastError = (err && err.message) ? err.message : 'Could not reset avatar to default.';
-              return { ok: false, reason: lastError };
-            });
           }
         }
 
-        return localStore.clear().then(function () {
-          if (destroyed || gen !== localGen) {
-            return { ok: false, reason: 'Superseded' };
-          }
-          clearLocalAvatarState(true);
-          return { ok: true };
-        }).catch(function (err) {
-          if (destroyed || gen !== localGen) {
-            return { ok: false, reason: 'Superseded' };
-          }
-          lastError = (err && err.message) ? err.message : 'Could not reset avatar to default.';
-          return { ok: false, reason: lastError };
-        });
+        return localStore
+          .clear()
+          .then(function () {
+            if (destroyed || gen !== localGen) {
+              return { ok: false, reason: 'Superseded' };
+            }
+            clearLocalAvatarState(true);
+            return { ok: true };
+          })
+          .catch(function (err) {
+            if (destroyed || gen !== localGen) {
+              return { ok: false, reason: 'Superseded' };
+            }
+            lastError = err && err.message ? err.message : 'Could not reset avatar to default.';
+            return { ok: false, reason: lastError };
+          });
       });
     }
 
@@ -4125,59 +4406,66 @@
       }
       localRestoreAttempted = true;
       const gen = ++syncGen;
-      return localStore.getList().then(function (list) {
-        if (destroyed || gen !== syncGen || isClientTrusted() || !Array.isArray(list) || list.length === 0) {
-          return { ok: false };
-        }
-        const validated = [];
-        let chain = Promise.resolve();
-        for (let i = 0; i < list.length; i++) {
-          (function (rec) {
-            chain = chain.then(function () {
-              if (rec.url) {
-                const urlCheck = validatePublicAvatarUrl(rec.url, localUrlValidationOptions(false));
-                if (!urlCheck.ok || !HEX_SHA256_RE.test(rec.sha256) || !isSafeInt(rec.bytes) || rec.bytes < 20) return;
-                const cached = urlBytesCache.get(rec.sha256);
-                validated.push({
-                  data: cached ? cached.rawBytes : null,
-                  renderData: cached ? cached.renderBytes : null,
-                  sha256: rec.sha256,
-                  bytes: rec.bytes,
-                  name: sanitizeAvatarName(rec.name) || 'Custom avatar',
-                  stats: (cached && cached.stats) || sanitizeAvatarStats(rec.stats) || null,
-                  updatedAt: rec.updatedAt,
-                  url: urlCheck.url
-                });
-                return;
-              }
-              if (!rec.data) return;
-              const sRes = stripAndReconstructGlb(rec.data);
-              if (!sRes.ok) return;
-              return sha256Hex(sRes.bytes).then(function (actualHash) {
-                validated.push({
-                  data: sRes.bytes,
-                  renderData: sRes.bytes,
-                  sha256: actualHash,
-                  bytes: sRes.bytes.byteLength,
-                  name: sanitizeAvatarName(rec.name) || 'Custom avatar',
-                  stats: sanitizeAvatarStats(sRes.stats) || rec.stats || null,
-                  updatedAt: rec.updatedAt
+      return localStore
+        .getList()
+        .then(function (list) {
+          if (destroyed || gen !== syncGen || isClientTrusted() || !Array.isArray(list) || list.length === 0) {
+            return { ok: false };
+          }
+          const validated = [];
+          let chain = Promise.resolve();
+          for (let i = 0; i < list.length; i++) {
+            (function (rec) {
+              chain = chain.then(function () {
+                if (rec.url) {
+                  const urlCheck = validatePublicAvatarUrl(rec.url, localUrlValidationOptions(false));
+                  if (!urlCheck.ok || !HEX_SHA256_RE.test(rec.sha256) || !isSafeInt(rec.bytes) || rec.bytes < 20) {
+                    return;
+                  }
+                  const cached = urlBytesCache.get(rec.sha256);
+                  validated.push({
+                    data: cached ? cached.rawBytes : null,
+                    renderData: cached ? cached.renderBytes : null,
+                    sha256: rec.sha256,
+                    bytes: rec.bytes,
+                    name: sanitizeAvatarName(rec.name) || 'Custom avatar',
+                    stats: (cached && cached.stats) || sanitizeAvatarStats(rec.stats) || null,
+                    updatedAt: rec.updatedAt,
+                    url: urlCheck.url
+                  });
+                  return;
+                }
+                if (!rec.data) return;
+                const sRes = stripAndReconstructGlb(rec.data);
+                if (!sRes.ok) return;
+                return sha256Hex(sRes.bytes).then(function (actualHash) {
+                  validated.push({
+                    data: sRes.bytes,
+                    renderData: sRes.bytes,
+                    sha256: actualHash,
+                    bytes: sRes.bytes.byteLength,
+                    name: sanitizeAvatarName(rec.name) || 'Custom avatar',
+                    stats: sanitizeAvatarStats(sRes.stats) || rec.stats || null,
+                    updatedAt: rec.updatedAt
+                  });
                 });
               });
-            });
-          })(list[i]);
-        }
-        return chain.then(function () {
-          if (destroyed || gen !== syncGen || isClientTrusted()) return { ok: false };
-          if (validated.length === 0) {
-            return localStore.clear().then(function () { return { ok: false }; });
+            })(list[i]);
           }
-          setLocalAvatarList(validated, 'local', true);
-          return { ok: true, count: validated.length };
+          return chain.then(function () {
+            if (destroyed || gen !== syncGen || isClientTrusted()) return { ok: false };
+            if (validated.length === 0) {
+              return localStore.clear().then(function () {
+                return { ok: false };
+              });
+            }
+            setLocalAvatarList(validated, 'local', true);
+            return { ok: true, count: validated.length };
+          });
+        })
+        .catch(function () {
+          return { ok: false };
         });
-      }).catch(function () {
-        return { ok: false };
-      });
     }
 
     function applyClientPreferences(prefs) {
@@ -4330,11 +4618,13 @@
           })(list[i]);
         }
 
-        chain.then(function () {
-          if (destroyed || gen !== syncGen || !isClientTrusted()) return;
-          storageNotice = '';
-          setLocalAvatarList(processed, 'extension', false);
-        }).catch(function () {});
+        chain
+          .then(function () {
+            if (destroyed || gen !== syncGen || !isClientTrusted()) return;
+            storageNotice = '';
+            setLocalAvatarList(processed, 'extension', false);
+          })
+          .catch(function () {});
         return;
       }
 
@@ -4688,57 +4978,59 @@
         evaluatePeerAvatar(peerId);
         return Promise.resolve({ ok: false, code: 'LIMIT_BYTES' });
       }
-      return sha256Hex(bytes).then(function (actualHash) {
-        if (destroyed || gen !== currentPeerGen(peerId) || !isKnownUnblockedPeer(peerId)) {
-          return { ok: false, reason: 'Transfer cancelled or peer departed' };
-        }
-        if (actualHash !== entry.sha256) {
-          markPeerHashFailedAndRetry(peerId, entry.sha256, 'HASH_MISMATCH', 'SHA-256 content hash mismatch');
-          return { ok: false, code: 'HASH_MISMATCH' };
-        }
-        const limitOpt = maxPeerAvatarBytes === -1 ? {} : { maxBytes: maxPeerAvatarBytes };
-        const sRes = stripAndReconstructGlb(bytes, limitOpt);
-        if (!sRes.ok) {
-          markPeerHashFailedAndRetry(peerId, entry.sha256, sRes.code, sRes.reason);
-          return { ok: false, code: sRes.code, reason: sRes.reason };
-        }
-        let blobUrl;
-        try {
-          blobUrl = createBlobUrl(sRes.bytes);
-        } catch (err) {
-          resetPeerAvatar(peerId, true);
-          const msg = (err && err.message) ? err.message : 'Could not create avatar blob URL';
-          emitEvent('aw-avatar-rejected', { id: peerId, code: 'BLOB_FAILED', reason: msg });
-          return { ok: false, reason: msg };
-        }
-        if (destroyed || gen !== currentPeerGen(peerId) || !isKnownUnblockedPeer(peerId)) {
-          revokeBlobUrl(blobUrl);
-          return { ok: false, reason: 'Transfer cancelled or peer departed' };
-        }
-        const prev = peerLoaded.get(peerId);
-        peerLoaded.set(peerId, {
-          sha256: entry.sha256,
-          blobUrl,
-          bytes: sRes.bytes.byteLength
+      return sha256Hex(bytes)
+        .then(function (actualHash) {
+          if (destroyed || gen !== currentPeerGen(peerId) || !isKnownUnblockedPeer(peerId)) {
+            return { ok: false, reason: 'Transfer cancelled or peer departed' };
+          }
+          if (actualHash !== entry.sha256) {
+            markPeerHashFailedAndRetry(peerId, entry.sha256, 'HASH_MISMATCH', 'SHA-256 content hash mismatch');
+            return { ok: false, code: 'HASH_MISMATCH' };
+          }
+          const limitOpt = maxPeerAvatarBytes === -1 ? {} : { maxBytes: maxPeerAvatarBytes };
+          const sRes = stripAndReconstructGlb(bytes, limitOpt);
+          if (!sRes.ok) {
+            markPeerHashFailedAndRetry(peerId, entry.sha256, sRes.code, sRes.reason);
+            return { ok: false, code: sRes.code, reason: sRes.reason };
+          }
+          let blobUrl;
+          try {
+            blobUrl = createBlobUrl(sRes.bytes);
+          } catch (err) {
+            resetPeerAvatar(peerId, true);
+            const msg = err && err.message ? err.message : 'Could not create avatar blob URL';
+            emitEvent('aw-avatar-rejected', { id: peerId, code: 'BLOB_FAILED', reason: msg });
+            return { ok: false, reason: msg };
+          }
+          if (destroyed || gen !== currentPeerGen(peerId) || !isKnownUnblockedPeer(peerId)) {
+            revokeBlobUrl(blobUrl);
+            return { ok: false, reason: 'Transfer cancelled or peer departed' };
+          }
+          const prev = peerLoaded.get(peerId);
+          peerLoaded.set(peerId, {
+            sha256: entry.sha256,
+            blobUrl,
+            bytes: sRes.bytes.byteLength
+          });
+          applyRemoteAvatar(peerId, blobUrl);
+          if (prev && prev.blobUrl !== blobUrl) {
+            revokeBlobUrl(prev.blobUrl);
+          }
+          emitEvent('aw-avatar-received', {
+            id: peerId,
+            sha256: entry.sha256,
+            bytes: sRes.bytes.byteLength,
+            stats: sRes.stats
+          });
+          notify();
+          return { ok: true, sha256: entry.sha256, bytes: sRes.bytes.byteLength };
+        })
+        .catch(function () {
+          if (!destroyed && gen === currentPeerGen(peerId)) {
+            resetPeerAvatar(peerId, true);
+          }
+          return { ok: false, reason: 'Verification failed' };
         });
-        applyRemoteAvatar(peerId, blobUrl);
-        if (prev && prev.blobUrl !== blobUrl) {
-          revokeBlobUrl(prev.blobUrl);
-        }
-        emitEvent('aw-avatar-received', {
-          id: peerId,
-          sha256: entry.sha256,
-          bytes: sRes.bytes.byteLength,
-          stats: sRes.stats
-        });
-        notify();
-        return { ok: true, sha256: entry.sha256, bytes: sRes.bytes.byteLength };
-      }).catch(function () {
-        if (!destroyed && gen === currentPeerGen(peerId)) {
-          resetPeerAvatar(peerId, true);
-        }
-        return { ok: false, reason: 'Verification failed' };
-      });
     }
 
     function parseAnnouncedCandidate(raw) {
@@ -4814,12 +5106,16 @@
       incomingTransfers.forEach(function (tr) {
         if (tr.timer) clearTimer(tr.timer);
         if (tr.abortController) {
-          try { tr.abortController.abort(); } catch (_e) {}
+          try {
+            tr.abortController.abort();
+          } catch (_e) {}
         }
       });
       incomingTransfers.clear();
       incomingQueue = [];
-      reqRetryTimers.forEach(function (timer) { clearTimer(timer); });
+      reqRetryTimers.forEach(function (timer) {
+        clearTimer(timer);
+      });
       reqRetryTimers.clear();
       peerLoaded.forEach(function (loaded) {
         revokeBlobUrl(loaded.blobUrl);
@@ -4982,18 +5278,23 @@
         title: 'Use the default avatar?',
         subtitle: 'This clears your saved avatar list.',
         width: 640,
-        items: [{
-          type: 'text',
-          text: localAvatars.length === 1
-            ? '1 saved avatar will be removed.'
-            : localAvatars.length + ' saved avatars will be removed.'
-        }],
+        items: [
+          {
+            type: 'text',
+            text:
+              localAvatars.length === 1
+                ? '1 saved avatar will be removed.'
+                : localAvatars.length + ' saved avatars will be removed.'
+          }
+        ],
         actions: [
           {
             id: 'avatar-use-default-cancel',
             label: 'Cancel',
             variant: 'secondary',
-            onClick: function () { menu.closeModal('cancel'); }
+            onClick: function () {
+              menu.closeModal('cancel');
+            }
           },
           {
             id: 'avatar-use-default-confirm',
@@ -5016,8 +5317,13 @@
       if (ephemeralAvatar) {
         wearingText = 'Wearing: ' + ephemeralAvatar.name + ' (world avatar)';
       } else if (primary) {
-        wearingText = 'Wearing: ' + primary.name + ' (' + formatBytes(primary.size) + ')' +
-          (fallbackCount > 0 ? (' · ' + fallbackCount + (fallbackCount === 1 ? ' fallback' : ' fallbacks')) : '');
+        wearingText =
+          'Wearing: ' +
+          primary.name +
+          ' (' +
+          formatBytes(primary.size) +
+          ')' +
+          (fallbackCount > 0 ? ' · ' + fallbackCount + (fallbackCount === 1 ? ' fallback' : ' fallbacks') : '');
       } else {
         wearingText = 'Wearing: Default';
       }
@@ -5044,7 +5350,9 @@
           text: 'World avatar: ' + ephemeralAvatar.name,
           subtitle: 'Only here, for now. Your saved list is unchanged.',
           actionLabel: 'Return to my avatar',
-          onAction: function () { clearSiteOverride(); }
+          onAction: function () {
+            clearSiteOverride();
+          }
         });
       }
 
@@ -5068,7 +5376,9 @@
             primary: trusted,
             weight: 1.65,
             disabled: !trusted || isProcessing || localAvatars.length >= MAX_AVATAR_LIST,
-            onClick: function () { openFileChooserImpl(); }
+            onClick: function () {
+              openFileChooserImpl();
+            }
           },
           {
             id: 'avatar-use-default',
@@ -5076,7 +5386,9 @@
             variant: 'secondary',
             weight: 1,
             disabled: isProcessing || !hasAnyAvatar,
-            onClick: function (menu) { confirmUseDefault(menu); }
+            onClick: function (menu) {
+              confirmUseDefault(menu);
+            }
           }
         ]
       });
@@ -5093,18 +5405,22 @@
           listId: 'avatar-fallbacks',
           index: i,
           count: localAvatars.length,
-          badge: i === 0 ? '#1 Primary' : ('#' + (i + 1) + ' Fallback'),
+          badge: i === 0 ? '#1 Primary' : '#' + (i + 1) + ' Fallback',
           title: entry.name,
           subtitle: formatAvatarSubtitle(entry),
           actionLabel: 'Remove',
           actionVariant: 'danger',
           disabled: isProcessing || !trusted,
-          onAction: function () { removeLocalAvatar(entry.sha256); },
-          onReorder: function (fromIdx, toIdx) { reorderLocalAvatars(fromIdx, toIdx); }
+          onAction: function () {
+            removeLocalAvatar(entry.sha256);
+          },
+          onReorder: function (fromIdx, toIdx) {
+            reorderLocalAvatars(fromIdx, toIdx);
+          }
         });
       }
 
-      items.push({ type: 'heading', text: 'Other people\'s avatars' });
+      items.push({ type: 'heading', text: "Other people's avatars" });
 
       const stopIdx = peerLimitToStopIndex(maxPeerAvatarBytes);
       items.push({
@@ -5145,18 +5461,20 @@
       });
       const active = activeWornAvatar();
       return {
-        localAvatar: active ? (function () {
-          const out = {
-            sha256: active.sha256,
-            bytes: active.size,
-            name: active.name,
-            stats: active.stats,
-            source: active.source,
-            chunks: active.totalChunks
-          };
-          if (active.url) out.url = active.url;
-          return out;
-        })() : null,
+        localAvatar: active
+          ? (function () {
+              const out = {
+                sha256: active.sha256,
+                bytes: active.size,
+                name: active.name,
+                stats: active.stats,
+                source: active.source,
+                chunks: active.totalChunks
+              };
+              if (active.url) out.url = active.url;
+              return out;
+            })()
+          : null,
         localAvatars: localAvatars.map(function (a) {
           const out = {
             sha256: a.sha256,
@@ -5199,12 +5517,16 @@
       incomingTransfers.forEach(function (tr) {
         if (tr.timer) clearTimer(tr.timer);
         if (tr.abortController) {
-          try { tr.abortController.abort(); } catch (_e) {}
+          try {
+            tr.abortController.abort();
+          } catch (_e) {}
         }
       });
       incomingTransfers.clear();
       incomingQueue = [];
-      reqRetryTimers.forEach(function (timer) { clearTimer(timer); });
+      reqRetryTimers.forEach(function (timer) {
+        clearTimer(timer);
+      });
       reqRetryTimers.clear();
       peerLoaded.forEach(function (loaded) {
         revokeBlobUrl(loaded.blobUrl);
@@ -5305,21 +5627,21 @@
         this._controller = createSharingController({
           chunkIntervalMs: this.data.chunkIntervalMs,
           allowLocalhost: Boolean(this.data.allowLocalhost),
-          getRoom: function () { return global.AWorldsRoom || null; },
-          getClient: function () { return global.AWorldsClient || null; },
+          getRoom: function () {
+            return global.AWorldsRoom || null;
+          },
+          getClient: function () {
+            return global.AWorldsClient || null;
+          },
           openFileChooser: this._openFileChooser,
           setLocalAvatarOverride: function (enabled) {
-            const rigEl = self.data.rig && global.document
-              ? global.document.querySelector(self.data.rig)
-              : null;
+            const rigEl = self.data.rig && global.document ? global.document.querySelector(self.data.rig) : null;
             if (!rigEl) return;
             if (enabled) rigEl.setAttribute('data-aw-avatar-override', 'true');
             else rigEl.removeAttribute('data-aw-avatar-override');
           },
           applyLocalAvatar: function (blobUrl) {
-            const rigEl = self.data.rig && global.document
-              ? global.document.querySelector(self.data.rig)
-              : null;
+            const rigEl = self.data.rig && global.document ? global.document.querySelector(self.data.rig) : null;
             if (!rigEl) return;
             rigEl.setAttribute('aw-avatar', 'src', blobUrl || '');
           },
@@ -5367,10 +5689,14 @@
         };
         this._onClientChange = function (evt) {
           const client = global.AWorldsClient;
-          const st = (evt && evt.detail) || (client && typeof client.getState === 'function' ? client.getState() : null);
-          const avatarList = client && typeof client.getAvatarList === 'function'
-            ? client.getAvatarList()
-            : (client && typeof client.getAvatarData === 'function' && client.getAvatarData() ? [client.getAvatarData()] : []);
+          const st =
+            (evt && evt.detail) || (client && typeof client.getState === 'function' ? client.getState() : null);
+          const avatarList =
+            client && typeof client.getAvatarList === 'function'
+              ? client.getAvatarList()
+              : client && typeof client.getAvatarData === 'function' && client.getAvatarData()
+                ? [client.getAvatarData()]
+                : [];
           self._controller.syncFromClient(st, avatarList);
         };
         this._onComponentInitialized = function (evt) {
@@ -5386,9 +5712,12 @@
           const client = global.AWorldsClient;
           if (client && typeof client.getState === 'function') {
             const st = client.getState();
-            const avatarList = typeof client.getAvatarList === 'function'
-              ? client.getAvatarList()
-              : (typeof client.getAvatarData === 'function' && client.getAvatarData() ? [client.getAvatarData()] : []);
+            const avatarList =
+              typeof client.getAvatarList === 'function'
+                ? client.getAvatarList()
+                : typeof client.getAvatarData === 'function' && client.getAvatarData()
+                  ? [client.getAvatarData()]
+                  : [];
             self._controller.syncFromClient(st, avatarList);
           } else {
             self._controller.syncFromClient(null, null);
@@ -5540,4 +5869,4 @@
     createLocalAvatarStore,
     createSharingController
   };
-})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));
+})(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

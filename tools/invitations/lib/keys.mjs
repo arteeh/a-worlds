@@ -79,9 +79,7 @@ export function assertNoSecretInArgv(argv) {
     }
     if (NSEC_RE.test(raw)) {
       NSEC_RE.lastIndex = 0;
-      throw new Error(
-        'Refusing nsec secret key on the command line. Pass --key-file <path> or --key-stdin instead.'
-      );
+      throw new Error('Refusing nsec secret key on the command line. Pass --key-file <path> or --key-stdin instead.');
     }
     NSEC_RE.lastIndex = 0;
   }

@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,12 +12,7 @@ import {
   redactSecrets,
   saveSecretKeyToFile
 } from './lib/keys.mjs';
-import {
-  DEFAULT_TTL_SEC,
-  createAdmissionProof,
-  createNip17Invite,
-  unwrapNip17Invite
-} from './lib/invite.mjs';
+import { DEFAULT_TTL_SEC, createAdmissionProof, createNip17Invite, unwrapNip17Invite } from './lib/invite.mjs';
 import { createFileReplayStore } from './lib/replay-store.mjs';
 import { createAdmissionGate } from './lib/admission.mjs';
 import { createPrivateAdmissionServer } from './lib/middleware.mjs';
@@ -37,13 +32,7 @@ function parseArgs(argv) {
     const eq = arg.indexOf('=');
     const key = eq >= 0 ? arg.slice(2, eq) : arg.slice(2);
     const hasInline = eq >= 0;
-    const isFlag = new Set([
-      'force',
-      'key-stdin',
-      'allow-local-relay',
-      'allow-insecure-origin',
-      'help'
-    ]).has(key);
+    const isFlag = new Set(['force', 'key-stdin', 'allow-local-relay', 'allow-insecure-origin', 'help']).has(key);
 
     if (isFlag && !hasInline) {
       opts[key] = true;
@@ -177,7 +166,6 @@ async function runDemo(workDir) {
   }
 
   try {
-
     const chMallory = await requestChallenge();
     const malloryProof = createAdmissionProof({
       recipientSecretKey: mallory.secretKey,

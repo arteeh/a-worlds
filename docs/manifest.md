@@ -20,7 +20,7 @@ When an author wants directories, browsers, or portal menus to describe a site b
 Link the manifest from the site’s `<head>`:
 
 ```html
-<link rel="a-worlds" href="/world.json">
+<link rel="a-worlds" href="/world.json" />
 ```
 
 Relative paths such as `./world.json` also work for sites hosted under a subdirectory.
@@ -35,16 +35,7 @@ Relative paths such as `./world.json` also work for sites hosted under a subdire
   "url": "https://greenhouse.a-worlds.org/",
   "author": "arteeh",
   "icon": "/favicons/island-192.png",
-  "capabilities": [
-    "vr",
-    "desktop",
-    "mobile",
-    "controls",
-    "avatar",
-    "menu",
-    "portals",
-    "presence"
-  ],
+  "capabilities": ["vr", "desktop", "mobile", "controls", "avatar", "menu", "portals", "presence"],
   "compatibility": {
     "menu": "1.0",
     "avatar": "1.0",
@@ -57,19 +48,19 @@ Relative paths such as `./world.json` also work for sites hosted under a subdire
 
 ### Fields
 
-| Field | Required | Type | Notes |
-| --- | --- | --- | --- |
-| `manifestVersion` | Yes | `"MAJOR.MINOR"` | Currently `"1.0"`. |
-| `name` | Yes | string | 1–120 chars, no control characters. |
-| `url` | Yes | string | Canonical `https://` entry URL (no credentials or unsafe schemes). During local development, author your intended final public `https://` URL (recommended so the file is deploy-ready), or pass `{ allowLocalhost: true }` to `AWDirectory.discoverManifestUrl` / `fetchManifest` / `validateManifest` when testing a local `http://127.0.0.1:...` URL. |
-| `capabilities` | Yes | string[] | Lowercase slugs (`^[a-z0-9][a-z0-9-]{0,31}$`). Standard values: `vr`, `desktop`, `mobile`, `controls`, `avatar`, `mirror`, `menu`, `portals`, `presence`, `voice`. Unknown slugs are tolerated. |
-| `compatibility` | Yes | object | Interface versions implemented by the site. Must include `menu` (`"MAJOR.MINOR"`). May also declare `avatar`, `portals`, `controls`, `client`. |
-| `description` | No | string | Up to 280 chars. |
-| `author` | No | string | Up to 80 chars. |
-| `icon` | No | string | Relative path or `https://` URL. |
-| `thumbnail` | No | string | Relative path or `https://` URL. |
-| `tags` | No | string[] | Up to 16 lowercase slugs. |
-| `updatedAt` | No | string | ISO 8601 date/time string. |
+| Field             | Required | Type            | Notes                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------- | -------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifestVersion` | Yes      | `"MAJOR.MINOR"` | Currently `"1.0"`.                                                                                                                                                                                                                                                                                                                                       |
+| `name`            | Yes      | string          | 1–120 chars, no control characters.                                                                                                                                                                                                                                                                                                                      |
+| `url`             | Yes      | string          | Canonical `https://` entry URL (no credentials or unsafe schemes). During local development, author your intended final public `https://` URL (recommended so the file is deploy-ready), or pass `{ allowLocalhost: true }` to `AWDirectory.discoverManifestUrl` / `fetchManifest` / `validateManifest` when testing a local `http://127.0.0.1:...` URL. |
+| `capabilities`    | Yes      | string[]        | Lowercase slugs (`^[a-z0-9][a-z0-9-]{0,31}$`). Standard values: `vr`, `desktop`, `mobile`, `controls`, `avatar`, `mirror`, `menu`, `portals`, `presence`, `voice`. Unknown slugs are tolerated.                                                                                                                                                          |
+| `compatibility`   | Yes      | object          | Interface versions implemented by the site. Must include `menu` (`"MAJOR.MINOR"`). May also declare `avatar`, `portals`, `controls`, `client`.                                                                                                                                                                                                           |
+| `description`     | No       | string          | Up to 280 chars.                                                                                                                                                                                                                                                                                                                                         |
+| `author`          | No       | string          | Up to 80 chars.                                                                                                                                                                                                                                                                                                                                          |
+| `icon`            | No       | string          | Relative path or `https://` URL.                                                                                                                                                                                                                                                                                                                         |
+| `thumbnail`       | No       | string          | Relative path or `https://` URL.                                                                                                                                                                                                                                                                                                                         |
+| `tags`            | No       | string[]        | Up to 16 lowercase slugs.                                                                                                                                                                                                                                                                                                                                |
+| `updatedAt`       | No       | string          | ISO 8601 date/time string.                                                                                                                                                                                                                                                                                                                               |
 
 Standardizing the **menu interface version** (`compatibility.menu`) rather than a specific library implementation lets authors use custom engines or custom menus while declaring compatible behavior.
 
@@ -79,13 +70,13 @@ Standardizing the **menu interface version** (`compatibility.menu`) rather than 
 
 All versions use strict `MAJOR.MINOR` syntax (for example `"1.0"` or `"1.2"`).
 
-| Comparison | Meaning | Reader behavior |
-| --- | --- | --- |
-| Same major, `declared.minor <= reader.minor` (and `>= reader.min`) | Compatible | Render normally. |
-| Same major, `declared.minor > reader.minor` | Newer minor | Render with a warning; ignore unknown fields. |
-| Same major, `declared.minor < reader.min` | Below reader minimum | Flag as below minimum; keep direct link openable. |
-| Different major (for example `2.0` on a `1.0` reader) | Major mismatch | Flag as incompatible version; **never block a safe `https://` direct link**. |
-| Invalid or missing version | Malformed | Flag as malformed; **still allow opening a safe `https://` direct link**. |
+| Comparison                                                         | Meaning              | Reader behavior                                                              |
+| ------------------------------------------------------------------ | -------------------- | ---------------------------------------------------------------------------- |
+| Same major, `declared.minor <= reader.minor` (and `>= reader.min`) | Compatible           | Render normally.                                                             |
+| Same major, `declared.minor > reader.minor`                        | Newer minor          | Render with a warning; ignore unknown fields.                                |
+| Same major, `declared.minor < reader.min`                          | Below reader minimum | Flag as below minimum; keep direct link openable.                            |
+| Different major (for example `2.0` on a `1.0` reader)              | Major mismatch       | Flag as incompatible version; **never block a safe `https://` direct link**. |
+| Invalid or missing version                                         | Malformed            | Flag as malformed; **still allow opening a safe `https://` direct link**.    |
 
 Only entries with a missing or unsafe `url` (such as `javascript:`, `data:`, `http://` on non-loopback hosts, or URLs containing embedded credentials) are suppressed from rendering as clickable links.
 

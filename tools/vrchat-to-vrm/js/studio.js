@@ -19,26 +19,55 @@
     },
     {
       label: 'Legs',
-      bones: ['leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'leftToes', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot', 'rightToes']
+      bones: [
+        'leftUpperLeg',
+        'leftLowerLeg',
+        'leftFoot',
+        'leftToes',
+        'rightUpperLeg',
+        'rightLowerLeg',
+        'rightFoot',
+        'rightToes'
+      ]
     },
     {
       label: 'Left Fingers',
       bones: [
-        'leftThumbMetacarpal', 'leftThumbProximal', 'leftThumbDistal',
-        'leftIndexProximal', 'leftIndexIntermediate', 'leftIndexDistal',
-        'leftMiddleProximal', 'leftMiddleIntermediate', 'leftMiddleDistal',
-        'leftRingProximal', 'leftRingIntermediate', 'leftRingDistal',
-        'leftLittleProximal', 'leftLittleIntermediate', 'leftLittleDistal'
+        'leftThumbMetacarpal',
+        'leftThumbProximal',
+        'leftThumbDistal',
+        'leftIndexProximal',
+        'leftIndexIntermediate',
+        'leftIndexDistal',
+        'leftMiddleProximal',
+        'leftMiddleIntermediate',
+        'leftMiddleDistal',
+        'leftRingProximal',
+        'leftRingIntermediate',
+        'leftRingDistal',
+        'leftLittleProximal',
+        'leftLittleIntermediate',
+        'leftLittleDistal'
       ]
     },
     {
       label: 'Right Fingers',
       bones: [
-        'rightThumbMetacarpal', 'rightThumbProximal', 'rightThumbDistal',
-        'rightIndexProximal', 'rightIndexIntermediate', 'rightIndexDistal',
-        'rightMiddleProximal', 'rightMiddleIntermediate', 'rightMiddleDistal',
-        'rightRingProximal', 'rightRingIntermediate', 'rightRingDistal',
-        'rightLittleProximal', 'rightLittleIntermediate', 'rightLittleDistal'
+        'rightThumbMetacarpal',
+        'rightThumbProximal',
+        'rightThumbDistal',
+        'rightIndexProximal',
+        'rightIndexIntermediate',
+        'rightIndexDistal',
+        'rightMiddleProximal',
+        'rightMiddleIntermediate',
+        'rightMiddleDistal',
+        'rightRingProximal',
+        'rightRingIntermediate',
+        'rightRingDistal',
+        'rightLittleProximal',
+        'rightLittleIntermediate',
+        'rightLittleDistal'
       ]
     }
   ];
@@ -91,9 +120,10 @@
           this._setupDone = true;
 
           const sceneEl = this.el;
-          const gfx = root.AWorldsGraphics && typeof root.AWorldsGraphics.getController === 'function'
-            ? root.AWorldsGraphics.getController(sceneEl)
-            : null;
+          const gfx =
+            root.AWorldsGraphics && typeof root.AWorldsGraphics.getController === 'function'
+              ? root.AWorldsGraphics.getController(sceneEl)
+              : null;
 
           if (gfx) {
             gfx.setEnvironment({
@@ -424,7 +454,9 @@
     const badge = $('report-verdict');
     if (badge) {
       badge.textContent = r.vrm1Valid
-        ? (r.sharingReady ? 'VRM 1.0 Valid · A-Worlds Ready' : 'VRM 1.0 Valid')
+        ? r.sharingReady
+          ? 'VRM 1.0 Valid · A-Worlds Ready'
+          : 'VRM 1.0 Valid'
         : 'Needs Bone Fixes';
       badge.className = 'verdict-pill ' + (r.vrm1Valid ? 'ok' : 'warn');
     }
@@ -460,8 +492,15 @@
     const notesEl = $('report-notes');
     if (notesEl) {
       notesEl.innerHTML = '';
-      const allNotes = r.errors.map(function (e) { return { kind: 'error', text: e }; })
-        .concat(r.warnings.map(function (w) { return { kind: 'warn', text: w }; }));
+      const allNotes = r.errors
+        .map(function (e) {
+          return { kind: 'error', text: e };
+        })
+        .concat(
+          r.warnings.map(function (w) {
+            return { kind: 'warn', text: w };
+          })
+        );
       notesEl.hidden = allNotes.length === 0;
       for (let i = 0; i < allNotes.length; i++) {
         const li = document.createElement('li');
@@ -481,7 +520,11 @@
     wrap.hidden = presets.length === 0;
     if (presets.length === 0) return;
 
-    const list = ['neutral'].concat(presets.filter(function (p) { return p !== 'neutral'; }));
+    const list = ['neutral'].concat(
+      presets.filter(function (p) {
+        return p !== 'neutral';
+      })
+    );
     for (let i = 0; i < list.length; i++) {
       const name = list[i];
       const btn = document.createElement('button');
@@ -518,9 +561,8 @@
       for (let i = 0; i < grp.bones.length; i++) {
         const vrmBone = grp.bones[i];
         const isReq = requiredSet.has(vrmBone);
-        const curName = studioState.boneOverrides[vrmBone] !== undefined
-          ? studioState.boneOverrides[vrmBone]
-          : (mapped[vrmBone] || '');
+        const curName =
+          studioState.boneOverrides[vrmBone] !== undefined ? studioState.boneOverrides[vrmBone] : mapped[vrmBone] || '';
 
         const row = document.createElement('div');
         row.className = 'bone-row' + (isReq && !curName ? ' is-missing' : '');
@@ -576,7 +618,10 @@
       studioState.currentBlobUrl = blobUrl;
 
       if (root.AWorldsAvatar && typeof root.AWorldsAvatar.setCachedBuffer === 'function') {
-        root.AWorldsAvatar.setCachedBuffer(blobUrl, vrmBytes.buffer.slice(vrmBytes.byteOffset, vrmBytes.byteOffset + vrmBytes.byteLength));
+        root.AWorldsAvatar.setCachedBuffer(
+          blobUrl,
+          vrmBytes.buffer.slice(vrmBytes.byteOffset, vrmBytes.byteOffset + vrmBytes.byteLength)
+        );
       }
 
       let settled = false;
@@ -648,7 +693,10 @@
     studioState.wearingBlobUrl = wearUrl;
     const wearBytes = studioState.lastResult.bytes;
     if (root.AWorldsAvatar && typeof root.AWorldsAvatar.setCachedBuffer === 'function') {
-      root.AWorldsAvatar.setCachedBuffer(wearUrl, wearBytes.buffer.slice(wearBytes.byteOffset, wearBytes.byteOffset + wearBytes.byteLength));
+      root.AWorldsAvatar.setCachedBuffer(
+        wearUrl,
+        wearBytes.buffer.slice(wearBytes.byteOffset, wearBytes.byteOffset + wearBytes.byteLength)
+      );
     }
 
     studioState.wearReady = false;
@@ -720,7 +768,9 @@
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 2000);
     return true;
   }
 
@@ -771,9 +821,17 @@
 
       studioState.busy = false;
       setStatus(
-        'Ready: ' + result.title + ' (' + formatBytes(result.bytes.byteLength) + ', ' +
-        result.report.mappedBoneCount + ' bones, ' + result.report.expressionCount + ' exprs, ' +
-        result.report.springCount + ' springs)'
+        'Ready: ' +
+          result.title +
+          ' (' +
+          formatBytes(result.bytes.byteLength) +
+          ', ' +
+          result.report.mappedBoneCount +
+          ' bones, ' +
+          result.report.expressionCount +
+          ' exprs, ' +
+          result.report.springCount +
+          ' springs)'
       );
       return result;
     } catch (err) {
@@ -832,7 +890,9 @@
     const overlay = $('drag-overlay');
 
     if (dropZone && fileInput) {
-      dropZone.addEventListener('click', function () { fileInput.click(); });
+      dropZone.addEventListener('click', function () {
+        fileInput.click();
+      });
       dropZone.addEventListener('keydown', function (e) {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -924,7 +984,9 @@
 
     const spinBtn = $('btn-spin');
     if (spinBtn) {
-      spinBtn.addEventListener('click', function () { toggleSpin(); });
+      spinBtn.addEventListener('click', function () {
+        toggleSpin();
+      });
     }
 
     const motionBtns = document.querySelectorAll('[data-motion]');
@@ -974,7 +1036,9 @@
     state: studioState,
     loadFiles: handleFileInput,
     selectSource: selectSourceIndex,
-    rebuild: function () { return runConversion(false); },
+    rebuild: function () {
+      return runConversion(false);
+    },
     setMotion: setMotionMode,
     setExpression: setPreviewExpression,
     setSpin: toggleSpin,
@@ -982,6 +1046,8 @@
     resetWearInStudio,
     focusMirrorView,
     downloadVrm: downloadCurrentVrm,
-    getLastResult: function () { return studioState.lastResult; }
+    getLastResult: function () {
+      return studioState.lastResult;
+    }
   };
 })(window);

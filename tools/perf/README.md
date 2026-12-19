@@ -12,13 +12,13 @@ End-to-end Playwright browser test that loads A-Worlds maps, walks through them 
 Run against local `hub/` and `greenhouse/` submodules in Ultra mode:
 
 ```bash
-node tools/perf/walk-stutter.mjs --quality ultra
+bun tools/perf/walk-stutter.mjs --quality ultra
 ```
 
 Run against the live Cloudflare Workers sites:
 
 ```bash
-node tools/perf/walk-stutter.mjs --live --quality ultra
+bun tools/perf/walk-stutter.mjs --live --quality ultra
 ```
 
 Common options:

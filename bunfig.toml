@@ -1,0 +1,51 @@
+[lint]
+plugins = ["./tools/lint-policy-plugin.mjs"]
+inlineConfig = false
+reportUnusedDisableDirectives = "error"
+maxWarnings = 0
+ignorePatterns = ["hub/", "greenhouse/", "tools/preview/out/", "tools/vrchat-to-vrm/public/"]
+
+[lint.rules]
+"policy/no-comments" = "error"
+"eqeqeq" = ["error", "always", { null = "ignore" }]
+"curly" = ["error", "multi-line"]
+"no-eval" = "error"
+"no-implied-eval" = "error"
+"no-new-func" = "error"
+"no-throw-literal" = "error"
+"no-return-assign" = ["error", "always"]
+"no-var" = "error"
+"no-unused-expressions" = "error"
+"no-unused-vars" = ["error", { args = "all", argsIgnorePattern = "^_", caughtErrorsIgnorePattern = "^_" }]
+"no-empty" = ["error", { allowEmptyCatch = true }]
+"no-unreachable-loop" = "error"
+"no-promise-executor-return" = "error"
+"no-unmodified-loop-condition" = "error"
+"no-implicit-coercion" = ["error", { allow = ["!!"] }]
+"no-useless-return" = "error"
+"no-useless-rename" = "error"
+"prefer-const" = "error"
+"prefer-promise-reject-errors" = "error"
+"object-shorthand" = ["error", "properties"]
+"no-restricted-imports" = ["error", "node:test", "bun:test", "vitest", "jest", "mocha"]
+
+[[lint.overrides]]
+files = ["**/*.js"]
+globals = { AFRAME = "readonly", THREE = "readonly", Bun = "off", process = "off", Buffer = "off", require = "off", __dirname = "off", __filename = "off", global = "off" }
+
+[[lint.overrides]]
+files = ["libraries/*/*.js"]
+globals = { module = "readonly" }
+
+[[lint.overrides]]
+files = ["extension/**/*.js"]
+globals = { chrome = "readonly" }
+
+[fmt]
+printWidth = 120
+tabWidth = 2
+useTabs = false
+semi = true
+singleQuote = true
+trailingComma = "none"
+ignorePatterns = ["**/*.gltf", "hub/", "greenhouse/", "tools/preview/out/", "tools/vrchat-to-vrm/public/"]

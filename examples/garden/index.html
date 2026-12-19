@@ -1,41 +1,44 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Night garden</title>
-  <link rel="icon" href="data:,">
-  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-</head>
-<body>
-  <a-scene background="color: #10152d" fog="type: exponential; color: #242046; density: 0.045">
-    <a-entity light="type: hemisphere; color: #b6ceff; groundColor: #896890; intensity: 1.3"></a-entity>
-    <a-entity light="type: point; color: #71ffd3; intensity: 17; distance: 7" position="0 1.6 -3"></a-entity>
-    <a-plane rotation="-90 0 0" width="100" height="100" color="#18243d"></a-plane>
-    <a-cylinder radius="6" height=".15" position="0 -.07 0" color="#274052"></a-cylinder>
-    <a-entity position="0 1.5 -3">
-      <a-torus radius="1" radius-tubular=".04" material="shader: flat; color: #7cffd5"></a-torus>
-      <a-octahedron radius=".38" material="color: #ebae77; emissive: #883821; flatShading: true"
-        animation="property: rotation; to: 0 360 0; dur: 24000; easing: linear; loop: true"></a-octahedron>
-      <a-cylinder radius="1.25" height=".28" position="0 -1.36 0" color="#4d6177"></a-cylinder>
-    </a-entity>
-    <a-sphere radius="2" position="9 9 -19" material="shader: flat; color: #ffd1a4; fog: false"></a-sphere>
-    <a-entity id="trees"></a-entity>
-    <a-camera position="0 1.6 1"></a-camera>
-  </a-scene>
-  <script>
-    const trees = document.querySelector('#trees');
-    for (let i = 0; i < 48; i++) {
-      const angle = i * Math.PI / 24;
-      const distance = 8 + (i * 3 % 7);
-      const height = 2 + (i * 5 % 9) / 2;
-      const tree = document.createElement('a-cone');
-      tree.setAttribute('position', [Math.sin(angle) * distance, height / 2, Math.cos(angle) * distance].join(' '));
-      tree.setAttribute('height', height);
-      tree.setAttribute('segments-radial', 6);
-      tree.setAttribute('color', i % 2 ? '#24556b' : '#263955');
-      trees.append(tree);
-    }
-  </script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Night garden</title>
+    <link rel="icon" href="data:," />
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+  </head>
+  <body>
+    <a-scene background="color: #10152d" fog="type: exponential; color: #242046; density: 0.045">
+      <a-entity light="type: hemisphere; color: #b6ceff; groundColor: #896890; intensity: 1.3"></a-entity>
+      <a-entity light="type: point; color: #71ffd3; intensity: 17; distance: 7" position="0 1.6 -3"></a-entity>
+      <a-plane rotation="-90 0 0" width="100" height="100" color="#18243d"></a-plane>
+      <a-cylinder radius="6" height=".15" position="0 -.07 0" color="#274052"></a-cylinder>
+      <a-entity position="0 1.5 -3">
+        <a-torus radius="1" radius-tubular=".04" material="shader: flat; color: #7cffd5"></a-torus>
+        <a-octahedron
+          radius=".38"
+          material="color: #ebae77; emissive: #883821; flatShading: true"
+          animation="property: rotation; to: 0 360 0; dur: 24000; easing: linear; loop: true"
+        ></a-octahedron>
+        <a-cylinder radius="1.25" height=".28" position="0 -1.36 0" color="#4d6177"></a-cylinder>
+      </a-entity>
+      <a-sphere radius="2" position="9 9 -19" material="shader: flat; color: #ffd1a4; fog: false"></a-sphere>
+      <a-entity id="trees"></a-entity>
+      <a-camera position="0 1.6 1"></a-camera>
+    </a-scene>
+    <script>
+      const trees = document.querySelector('#trees');
+      for (let i = 0; i < 48; i++) {
+        const angle = (i * Math.PI) / 24;
+        const distance = 8 + ((i * 3) % 7);
+        const height = 2 + ((i * 5) % 9) / 2;
+        const tree = document.createElement('a-cone');
+        tree.setAttribute('position', [Math.sin(angle) * distance, height / 2, Math.cos(angle) * distance].join(' '));
+        tree.setAttribute('height', height);
+        tree.setAttribute('segments-radial', 6);
+        tree.setAttribute('color', i % 2 ? '#24556b' : '#263955');
+        trees.append(tree);
+      }
+    </script>
+  </body>
 </html>

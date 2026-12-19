@@ -2,11 +2,21 @@
   'use strict';
 
   const REQUIRED_HUMANOID_BONES = Object.freeze([
-    'hips', 'spine', 'head',
-    'leftUpperLeg', 'leftLowerLeg', 'leftFoot',
-    'rightUpperLeg', 'rightLowerLeg', 'rightFoot',
-    'leftUpperArm', 'leftLowerArm', 'leftHand',
-    'rightUpperArm', 'rightLowerArm', 'rightHand'
+    'hips',
+    'spine',
+    'head',
+    'leftUpperLeg',
+    'leftLowerLeg',
+    'leftFoot',
+    'rightUpperLeg',
+    'rightLowerLeg',
+    'rightFoot',
+    'leftUpperArm',
+    'leftLowerArm',
+    'leftHand',
+    'rightUpperArm',
+    'rightLowerArm',
+    'rightHand'
   ]);
 
   const HUMANOID_BONE_PARENTS = Object.freeze({
@@ -69,16 +79,26 @@
 
   const STRICT_PARENT_REQUIRED = new Set([
     'upperChest',
-    'leftThumbProximal', 'leftThumbDistal',
-    'leftIndexIntermediate', 'leftIndexDistal',
-    'leftMiddleIntermediate', 'leftMiddleDistal',
-    'leftRingIntermediate', 'leftRingDistal',
-    'leftLittleIntermediate', 'leftLittleDistal',
-    'rightThumbProximal', 'rightThumbDistal',
-    'rightIndexIntermediate', 'rightIndexDistal',
-    'rightMiddleIntermediate', 'rightMiddleDistal',
-    'rightRingIntermediate', 'rightRingDistal',
-    'rightLittleIntermediate', 'rightLittleDistal'
+    'leftThumbProximal',
+    'leftThumbDistal',
+    'leftIndexIntermediate',
+    'leftIndexDistal',
+    'leftMiddleIntermediate',
+    'leftMiddleDistal',
+    'leftRingIntermediate',
+    'leftRingDistal',
+    'leftLittleIntermediate',
+    'leftLittleDistal',
+    'rightThumbProximal',
+    'rightThumbDistal',
+    'rightIndexIntermediate',
+    'rightIndexDistal',
+    'rightMiddleIntermediate',
+    'rightMiddleDistal',
+    'rightRingIntermediate',
+    'rightRingDistal',
+    'rightLittleIntermediate',
+    'rightLittleDistal'
   ]);
 
   const ALL_HUMANOID_BONES = Object.freeze(Object.keys(HUMANOID_BONE_PARENTS));
@@ -86,73 +106,173 @@
   const REQUIRED_SET = new Set(REQUIRED_HUMANOID_BONES);
 
   const CENTER_ALIASES = {
-    hips: 'hips', hip: 'hips', pelvis: 'hips', roothips: 'hips',
-    spine: 'spine', spine0: 'spine', spine01: 'spine', spine1: 'spine', lowerback: 'spine',
-    chest: 'chest', spine02: 'chest', spine2: 'chest', torso: 'chest',
-    upperchest: 'upperChest', spine03: 'upperChest', spine3: 'upperChest', chest2: 'upperChest',
-    neck: 'neck', neck01: 'neck', neck1: 'neck',
+    hips: 'hips',
+    hip: 'hips',
+    pelvis: 'hips',
+    roothips: 'hips',
+    spine: 'spine',
+    spine0: 'spine',
+    spine01: 'spine',
+    spine1: 'spine',
+    lowerback: 'spine',
+    chest: 'chest',
+    spine02: 'chest',
+    spine2: 'chest',
+    torso: 'chest',
+    upperchest: 'upperChest',
+    spine03: 'upperChest',
+    spine3: 'upperChest',
+    chest2: 'upperChest',
+    neck: 'neck',
+    neck01: 'neck',
+    neck1: 'neck',
     head: 'head',
     jaw: 'jaw'
   };
 
   const LIMB_ALIASES = {
-    eye: 'Eye', eyeball: 'Eye',
-    shoulder: 'Shoulder', clavicle: 'Shoulder', collar: 'Shoulder',
-    upperarm: 'UpperArm', arm: 'UpperArm', uarm: 'UpperArm', uparm: 'UpperArm', humerus: 'UpperArm',
-    lowerarm: 'LowerArm', forearm: 'LowerArm', elbow: 'LowerArm', larm: 'LowerArm', loarm: 'LowerArm',
-    hand: 'Hand', wrist: 'Hand',
-    upperleg: 'UpperLeg', upleg: 'UpperLeg', thigh: 'UpperLeg', uleg: 'UpperLeg', leg: 'UpperLeg',
-    lowerleg: 'LowerLeg', calf: 'LowerLeg', shin: 'LowerLeg', knee: 'LowerLeg',
-    foot: 'Foot', ankle: 'Foot',
-    toes: 'Toes', toe: 'Toes', toebase: 'Toes', ball: 'Toes',
-    thumbmetacarpal: 'ThumbMetacarpal', thumb0: 'ThumbMetacarpal', thumb01: 'ThumbMetacarpal', thumb1: 'ThumbMetacarpal', thumb: 'ThumbMetacarpal',
-    thumbproximal: 'ThumbProximal', thumb02: 'ThumbProximal', thumb2: 'ThumbProximal',
-    thumbdistal: 'ThumbDistal', thumb03: 'ThumbDistal', thumb3: 'ThumbDistal',
-    indexproximal: 'IndexProximal', indexfinger0: 'IndexProximal', index0: 'IndexProximal', index01: 'IndexProximal', index1: 'IndexProximal', index: 'IndexProximal',
-    indexintermediate: 'IndexIntermediate', indexfinger1: 'IndexIntermediate', index02: 'IndexIntermediate', index2: 'IndexIntermediate',
-    indexdistal: 'IndexDistal', indexfinger2: 'IndexDistal', index03: 'IndexDistal', index3: 'IndexDistal',
-    middleproximal: 'MiddleProximal', middlefinger0: 'MiddleProximal', middle0: 'MiddleProximal', middle01: 'MiddleProximal', middle1: 'MiddleProximal', middle: 'MiddleProximal',
-    middleintermediate: 'MiddleIntermediate', middlefinger1: 'MiddleIntermediate', middle02: 'MiddleIntermediate', middle2: 'MiddleIntermediate',
-    middledistal: 'MiddleDistal', middlefinger2: 'MiddleDistal', middle03: 'MiddleDistal', middle3: 'MiddleDistal',
-    ringproximal: 'RingProximal', ringfinger0: 'RingProximal', ring0: 'RingProximal', ring01: 'RingProximal', ring1: 'RingProximal', ring: 'RingProximal',
-    ringintermediate: 'RingIntermediate', ringfinger1: 'RingIntermediate', ring02: 'RingIntermediate', ring2: 'RingIntermediate',
-    ringdistal: 'RingDistal', ringfinger2: 'RingDistal', ring03: 'RingDistal', ring3: 'RingDistal',
-    littleproximal: 'LittleProximal', pinkyfinger0: 'LittleProximal', pinky0: 'LittleProximal', pinky01: 'LittleProximal', pinky1: 'LittleProximal', little01: 'LittleProximal', little1: 'LittleProximal', pinky: 'LittleProximal', little: 'LittleProximal',
-    littleintermediate: 'LittleIntermediate', pinkyfinger1: 'LittleIntermediate', pinky02: 'LittleIntermediate', pinky2: 'LittleIntermediate', little02: 'LittleIntermediate', little2: 'LittleIntermediate',
-    littledistal: 'LittleDistal', pinkyfinger2: 'LittleDistal', pinky03: 'LittleDistal', pinky3: 'LittleDistal', little03: 'LittleDistal', little3: 'LittleDistal'
+    eye: 'Eye',
+    eyeball: 'Eye',
+    shoulder: 'Shoulder',
+    clavicle: 'Shoulder',
+    collar: 'Shoulder',
+    upperarm: 'UpperArm',
+    arm: 'UpperArm',
+    uarm: 'UpperArm',
+    uparm: 'UpperArm',
+    humerus: 'UpperArm',
+    lowerarm: 'LowerArm',
+    forearm: 'LowerArm',
+    elbow: 'LowerArm',
+    larm: 'LowerArm',
+    loarm: 'LowerArm',
+    hand: 'Hand',
+    wrist: 'Hand',
+    upperleg: 'UpperLeg',
+    upleg: 'UpperLeg',
+    thigh: 'UpperLeg',
+    uleg: 'UpperLeg',
+    leg: 'UpperLeg',
+    lowerleg: 'LowerLeg',
+    calf: 'LowerLeg',
+    shin: 'LowerLeg',
+    knee: 'LowerLeg',
+    foot: 'Foot',
+    ankle: 'Foot',
+    toes: 'Toes',
+    toe: 'Toes',
+    toebase: 'Toes',
+    ball: 'Toes',
+    thumbmetacarpal: 'ThumbMetacarpal',
+    thumb0: 'ThumbMetacarpal',
+    thumb01: 'ThumbMetacarpal',
+    thumb1: 'ThumbMetacarpal',
+    thumb: 'ThumbMetacarpal',
+    thumbproximal: 'ThumbProximal',
+    thumb02: 'ThumbProximal',
+    thumb2: 'ThumbProximal',
+    thumbdistal: 'ThumbDistal',
+    thumb03: 'ThumbDistal',
+    thumb3: 'ThumbDistal',
+    indexproximal: 'IndexProximal',
+    indexfinger0: 'IndexProximal',
+    index0: 'IndexProximal',
+    index01: 'IndexProximal',
+    index1: 'IndexProximal',
+    index: 'IndexProximal',
+    indexintermediate: 'IndexIntermediate',
+    indexfinger1: 'IndexIntermediate',
+    index02: 'IndexIntermediate',
+    index2: 'IndexIntermediate',
+    indexdistal: 'IndexDistal',
+    indexfinger2: 'IndexDistal',
+    index03: 'IndexDistal',
+    index3: 'IndexDistal',
+    middleproximal: 'MiddleProximal',
+    middlefinger0: 'MiddleProximal',
+    middle0: 'MiddleProximal',
+    middle01: 'MiddleProximal',
+    middle1: 'MiddleProximal',
+    middle: 'MiddleProximal',
+    middleintermediate: 'MiddleIntermediate',
+    middlefinger1: 'MiddleIntermediate',
+    middle02: 'MiddleIntermediate',
+    middle2: 'MiddleIntermediate',
+    middledistal: 'MiddleDistal',
+    middlefinger2: 'MiddleDistal',
+    middle03: 'MiddleDistal',
+    middle3: 'MiddleDistal',
+    ringproximal: 'RingProximal',
+    ringfinger0: 'RingProximal',
+    ring0: 'RingProximal',
+    ring01: 'RingProximal',
+    ring1: 'RingProximal',
+    ring: 'RingProximal',
+    ringintermediate: 'RingIntermediate',
+    ringfinger1: 'RingIntermediate',
+    ring02: 'RingIntermediate',
+    ring2: 'RingIntermediate',
+    ringdistal: 'RingDistal',
+    ringfinger2: 'RingDistal',
+    ring03: 'RingDistal',
+    ring3: 'RingDistal',
+    littleproximal: 'LittleProximal',
+    pinkyfinger0: 'LittleProximal',
+    pinky0: 'LittleProximal',
+    pinky01: 'LittleProximal',
+    pinky1: 'LittleProximal',
+    little01: 'LittleProximal',
+    little1: 'LittleProximal',
+    pinky: 'LittleProximal',
+    little: 'LittleProximal',
+    littleintermediate: 'LittleIntermediate',
+    pinkyfinger1: 'LittleIntermediate',
+    pinky02: 'LittleIntermediate',
+    pinky2: 'LittleIntermediate',
+    little02: 'LittleIntermediate',
+    little2: 'LittleIntermediate',
+    littledistal: 'LittleDistal',
+    pinkyfinger2: 'LittleDistal',
+    pinky03: 'LittleDistal',
+    pinky3: 'LittleDistal',
+    little03: 'LittleDistal',
+    little3: 'LittleDistal'
   };
 
   const MMD_BONE_ALIASES = {
-    '下半身': 'hips',
-    '腰': 'hips',
-    '上半身': 'spine',
-    '上半身2': 'chest',
-    '首': 'neck',
-    '頭': 'head',
-    '左目': 'leftEye',
-    '右目': 'rightEye',
-    '左肩': 'leftShoulder',
-    '左腕': 'leftUpperArm',
-    '左ひじ': 'leftLowerArm',
-    '左手首': 'leftHand',
-    '右肩': 'rightShoulder',
-    '右腕': 'rightUpperArm',
-    '右ひじ': 'rightLowerArm',
-    '右手首': 'rightHand',
-    '左足': 'leftUpperLeg',
-    '左ひざ': 'leftLowerLeg',
-    '左足首': 'leftFoot',
-    '左つま先': 'leftToes',
-    '右足': 'rightUpperLeg',
-    '右ひざ': 'rightLowerLeg',
-    '右足首': 'rightFoot',
-    '右つま先': 'rightToes'
+    下半身: 'hips',
+    腰: 'hips',
+    上半身: 'spine',
+    上半身2: 'chest',
+    首: 'neck',
+    頭: 'head',
+    左目: 'leftEye',
+    右目: 'rightEye',
+    左肩: 'leftShoulder',
+    左腕: 'leftUpperArm',
+    左ひじ: 'leftLowerArm',
+    左手首: 'leftHand',
+    右肩: 'rightShoulder',
+    右腕: 'rightUpperArm',
+    右ひじ: 'rightLowerArm',
+    右手首: 'rightHand',
+    左足: 'leftUpperLeg',
+    左ひざ: 'leftLowerLeg',
+    左足首: 'leftFoot',
+    左つま先: 'leftToes',
+    右足: 'rightUpperLeg',
+    右ひざ: 'rightLowerLeg',
+    右足首: 'rightFoot',
+    右つま先: 'rightToes'
   };
 
-  const TINY_WHITE_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const TINY_WHITE_PNG =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-  const SPRING_NAME_RE = /(tail|shippo|hair|kami|bang|ponytail|twintail|braid|ahoge|ear|mimi|ribbon|skirt|cape|cloak|scarf|wing|feather|tassel|sleeve|fringe|tuft|headphys|fluff|coat|belt|chain|dangle|cloth|mane|whisker|scarf|bow)/i;
-  const SPRING_EXCLUDE_RE = /(eye|lid|brow|mouth|tongue|teeth|jaw|ik|pole|target|ctrl|control|twist|roll|helper|camera|light|root|armature|weapon|sword|shield|prop)/i;
+  const SPRING_NAME_RE =
+    /(tail|shippo|hair|kami|bang|ponytail|twintail|braid|ahoge|ear|mimi|ribbon|skirt|cape|cloak|scarf|wing|feather|tassel|sleeve|fringe|tuft|headphys|fluff|coat|belt|chain|dangle|cloth|mane|whisker|scarf|bow)/i;
+  const SPRING_EXCLUDE_RE =
+    /(eye|lid|brow|mouth|tongue|teeth|jaw|ik|pole|target|ctrl|control|twist|roll|helper|camera|light|root|armature|weapon|sword|shield|prop)/i;
 
   let threeDepsPromise = null;
 
@@ -174,7 +294,10 @@
   }
 
   function normalizeLookupKey(name) {
-    return String(name || '').trim().toLowerCase().replace(/[^a-z0-9\u3000-\u9fff]+/g, '');
+    return String(name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\u3000-\u9fff]+/g, '');
   }
 
   function matchHumanoidBoneName(rawName) {
@@ -188,7 +311,10 @@
     }
 
     const isMixamo = /^mixamorig\d*[:_]?/i.test(trimmed);
-    let s = trimmed.replace(/^(mixamorig\d*[:_]?|j_bip_|bip\d+_|valvebiped_|cc_base_|def[-_.]|org[-_.]|mch[-_.]|armature[:_.]?|skeleton[:_.]?)/i, '');
+    let s = trimmed.replace(
+      /^(mixamorig\d*[:_]?|j_bip_|bip\d+_|valvebiped_|cc_base_|def[-_.]|org[-_.]|mch[-_.]|armature[:_.]?|skeleton[:_.]?)/i,
+      ''
+    );
     s = s.replace(/^c_/i, '');
 
     let side = null;
@@ -206,7 +332,7 @@
         const suf = rest.match(/^(.+?)[\s_.\-:]+(left|right|[lr])(?:\.\d+)?$/i);
         if (suf) {
           const tok = suf[2].toLowerCase();
-          side = (tok === 'l' || tok === 'left') ? 'left' : 'right';
+          side = tok === 'l' || tok === 'left' ? 'left' : 'right';
           rest = suf[1];
         } else {
           const camel = rest.match(/^(.+?)(Left|Right)$/);
@@ -248,17 +374,12 @@
   }
 
   function srgbRgbToLinear(rgb) {
-    return [
-      srgbChannelToLinear(rgb[0]),
-      srgbChannelToLinear(rgb[1]),
-      srgbChannelToLinear(rgb[2])
-    ];
+    return [srgbChannelToLinear(rgb[0]), srgbChannelToLinear(rgb[1]), srgbChannelToLinear(rgb[2])];
   }
 
   function clamp(v, lo, hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
+    return v < lo ? lo : v > hi ? hi : v;
   }
-
 
   function deduplicateClonedFbxBones(sceneRoot, meshRecords) {
     const canonicalMap = new Map();
@@ -420,7 +541,9 @@
 
     const unityMap = (unityCtx && unityCtx.humanBoneMap) || {};
     const orderedVrmKeys = REQUIRED_HUMANOID_BONES.concat(
-      ALL_HUMANOID_BONES.filter(function (b) { return !REQUIRED_SET.has(b); })
+      ALL_HUMANOID_BONES.filter(function (b) {
+        return !REQUIRED_SET.has(b);
+      })
     );
     for (let i = 0; i < orderedVrmKeys.length; i++) {
       const vrmBone = orderedVrmKeys[i];
@@ -503,7 +626,9 @@
           }
         }
 
-        const nearestParentKey = allowedParents.find(function (p) { return Boolean(mapped[p]); });
+        const nearestParentKey = allowedParents.find(function (p) {
+          return Boolean(mapped[p]);
+        });
         if (nearestParentKey) {
           const parentObj = mapped[nearestParentKey];
           if (!isObjDescendant(parentObj, obj)) {
@@ -517,9 +642,12 @@
       }
     }
 
-    const candidateList = info.bones.length > 0
-      ? info.bones
-      : info.allNodes.filter(function (n) { return !n.isMesh; });
+    const candidateList =
+      info.bones.length > 0
+        ? info.bones
+        : info.allNodes.filter(function (n) {
+            return !n.isMesh;
+          });
 
     return {
       mapped,
@@ -544,7 +672,9 @@
 
       if (rec.isSkinned) {
         const boneMats = rec.bones.map(function (b, idx) {
-          return new THREE.Matrix4().multiplyMatrices(b.matrixWorld, rec.origBoneInverses[idx]).multiply(rec.origBindMatrix);
+          return new THREE.Matrix4()
+            .multiplyMatrices(b.matrixWorld, rec.origBoneInverses[idx])
+            .multiply(rec.origBindMatrix);
         });
         const skinIdx = rec.mesh.geometry.attributes.skinIndex;
         const skinWgt = rec.mesh.geometry.attributes.skinWeight;
@@ -641,9 +771,15 @@
   }
 
   function computeNormalMatrix3FromElements(m) {
-    const a00 = m[0], a01 = m[4], a02 = m[8];
-    const a10 = m[1], a11 = m[5], a12 = m[9];
-    const a20 = m[2], a21 = m[6], a22 = m[10];
+    const a00 = m[0],
+      a01 = m[4],
+      a02 = m[8];
+    const a10 = m[1],
+      a11 = m[5],
+      a12 = m[9];
+    const a20 = m[2],
+      a21 = m[6],
+      a22 = m[10];
 
     const c00 = a11 * a22 - a12 * a21;
     const c01 = -(a10 * a22 - a12 * a20);
@@ -661,9 +797,15 @@
     }
     const invDet = 1 / det;
     return [
-      c00 * invDet, c01 * invDet, c02 * invDet,
-      c10 * invDet, c11 * invDet, c12 * invDet,
-      c20 * invDet, c21 * invDet, c22 * invDet
+      c00 * invDet,
+      c01 * invDet,
+      c02 * invDet,
+      c10 * invDet,
+      c11 * invDet,
+      c12 * invDet,
+      c20 * invDet,
+      c21 * invDet,
+      c22 * invDet
     ];
   }
 
@@ -692,9 +834,11 @@
       }
     }
     for (let i = 0; i < morphPosAttrs.length; i++) {
-      if (!morphNames[i]) morphNames[i] = morphPosAttrs[i].name || ('morph_' + i);
+      if (!morphNames[i]) morphNames[i] = morphPosAttrs[i].name || 'morph_' + i;
     }
-    const outMorphs = morphPosAttrs.map(function () { return new Float32Array(count * 3); });
+    const outMorphs = morphPosAttrs.map(function () {
+      return new Float32Array(count * 3);
+    });
 
     const offX = parentBoneWorldPos ? parentBoneWorldPos.x : 0;
     const offY = parentBoneWorldPos ? parentBoneWorldPos.y : 0;
@@ -708,8 +852,7 @@
       const boneMats = rec.bones.map(function (b, idx) {
         return new THREE.Matrix4()
           .multiplyMatrices(b.matrixWorld, rec.origBoneInverses[idx])
-          .multiply(rec.origBindMatrix)
-          .elements;
+          .multiply(rec.origBindMatrix).elements;
       });
       const fallbackMat = rec.mesh.matrixWorld.elements;
       const blended = new Float64Array(16);
@@ -719,8 +862,14 @@
         const vy = posAttr.getY(i);
         const vz = posAttr.getZ(i);
 
-        let w0 = 0, w1 = 0, w2 = 0, w3 = 0;
-        let j0 = 0, j1 = 0, j2 = 0, j3 = 0;
+        let w0 = 0,
+          w1 = 0,
+          w2 = 0,
+          w3 = 0;
+        let j0 = 0,
+          j1 = 0,
+          j2 = 0,
+          j3 = 0;
         if (skinIdx && skinWgt) {
           j0 = Math.max(0, Math.min(rec.bones.length - 1, Math.round(skinIdx.getX(i))));
           j1 = Math.max(0, Math.min(rec.bones.length - 1, Math.round(skinIdx.getY(i))));
@@ -805,9 +954,8 @@
       }
     } else {
       const m = rec.mesh.matrixWorld.elements;
-      const det3 = m[0] * (m[5] * m[10] - m[9] * m[6]) -
-        m[4] * (m[1] * m[10] - m[9] * m[2]) +
-        m[8] * (m[1] * m[6] - m[5] * m[2]);
+      const det3 =
+        m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
       if (det3 < 0) invertWinding = true;
       const nm = computeNormalMatrix3FromElements(m);
 
@@ -861,7 +1009,7 @@
     if (uvAttr) {
       for (let i = 0; i < count; i++) {
         outUv[i * 2] = uvAttr.getX(i);
-        outUv[i * 2 + 1] = flipUvY ? (1 - uvAttr.getY(i)) : uvAttr.getY(i);
+        outUv[i * 2 + 1] = flipUvY ? 1 - uvAttr.getY(i) : uvAttr.getY(i);
       }
     }
 
@@ -879,20 +1027,38 @@
         const i0 = rawIndices[i];
         const i1 = invertWinding ? rawIndices[i + 2] : rawIndices[i + 1];
         const i2 = invertWinding ? rawIndices[i + 1] : rawIndices[i + 2];
-        const ax = outPos[i0 * 3], ay = outPos[i0 * 3 + 1], az = outPos[i0 * 3 + 2];
-        const bx = outPos[i1 * 3], by = outPos[i1 * 3 + 1], bz = outPos[i1 * 3 + 2];
-        const cx = outPos[i2 * 3], cy = outPos[i2 * 3 + 1], cz = outPos[i2 * 3 + 2];
-        const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
-        const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
+        const ax = outPos[i0 * 3],
+          ay = outPos[i0 * 3 + 1],
+          az = outPos[i0 * 3 + 2];
+        const bx = outPos[i1 * 3],
+          by = outPos[i1 * 3 + 1],
+          bz = outPos[i1 * 3 + 2];
+        const cx = outPos[i2 * 3],
+          cy = outPos[i2 * 3 + 1],
+          cz = outPos[i2 * 3 + 2];
+        const e1x = bx - ax,
+          e1y = by - ay,
+          e1z = bz - az;
+        const e2x = cx - ax,
+          e2y = cy - ay,
+          e2z = cz - az;
         const fx = e1y * e2z - e1z * e2y;
         const fy = e1z * e2x - e1x * e2z;
         const fz = e1x * e2y - e1y * e2x;
-        accum[i0 * 3] += fx; accum[i0 * 3 + 1] += fy; accum[i0 * 3 + 2] += fz;
-        accum[i1 * 3] += fx; accum[i1 * 3 + 1] += fy; accum[i1 * 3 + 2] += fz;
-        accum[i2 * 3] += fx; accum[i2 * 3 + 1] += fy; accum[i2 * 3 + 2] += fz;
+        accum[i0 * 3] += fx;
+        accum[i0 * 3 + 1] += fy;
+        accum[i0 * 3 + 2] += fz;
+        accum[i1 * 3] += fx;
+        accum[i1 * 3 + 1] += fy;
+        accum[i1 * 3 + 2] += fz;
+        accum[i2 * 3] += fx;
+        accum[i2 * 3 + 1] += fy;
+        accum[i2 * 3 + 2] += fz;
       }
       for (let i = 0; i < count; i++) {
-        const nx = accum[i * 3], ny = accum[i * 3 + 1], nz = accum[i * 3 + 2];
+        const nx = accum[i * 3],
+          ny = accum[i * 3 + 1],
+          nz = accum[i * 3 + 2];
         const l = Math.hypot(nx, ny, nz);
         if (l > 1e-6) {
           outNorm[i * 3] = nx / l;
@@ -905,9 +1071,8 @@
     }
 
     const meshMats = Array.isArray(rec.mesh.material) ? rec.mesh.material : [rec.mesh.material];
-    const groups = geom.groups && geom.groups.length > 0
-      ? geom.groups
-      : [{ start: 0, count: rawIndices.length, materialIndex: 0 }];
+    const groups =
+      geom.groups && geom.groups.length > 0 ? geom.groups : [{ start: 0, count: rawIndices.length, materialIndex: 0 }];
 
     const primitives = [];
     for (let g = 0; g < groups.length; g++) {
@@ -923,9 +1088,10 @@
         subIdx[k + 1] = invertWinding ? rawIndices[start + k + 2] : rawIndices[start + k + 1];
         subIdx[k + 2] = invertWinding ? rawIndices[start + k + 1] : rawIndices[start + k + 2];
       }
-      const matSlot = Number.isInteger(grp.materialIndex) && grp.materialIndex >= 0 && grp.materialIndex < meshMats.length
-        ? grp.materialIndex
-        : 0;
+      const matSlot =
+        Number.isInteger(grp.materialIndex) && grp.materialIndex >= 0 && grp.materialIndex < meshMats.length
+          ? grp.materialIndex
+          : 0;
       primitives.push({
         indices: subIdx,
         materialObj: meshMats[matSlot] || null,
@@ -949,7 +1115,6 @@
     };
   }
 
-
   function compactDuplicateVertices(baked) {
     const count = Math.floor(baked.positions.length / 3);
     if (count < 12) return baked;
@@ -966,15 +1131,38 @@
 
     for (let i = 0; i < count; i++) {
       let key =
-        Math.round(pos[i * 3] * 10000) + "," + Math.round(pos[i * 3 + 1] * 10000) + "," + Math.round(pos[i * 3 + 2] * 10000) + "|" +
-        Math.round(norm[i * 3] * 1000) + "," + Math.round(norm[i * 3 + 1] * 1000) + "," + Math.round(norm[i * 3 + 2] * 1000);
+        Math.round(pos[i * 3] * 10000) +
+        ',' +
+        Math.round(pos[i * 3 + 1] * 10000) +
+        ',' +
+        Math.round(pos[i * 3 + 2] * 10000) +
+        '|' +
+        Math.round(norm[i * 3] * 1000) +
+        ',' +
+        Math.round(norm[i * 3 + 1] * 1000) +
+        ',' +
+        Math.round(norm[i * 3 + 2] * 1000);
       if (uv) {
-        key += "|" + Math.round(uv[i * 2] * 10000) + "," + Math.round(uv[i * 2 + 1] * 10000);
+        key += '|' + Math.round(uv[i * 2] * 10000) + ',' + Math.round(uv[i * 2 + 1] * 10000);
       }
       if (joints && weights) {
-        key += "|" + joints[i * 4] + "," + joints[i * 4 + 1] + "," + joints[i * 4 + 2] + "," + joints[i * 4 + 3] +
-          "|" + Math.round(weights[i * 4] * 1000) + "," + Math.round(weights[i * 4 + 1] * 1000) + "," +
-          Math.round(weights[i * 4 + 2] * 1000) + "," + Math.round(weights[i * 4 + 3] * 1000);
+        key +=
+          '|' +
+          joints[i * 4] +
+          ',' +
+          joints[i * 4 + 1] +
+          ',' +
+          joints[i * 4 + 2] +
+          ',' +
+          joints[i * 4 + 3] +
+          '|' +
+          Math.round(weights[i * 4] * 1000) +
+          ',' +
+          Math.round(weights[i * 4 + 1] * 1000) +
+          ',' +
+          Math.round(weights[i * 4 + 2] * 1000) +
+          ',' +
+          Math.round(weights[i * 4 + 3] * 1000);
       }
       let ni = keyToNew.get(key);
       if (ni === undefined) {
@@ -1098,7 +1286,9 @@
       for (let i = 0; i < unityCtx.materialsList.length; i++) {
         const um = unityCtx.materialsList[i];
         if (/skybox|plane|floor|stage/i.test(um.name)) continue;
-        const uNorm = normalizeLookupKey(um.name).replace(/mat(erial)?$/i, '').replace(/mtl$/i, '');
+        const uNorm = normalizeLookupKey(um.name)
+          .replace(/mat(erial)?$/i, '')
+          .replace(/mtl$/i, '');
         if (!uNorm) continue;
         let score = 0;
         if (uNorm === norm || uNorm === singular) score = 100;
@@ -1131,7 +1321,10 @@
     const out = { albedo: null, normal: null, metallicSmoothness: null, occlusion: null, emissive: null };
     if (!unityCtx || !unityCtx.texturesList || unityCtx.texturesList.length === 0) return out;
 
-    const cleanMat = normalizeLookupKey(matName).replace(/^m(?=[a-z])/, '').replace(/mat(erial)?$/, '').replace(/mtl$/, '');
+    const cleanMat = normalizeLookupKey(matName)
+      .replace(/^m(?=[a-z])/, '')
+      .replace(/mat(erial)?$/, '')
+      .replace(/mtl$/, '');
     const singular = cleanMat.endsWith('s') && cleanMat.length > 3 ? cleanMat.slice(0, -1) : cleanMat;
     const isDarkUntexturedHint = /eyeglass|eyebrow|hairclip|black/i.test(cleanMat);
 
@@ -1152,18 +1345,18 @@
       const t = candidates[i];
       const tNorm = normalizeLookupKey(t.basename);
       const role = classifyTex(t);
-      const matched = cleanMat.length >= 2 && (
-        tNorm === cleanMat ||
-        tNorm.includes(cleanMat) ||
-        (singular.length >= 3 && tNorm.includes(singular))
-      );
+      const matched =
+        cleanMat.length >= 2 &&
+        (tNorm === cleanMat || tNorm.includes(cleanMat) || (singular.length >= 3 && tNorm.includes(singular)));
       if (matched && !out[role]) {
         out[role] = t;
       }
     }
 
     if (!out.albedo && !isDarkUntexturedHint) {
-      const albedoPool = candidates.filter(function (t) { return classifyTex(t) === 'albedo'; });
+      const albedoPool = candidates.filter(function (t) {
+        return classifyTex(t) === 'albedo';
+      });
       if (albedoPool.length === 1) {
         out.albedo = albedoPool[0];
       }
@@ -1210,7 +1403,7 @@
     for (let i = 0; i < materialRefs.length; i++) {
       const ref = materialRefs[i];
       const tMat = ref.materialObj;
-      const key = tMat ? (tMat.uuid || (tMat.name + '#' + ref.materialSlot)) : ('default#' + ref.materialSlot);
+      const key = tMat ? tMat.uuid || tMat.name + '#' + ref.materialSlot : 'default#' + ref.materialSlot;
       if (matchedUnityPerRef.has(key)) continue;
       const uMat = matchUnityMaterial(tMat, ref.materialSlot, unityCtx, usedUnityMats);
       if (uMat) usedUnityMats.add(uMat);
@@ -1220,14 +1413,14 @@
     for (let i = 0; i < materialRefs.length; i++) {
       const ref = materialRefs[i];
       const tMat = ref.materialObj;
-      const key = tMat ? (tMat.uuid || (tMat.name + '#' + ref.materialSlot)) : ('default#' + ref.materialSlot);
+      const key = tMat ? tMat.uuid || tMat.name + '#' + ref.materialSlot : 'default#' + ref.materialSlot;
 
       if (matIdxByKey.has(key)) {
         ref.gltfMaterialIndex = matIdxByKey.get(key);
         continue;
       }
 
-      const matName = (tMat && tMat.name) ? tMat.name : ('Material_' + gltfMaterials.length);
+      const matName = tMat && tMat.name ? tMat.name : 'Material_' + gltfMaterials.length;
       let uMat = matchedUnityPerRef.get(key) || null;
       if (!uMat) {
         uMat = matchUnityMaterial(tMat, ref.materialSlot, unityCtx, usedUnityMats);
@@ -1280,11 +1473,27 @@
       let alphaMode = 'OPAQUE';
       const alphaCutoff = clamp(floats._Cutoff !== undefined ? floats._Cutoff : 0.5, 0.05, 0.95);
       const renderType = (tags.RenderType || '').toLowerCase();
-      const modeVal = floats._Mode !== undefined ? Math.round(floats._Mode) : (floats._BlendMode !== undefined ? Math.round(floats._BlendMode) : -1);
+      const modeVal =
+        floats._Mode !== undefined
+          ? Math.round(floats._Mode)
+          : floats._BlendMode !== undefined
+            ? Math.round(floats._BlendMode)
+            : -1;
 
-      if (/_ALPHABLEND_ON|_ALPHAPREMULTIPLY_ON/i.test(kw) || renderType === 'transparent' || modeVal === 2 || modeVal === 3 || (tMat && tMat.transparent)) {
+      if (
+        /_ALPHABLEND_ON|_ALPHAPREMULTIPLY_ON/i.test(kw) ||
+        renderType === 'transparent' ||
+        modeVal === 2 ||
+        modeVal === 3 ||
+        (tMat && tMat.transparent)
+      ) {
         alphaMode = 'BLEND';
-      } else if (/_ALPHATEST_ON/i.test(kw) || renderType === 'transparentcutout' || modeVal === 1 || (tMat && tMat.alphaTest > 0)) {
+      } else if (
+        /_ALPHATEST_ON/i.test(kw) ||
+        renderType === 'transparentcutout' ||
+        modeVal === 1 ||
+        (tMat && tMat.alphaTest > 0)
+      ) {
         alphaMode = 'MASK';
       }
 
@@ -1318,7 +1527,12 @@
 
       let mrImgIdx = null;
       let metallicFactor = floats._Metallic !== undefined ? clamp(floats._Metallic, 0, 1) : 0;
-      const gloss = floats._Glossiness !== undefined ? floats._Glossiness : (floats._Smoothness !== undefined ? floats._Smoothness : 0.3);
+      const gloss =
+        floats._Glossiness !== undefined
+          ? floats._Glossiness
+          : floats._Smoothness !== undefined
+            ? floats._Smoothness
+            : 0.3;
       let roughnessFactor = clamp(1 - gloss, 0.08, 1);
 
       if (metallicAsset) {
@@ -1398,8 +1612,14 @@
         gltfMat.alphaMode = 'BLEND';
       }
 
-      const cullVal = floats._Cull !== undefined ? Math.round(floats._Cull) : (floats._CullMode !== undefined ? Math.round(floats._CullMode) : -1);
-      const doubleSided = cullVal === 0 ||
+      const cullVal =
+        floats._Cull !== undefined
+          ? Math.round(floats._Cull)
+          : floats._CullMode !== undefined
+            ? Math.round(floats._CullMode)
+            : -1;
+      const doubleSided =
+        cullVal === 0 ||
         alphaMode !== 'OPAQUE' ||
         /hair|blush|ear|tail|skirt|cape|ribbon|wing|feather|cloth/i.test(matName) ||
         Boolean(tMat && tMat.side === 2);
@@ -1407,15 +1627,14 @@
         gltfMat.doubleSided = true;
       }
 
-      const useMToon = shaderMode === 'mtoon' ||
-        (shaderMode === 'auto' && Boolean(uMat && uMat.isToon));
+      const useMToon = shaderMode === 'mtoon' || (shaderMode === 'auto' && Boolean(uMat && uMat.isToon));
 
       if (useMToon) {
         usesMToon = true;
         const shadeSrc = colors._ShadeColor || colors._1st_ShadeColor || colors._ShadowColor;
         const shadeLin = shadeSrc
           ? srgbRgbToLinear(shadeSrc)
-          : [baseLin[0] * 0.76, baseLin[1] * 0.74, baseLin[2] * 0.80];
+          : [baseLin[0] * 0.76, baseLin[1] * 0.74, baseLin[2] * 0.8];
 
         const mtoonExt = {
           specVersion: '1.0',
@@ -1476,14 +1695,26 @@
     if (/^(vrc)?v?ee?$|^visemeee?$|^mouthe$|^e$|^え$/.test(clean) || /(^|[._\s])v_ee?$/i.test(low)) return 'ee';
     if (/^(vrc)?v?oh$|^visemeoh$|^moutho$|^o$|^お$/.test(clean) || /(^|[._\s])v_oh$/i.test(low)) return 'oh';
 
-    if (/^(vrc)?blinkleft$|^blinkl$|^winkleft$|^winkl$|^ウィンク2?$|^ウィンク２$|^ウィンク左$/i.test(clean)) return 'blinkLeft';
-    if (/^(vrc)?blinkright$|^blinkr$|^winkright$|^winkr$|^ウィンク右$|^ｳｨﾝｸ2右$|^ｳｨﾝｸ２右$|^ウィンク２右$/i.test(clean)) return 'blinkRight';
+    if (/^(vrc)?blinkleft$|^blinkl$|^winkleft$|^winkl$|^ウィンク2?$|^ウィンク２$|^ウィンク左$/i.test(clean)) {
+      return 'blinkLeft';
+    }
+    if (
+      /^(vrc)?blinkright$|^blinkr$|^winkright$|^winkr$|^ウィンク右$|^ｳｨﾝｸ2右$|^ｳｨﾝｸ２右$|^ウィンク２右$/i.test(clean)
+    ) {
+      return 'blinkRight';
+    }
     if (/^(vrc)?blink$|^eyesclosed?$|^eyeclose$|^まばたき$|^瞬き$/i.test(clean)) return 'blink';
 
-    if (/^(happy|smile|joy|laugh|fun|笑い|笑顔|にっこり|ﾆｯｺﾘ)$/.test(clean) || /smile|happy|joy|笑い/.test(clean)) return 'happy';
+    if (/^(happy|smile|joy|laugh|fun|笑い|笑顔|にっこり|ﾆｯｺﾘ)$/.test(clean) || /smile|happy|joy|笑い/.test(clean)) {
+      return 'happy';
+    }
     if (/^(angry|anger|mad|怒り|怒る|おこ)$/.test(clean) || /angry|anger|怒り/.test(clean)) return 'angry';
-    if (/^(sad|sorrow|cry|悲しみ|悲しい|困る|困り|泣き)$/.test(clean) || /sorrow|sad|悲しみ|困る/.test(clean)) return 'sad';
-    if (/^(surprised|surprise|shock|びっくり|驚き|おどろき)$/.test(clean) || /surprise|びっくり|驚き/.test(clean)) return 'surprised';
+    if (/^(sad|sorrow|cry|悲しみ|悲しい|困る|困り|泣き)$/.test(clean) || /sorrow|sad|悲しみ|困る/.test(clean)) {
+      return 'sad';
+    }
+    if (/^(surprised|surprise|shock|びっくり|驚き|おどろき)$/.test(clean) || /surprise|びっくり|驚き/.test(clean)) {
+      return 'surprised';
+    }
     if (/^(relaxed|calm|peace|なごみ|安らぎ)$/.test(clean)) return 'relaxed';
     if (/^(neutral|default)$/.test(clean)) return 'neutral';
     return null;
@@ -1512,13 +1743,14 @@
       if (visemeNames[13]) visemeByName[visemeNames[13].toLowerCase()] = 'oh';
       if (visemeNames[14]) visemeByName[visemeNames[14].toLowerCase()] = 'ou';
     }
-    const eyelidsBlinkIdx = unityCtx && Number.isInteger(unityCtx.eyelidsBlinkIndex)
-      ? unityCtx.eyelidsBlinkIndex
-      : null;
+    const eyelidsBlinkIdx =
+      unityCtx && Number.isInteger(unityCtx.eyelidsBlinkIndex) ? unityCtx.eyelidsBlinkIndex : null;
 
     const presetBinds = {};
     const customBinds = {};
-    const usedTargetsPerMesh = bakedMeshes.map(function () { return new Set(); });
+    const usedTargetsPerMesh = bakedMeshes.map(function () {
+      return new Set();
+    });
 
     if (existingVrmExpressions && typeof existingVrmExpressions === 'object') {
       const eKeys = Object.keys(existingVrmExpressions);
@@ -1556,7 +1788,7 @@
       const bm = bakedMeshes[m];
       const nodeIdx = meshNodeIndices[m];
       for (let t = 0; t < bm.morphNames.length; t++) {
-        const rawName = bm.morphNames[t] || ('morph_' + t);
+        const rawName = bm.morphNames[t] || 'morph_' + t;
         const low = rawName.toLowerCase();
         let preset = visemeByName[low] || matchExpressionPreset(rawName);
         if (!preset && eyelidsBlinkIdx !== null && t === eyelidsBlinkIdx && !presetBinds.blink) {
@@ -1565,13 +1797,15 @@
 
         if (preset) {
           if (!presetBinds[preset]) presetBinds[preset] = [];
-          const alreadyHasNode = presetBinds[preset].some(function (b) { return b.node === nodeIdx; });
+          const alreadyHasNode = presetBinds[preset].some(function (b) {
+            return b.node === nodeIdx;
+          });
           if (!alreadyHasNode) {
             presetBinds[preset].push({ node: nodeIdx, origIndex: t, meshIdx: m, weight: 1 });
             usedTargetsPerMesh[m].add(t);
           }
         } else if (!stripUnused) {
-          const customKey = rawName.replace(/[^a-zA-Z0-9_\-.]/g, '_') || ('expr_' + t);
+          const customKey = rawName.replace(/[^a-zA-Z0-9_\-.]/g, '_') || 'expr_' + t;
           if (!customBinds[customKey] && !presetBinds[customKey]) {
             customBinds[customKey] = [{ node: nodeIdx, origIndex: t, meshIdx: m, weight: 1 }];
             usedTargetsPerMesh[m].add(t);
@@ -1657,7 +1891,15 @@
     };
   }
 
-  function buildSpringBonesExtension(gltfNodes, boneEntries, boneIndexByObj, mappedBones, unityCtx, avatarHeight, options) {
+  function buildSpringBonesExtension(
+    gltfNodes,
+    boneEntries,
+    boneIndexByObj,
+    mappedBones,
+    unityCtx,
+    avatarHeight,
+    options
+  ) {
     if (options && options.convertPhysics === false) {
       return { ext: null, springCount: 0, jointCount: 0 };
     }
@@ -1808,7 +2050,9 @@
           const leafNodeIdx = jointNodes[0];
           const leafWp = worldPosByObj.get(leafObj);
           const parentWp = leafObj.parent ? worldPosByObj.get(leafObj.parent) : null;
-          let dx = 0, dy = -0.06 * scaleH, dz = -0.02 * scaleH;
+          let dx = 0,
+            dy = -0.06 * scaleH,
+            dz = -0.02 * scaleH;
           if (leafWp && parentWp) {
             const vx = leafWp.x - parentWp.x;
             const vy = leafWp.y - parentWp.y;
@@ -1845,15 +2089,15 @@
           return {
             node: nIdx,
             hitRadius: tuning.radius,
-            stiffness: Number((tuning.stiffness * (isEar ? 1.25 : (isTail ? 0.85 : 1.0)) * (1 - t * 0.35)).toFixed(3)),
-            gravityPower: isEar ? 0.02 : (isTail ? 0.05 : 0.12),
+            stiffness: Number((tuning.stiffness * (isEar ? 1.25 : isTail ? 0.85 : 1.0) * (1 - t * 0.35)).toFixed(3)),
+            gravityPower: isEar ? 0.02 : isTail ? 0.05 : 0.12,
             gravityDir: [0, -1, 0],
             dragForce: Number(clamp(tuning.dragForce, 0.25, 0.8).toFixed(3))
           };
         });
 
         springs.push({
-          name: chain[0].name || ('Spring_' + springs.length),
+          name: chain[0].name || 'Spring_' + springs.length,
           joints,
           colliderGroups: colliderGroups.length > 0 ? [0] : []
         });
@@ -1899,10 +2143,16 @@
   }
 
   function computeVec3MinMax(arr) {
-    let minX = Infinity, minY = Infinity, minZ = Infinity;
-    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    let minX = Infinity,
+      minY = Infinity,
+      minZ = Infinity;
+    let maxX = -Infinity,
+      maxY = -Infinity,
+      maxZ = -Infinity;
     for (let i = 0; i < arr.length; i += 3) {
-      const x = arr[i], y = arr[i + 1], z = arr[i + 2];
+      const x = arr[i],
+        y = arr[i + 1],
+        z = arr[i + 2];
       if (x < minX) minX = x;
       if (y < minY) minY = y;
       if (z < minZ) minZ = z;
@@ -1956,9 +2206,13 @@
     if (!vrm) errors.push('Missing VRMC_vrm extension.');
     const humanBones = vrm && vrm.humanoid && vrm.humanoid.humanBones ? vrm.humanoid.humanBones : {};
     const mappedKeys = Object.keys(humanBones);
-    const requiredMapped = REQUIRED_HUMANOID_BONES.filter(function (k) { return k in humanBones; });
+    const requiredMapped = REQUIRED_HUMANOID_BONES.filter(function (k) {
+      return k in humanBones;
+    });
     if (requiredMapped.length < REQUIRED_HUMANOID_BONES.length) {
-      const missing = REQUIRED_HUMANOID_BONES.filter(function (k) { return !(k in humanBones); });
+      const missing = REQUIRED_HUMANOID_BONES.filter(function (k) {
+        return !(k in humanBones);
+      });
       errors.push('Missing required humanoid bones: ' + missing.join(', '));
     }
 
@@ -1968,7 +2222,9 @@
     }
 
     if (statsExtra.triangles > 70000) {
-      warnings.push('High triangle count (' + statsExtra.triangles.toLocaleString() + ' tris); Quest headsets prefer < 32,000 tris.');
+      warnings.push(
+        'High triangle count (' + statsExtra.triangles.toLocaleString() + ' tris); Quest headsets prefer < 32,000 tris.'
+      );
     }
 
     return {
@@ -2004,14 +2260,16 @@
     const deps = await loadThreeDeps();
     const THREE = deps.THREE;
 
-    const isGltfInput = bundle.kind === 'gltf' || (bundle.fbxFiles.length === 0 && bundle.glbFiles && bundle.glbFiles.length > 0);
+    const isGltfInput =
+      bundle.kind === 'gltf' || (bundle.fbxFiles.length === 0 && bundle.glbFiles && bundle.glbFiles.length > 0);
     let selectedEntry;
     if (isGltfInput) {
       selectedEntry = bundle.glbFiles[0];
     } else {
-      const fbxIndex = Number.isInteger(opts.fbxIndex) && opts.fbxIndex >= 0 && opts.fbxIndex < bundle.fbxFiles.length
-        ? opts.fbxIndex
-        : 0;
+      const fbxIndex =
+        Number.isInteger(opts.fbxIndex) && opts.fbxIndex >= 0 && opts.fbxIndex < bundle.fbxFiles.length
+          ? opts.fbxIndex
+          : 0;
       selectedEntry = bundle.fbxFiles[fbxIndex];
     }
     if (!selectedEntry || !selectedEntry.assetBytes) {
@@ -2019,9 +2277,8 @@
     }
 
     progress('Analyzing Unity metadata & materials...');
-    const unityCtx = root.AWVrmUnity && !isGltfInput
-      ? root.AWVrmUnity.analyzeUnityPackage(bundle, selectedEntry)
-      : null;
+    const unityCtx =
+      root.AWVrmUnity && !isGltfInput ? root.AWVrmUnity.analyzeUnityPackage(bundle, selectedEntry) : null;
 
     const manager = new THREE.LoadingManager();
     manager.setURLModifier(function (url) {
@@ -2079,7 +2336,13 @@
         const targetName = json && json.nodes && json.nodes[nIdx] ? json.nodes[nIdx].name : null;
         return targetName ? loadedScene.getObjectByName(targetName) : null;
       }
-      if (json && json.extensions && json.extensions.VRMC_vrm && json.extensions.VRMC_vrm.humanoid && json.extensions.VRMC_vrm.humanoid.humanBones) {
+      if (
+        json &&
+        json.extensions &&
+        json.extensions.VRMC_vrm &&
+        json.extensions.VRMC_vrm.humanoid &&
+        json.extensions.VRMC_vrm.humanoid.humanBones
+      ) {
         existingVrmMap = {};
         const hb = json.extensions.VRMC_vrm.humanoid.humanBones;
         const keys = Object.keys(hb);
@@ -2088,7 +2351,13 @@
           const found = await getGltfNodeObj(nIdx);
           if (found) existingVrmMap[keys[i]] = found;
         }
-      } else if (json && json.extensions && json.extensions.VRM && json.extensions.VRM.humanoid && Array.isArray(json.extensions.VRM.humanoid.humanBones)) {
+      } else if (
+        json &&
+        json.extensions &&
+        json.extensions.VRM &&
+        json.extensions.VRM.humanoid &&
+        Array.isArray(json.extensions.VRM.humanoid.humanBones)
+      ) {
         existingVrmMap = {};
         const hbList = json.extensions.VRM.humanoid.humanBones;
         for (let i = 0; i < hbList.length; i++) {
@@ -2100,7 +2369,13 @@
           if (found) existingVrmMap[mappedKey] = found;
         }
       }
-      if (json && json.extensions && json.extensions.VRMC_vrm && json.extensions.VRMC_vrm.expressions && json.extensions.VRMC_vrm.expressions.preset) {
+      if (
+        json &&
+        json.extensions &&
+        json.extensions.VRMC_vrm &&
+        json.extensions.VRMC_vrm.expressions &&
+        json.extensions.VRMC_vrm.expressions.preset
+      ) {
         existingVrmExpressions = {};
         const presets = json.extensions.VRMC_vrm.expressions.preset;
         const pKeys = Object.keys(presets);
@@ -2117,7 +2392,13 @@
           }
           if (binds.length > 0) existingVrmExpressions[pk] = binds;
         }
-      } else if (json && json.extensions && json.extensions.VRM && json.extensions.VRM.blendShapeMaster && Array.isArray(json.extensions.VRM.blendShapeMaster.blendShapeGroups)) {
+      } else if (
+        json &&
+        json.extensions &&
+        json.extensions.VRM &&
+        json.extensions.VRM.blendShapeMaster &&
+        Array.isArray(json.extensions.VRM.blendShapeMaster.blendShapeGroups)
+      ) {
         existingVrmExpressions = {};
         const groups = json.extensions.VRM.blendShapeMaster.blendShapeGroups;
         const meshNodesByMeshIdx = new Map();
@@ -2176,14 +2457,18 @@
     loadedScene.traverse(function (obj) {
       if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes || !obj.geometry.attributes.position) return;
       if (obj.geometry.attributes.position.count === 0) return;
-      const isSkinned = Boolean(obj.isSkinnedMesh && obj.skeleton && obj.skeleton.bones && obj.skeleton.bones.length > 0);
+      const isSkinned = Boolean(
+        obj.isSkinnedMesh && obj.skeleton && obj.skeleton.bones && obj.skeleton.bones.length > 0
+      );
       if (isSkinned) {
         meshRecords.push({
           mesh: obj,
           isSkinned: true,
           bones: obj.skeleton.bones.slice(),
           origBindMatrix: obj.bindMatrix.clone(),
-          origBoneInverses: obj.skeleton.boneInverses.map(function (m) { return m.clone(); })
+          origBoneInverses: obj.skeleton.boneInverses.map(function (m) {
+            return m.clone();
+          })
         });
       } else {
         meshRecords.push({
@@ -2324,7 +2609,9 @@
     for (let r = 0; r < meshRecords.length; r++) {
       const rec = meshRecords[r];
       const pEntry = rec.parentBone ? boneEntryByObj.get(rec.parentBone) : null;
-      const baked = compactDuplicateVertices(bakeMeshGeometry(THREE, rec, shiftVec, flipUvY, pEntry ? pEntry.worldPos : null));
+      const baked = compactDuplicateVertices(
+        bakeMeshGeometry(THREE, rec, shiftVec, flipUvY, pEntry ? pEntry.worldPos : null)
+      );
       if (baked.primitives.length === 0) continue;
       baked.sourceMesh = rec.mesh;
       const pos = baked.positions;
@@ -2368,7 +2655,7 @@
     for (let i = 0; i < boneEntries.length; i++) {
       boneIndexByObj.set(boneEntries[i].obj, i);
       gltfNodes.push({
-        name: boneEntries[i].obj.name || ('Bone_' + i),
+        name: boneEntries[i].obj.name || 'Bone_' + i,
         translation: [0, 0, 0]
       });
     }
@@ -2378,11 +2665,7 @@
       if (be.parentObj && boneIndexByObj.has(be.parentObj)) {
         const pIdx = boneIndexByObj.get(be.parentObj);
         const pWp = boneEntries[pIdx].worldPos;
-        gltfNodes[i].translation = [
-          be.worldPos.x - pWp.x,
-          be.worldPos.y - pWp.y,
-          be.worldPos.z - pWp.z
-        ];
+        gltfNodes[i].translation = [be.worldPos.x - pWp.x, be.worldPos.y - pWp.y, be.worldPos.z - pWp.z];
         if (!gltfNodes[pIdx].children) gltfNodes[pIdx].children = [];
         gltfNodes[pIdx].children.push(i);
       } else {
@@ -2440,8 +2723,22 @@
       meshNodeIndices.push(nodeIdx);
     }
 
-    const exprPack = buildExpressionsAndCompactMorphs(bakedMeshes, meshNodeIndices, unityCtx, opts, existingVrmExpressions);
-    const springPack = buildSpringBonesExtension(gltfNodes, boneEntries, boneIndexByObj, mappedBones, unityCtx, avatarHeight, opts);
+    const exprPack = buildExpressionsAndCompactMorphs(
+      bakedMeshes,
+      meshNodeIndices,
+      unityCtx,
+      opts,
+      existingVrmExpressions
+    );
+    const springPack = buildSpringBonesExtension(
+      gltfNodes,
+      boneEntries,
+      boneIndexByObj,
+      mappedBones,
+      unityCtx,
+      avatarHeight,
+      opts
+    );
 
     const chunks = [];
     let byteOffset = 0;
@@ -2468,7 +2765,7 @@
     function pushAccessor(typedArray, componentType, type, target, computeBounds) {
       const u8 = new Uint8Array(typedArray.buffer, typedArray.byteOffset, typedArray.byteLength);
       const bvIdx = pushBytes(u8, target);
-      const compCount = type === 'SCALAR' ? 1 : (type === 'VEC2' ? 2 : (type === 'VEC3' ? 3 : (type === 'VEC4' ? 4 : 16)));
+      const compCount = type === 'SCALAR' ? 1 : type === 'VEC2' ? 2 : type === 'VEC3' ? 3 : type === 'VEC4' ? 4 : 16;
       const acc = {
         bufferView: bvIdx,
         componentType,
@@ -2540,7 +2837,9 @@
         primitives
       };
       if (bm.morphNames.length > 0) {
-        meshObj.weights = bm.morphNames.map(function () { return 0; });
+        meshObj.weights = bm.morphNames.map(function () {
+          return 0;
+        });
         meshObj.extras = { targetNames: bm.morphNames };
       }
       gltfMeshes.push(meshObj);
@@ -2590,18 +2889,19 @@
         const re = boneEntryByObj.get(mappedBones.rightEye);
         if (le && re) {
           lookAtOffset = [
-            Number((((le.worldPos.x + re.worldPos.x) * 0.5) - headEntry.worldPos.x).toFixed(4)),
-            Number((((le.worldPos.y + re.worldPos.y) * 0.5) - headEntry.worldPos.y).toFixed(4)),
-            Number((((le.worldPos.z + re.worldPos.z) * 0.5) - headEntry.worldPos.z).toFixed(4))
+            Number(((le.worldPos.x + re.worldPos.x) * 0.5 - headEntry.worldPos.x).toFixed(4)),
+            Number(((le.worldPos.y + re.worldPos.y) * 0.5 - headEntry.worldPos.y).toFixed(4)),
+            Number(((le.worldPos.z + re.worldPos.z) * 0.5 - headEntry.worldPos.z).toFixed(4))
           ];
         }
       }
     }
 
-    const lookAtType = (mappedBones.leftEye && mappedBones.rightEye) ? 'bone' : 'expression';
+    const lookAtType = mappedBones.leftEye && mappedBones.rightEye ? 'bone' : 'expression';
     const lookAtOutScale = lookAtType === 'bone' ? 10 : 1;
 
-    const cleanTitle = (opts.title || '').trim() ||
+    const cleanTitle =
+      (opts.title || '').trim() ||
       (root.AWVrmUnpack ? root.AWVrmUnpack.getBaseNameNoExt(selectedEntry.pathname) : 'Converted Avatar');
     const cleanAuthor = (opts.author || '').trim() || 'VRChat Creator';
 
@@ -2704,14 +3004,20 @@
     }
 
     const allBoneNames = orderedBones
-      .map(function (b) { return b.name; })
+      .map(function (b) {
+        return b.name;
+      })
       .filter(Boolean);
 
     return {
       bytes: vrmBytes,
       title: cleanTitle,
       author: cleanAuthor,
-      filename: cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '.vrm',
+      filename:
+        cleanTitle
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') + '.vrm',
       selectedModelPath: selectedEntry.pathname,
       report,
       mappedBoneNames,

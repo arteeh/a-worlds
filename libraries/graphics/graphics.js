@@ -184,12 +184,21 @@
         return 'low';
       }
       const isLaptop = /laptop|max-q|\bmobile\b/.test(r);
-      const isUltraFlagship = /rtx\s*(30[89]0|40[89]0|50[89]0|a[456]\d{3}|pro\s*[456]\d{3}|[456]000\s*ada)|titan\s*rtx|rx\s*(69\d0|79\d0|90[789]0)|apple\s*m[2-9]\s*(max|ultra)/.test(r);
-      const isUltraDesktop = !isLaptop && /rtx\s*(30[67]0|40[67]0|50[67]0)|rx\s*(6[78]\d0|7[78]\d0|9060)|arc\s*b[57]\d{2}|apple\s*m[2-9]\s*pro/.test(r);
+      const isUltraFlagship =
+        /rtx\s*(30[89]0|40[89]0|50[89]0|a[456]\d{3}|pro\s*[456]\d{3}|[456]000\s*ada)|titan\s*rtx|rx\s*(69\d0|79\d0|90[789]0)|apple\s*m[2-9]\s*(max|ultra)/.test(
+          r
+        );
+      const isUltraDesktop =
+        !isLaptop &&
+        /rtx\s*(30[67]0|40[67]0|50[67]0)|rx\s*(6[78]\d0|7[78]\d0|9060)|arc\s*b[57]\d{2}|apple\s*m[2-9]\s*pro/.test(r);
       if (isUltraFlagship || isUltraDesktop) {
         return 'ultra';
       }
-      if (/\brtx\b|\bgtx\b|quadro|radeon\s*rx|radeon\s*pro|radeon\s*[678]80m|radeon\s*890m|arc\s*a\d|iris\s*xe|\bxe\s+graphics\b|apple\s*m[1-9]\b|geforce|nvidia|amd\s*radeon/.test(r)) {
+      if (
+        /\brtx\b|\bgtx\b|quadro|radeon\s*rx|radeon\s*pro|radeon\s*[678]80m|radeon\s*890m|arc\s*a\d|iris\s*xe|\bxe\s+graphics\b|apple\s*m[1-9]\b|geforce|nvidia|amd\s*radeon/.test(
+          r
+        )
+      ) {
         return 'high';
       }
       if (/intel.*uhd|iris\s*plus|vega|adreno\s*[67]\d\d|apple\s*gpu/.test(r)) {
@@ -205,15 +214,17 @@
 
   function detectRecommendedQuality(sceneEl) {
     try {
-      if (typeof window !== 'undefined' && window.AWorldsClient && typeof window.AWorldsClient.getRecommendedGraphicsQuality === 'function') {
+      if (
+        typeof window !== 'undefined' &&
+        window.AWorldsClient &&
+        typeof window.AWorldsClient.getRecommendedGraphicsQuality === 'function'
+      ) {
         const fromClient = window.AWorldsClient.getRecommendedGraphicsQuality();
         if (TIERS.includes(fromClient)) return fromClient;
       }
     } catch (_err) {}
     if (cachedDetectedTier !== null) return cachedDetectedTier;
-    const ua = typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string'
-      ? navigator.userAgent
-      : '';
+    const ua = typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string' ? navigator.userAgent : '';
     let rendererStr = '';
     try {
       const sc = sceneEl || (typeof document !== 'undefined' ? document.querySelector('a-scene') : null);
@@ -247,7 +258,11 @@
 
   function readClientExplicitPreference() {
     try {
-      if (typeof window !== 'undefined' && window.AWorldsClient && typeof window.AWorldsClient.getState === 'function') {
+      if (
+        typeof window !== 'undefined' &&
+        window.AWorldsClient &&
+        typeof window.AWorldsClient.getState === 'function'
+      ) {
         const st = window.AWorldsClient.getState();
         const selPref = st && st.selection && st.selection.preferences && st.selection.preferences.graphicsQuality;
         if (selPref && TIERS.includes(String(selPref).trim().toLowerCase())) {
@@ -361,11 +376,11 @@
       const img = ctx.createImageData(size, size);
       const data = img.data;
       for (let y = 0; y < size; y += 1) {
-        const ny = Math.abs((y + 0.5) / size * 2 - 1);
+        const ny = Math.abs(((y + 0.5) / size) * 2 - 1);
         const fy = 1 - Math.min(1, Math.max(0, (ny - 0.35) / 0.65));
         const sy = fy * fy * (3 - 2 * fy);
         for (let x = 0; x < size; x += 1) {
-          const nx = Math.abs((x + 0.5) / size * 2 - 1);
+          const nx = Math.abs(((x + 0.5) / size) * 2 - 1);
           const fx = 1 - Math.min(1, Math.max(0, (nx - 0.35) / 0.65));
           const sx = fx * fx * (3 - 2 * fx);
           const a = Math.pow(sx * sy, 1.35);
@@ -492,11 +507,7 @@
     function add(geometry, material, x, y, z, rx, ry, rz, sx, sy, sz, opts) {
       dummy.position.set(x || 0, y || 0, z || 0);
       dummy.rotation.set(rx || 0, ry || 0, rz || 0, 'YXZ');
-      dummy.scale.set(
-        Number.isFinite(sx) ? sx : 1,
-        Number.isFinite(sy) ? sy : 1,
-        Number.isFinite(sz) ? sz : 1
-      );
+      dummy.scale.set(Number.isFinite(sx) ? sx : 1, Number.isFinite(sy) ? sy : 1, Number.isFinite(sz) ? sz : 1);
       dummy.updateMatrix();
       addMatrix(geometry, material, dummy.matrix, opts);
     }
@@ -587,7 +598,11 @@
     const nCol = new THREE.Color(nadirHex || '#2c2520').convertSRGBToLinear();
 
     const sh = new THREE.SphericalHarmonics3();
-    const avg = zCol.clone().multiplyScalar(0.32).add(hCol.clone().multiplyScalar(0.46)).add(nCol.clone().multiplyScalar(0.22));
+    const avg = zCol
+      .clone()
+      .multiplyScalar(0.32)
+      .add(hCol.clone().multiplyScalar(0.46))
+      .add(nCol.clone().multiplyScalar(0.22));
     const vertical = zCol.clone().sub(nCol).multiplyScalar(0.42);
     sh.coefficients[0].set(avg.r * 2.5, avg.g * 2.5, avg.b * 2.5);
     sh.coefficients[1].set(vertical.r * 1.4, vertical.g * 1.4, vertical.b * 1.4);
@@ -743,9 +758,8 @@
     if (hasNorm) uniforms.uAwDetailNormalMap = { value: opts.normalMap };
 
     const prevCompile = material.onBeforeCompile;
-    const prevKey = typeof material.customProgramCacheKey === 'function'
-      ? material.customProgramCacheKey.bind(material)
-      : null;
+    const prevKey =
+      typeof material.customProgramCacheKey === 'function' ? material.customProgramCacheKey.bind(material) : null;
 
     material.customProgramCacheKey = function () {
       const k = prevKey ? prevKey() : '';
@@ -789,10 +803,7 @@
       if (hasMap) fragPars.push('uniform sampler2D uAwDetailMap;');
       if (hasNorm) fragPars.push('uniform sampler2D uAwDetailNormalMap;');
 
-      const mapBlock = [
-        '#include <map_fragment>',
-        'vec2 awDetailUv = vAwDetailWorldPos.xz * uAwDetailScale;'
-      ];
+      const mapBlock = ['#include <map_fragment>', 'vec2 awDetailUv = vAwDetailWorldPos.xz * uAwDetailScale;'];
       if (hasMap) {
         mapBlock.push(
           'vec4 awDetailSample = texture2D( uAwDetailMap, awDetailUv );',
@@ -871,9 +882,8 @@
     };
 
     const prevCompile = material.onBeforeCompile;
-    const prevKey = typeof material.customProgramCacheKey === 'function'
-      ? material.customProgramCacheKey.bind(material)
-      : null;
+    const prevKey =
+      typeof material.customProgramCacheKey === 'function' ? material.customProgramCacheKey.bind(material) : null;
 
     material.customProgramCacheKey = function () {
       const k = prevKey ? prevKey() : '';
@@ -1165,13 +1175,16 @@
   }
 
   function createController(sceneEl, options) {
-    const cfg = Object.assign({
-      quality: 'auto',
-      toneMapping: 'agx',
-      exposure: 1.0,
-      preserveUnlit: false,
-      envIntensity: 1.0
-    }, options || {});
+    const cfg = Object.assign(
+      {
+        quality: 'auto',
+        toneMapping: 'agx',
+        exposure: 1.0,
+        preserveUnlit: false,
+        envIntensity: 1.0
+      },
+      options || {}
+    );
 
     const initialQueryQuality = readQueryQuality();
     const initialClientPref = readClientExplicitPreference();
@@ -1180,7 +1193,9 @@
     let currentQuality = resolveInitialQuality(cfg.quality, sceneEl);
     if (!initialQueryQuality && !initialClientPref && !TIERS.includes(initialCfgQuality) && currentQuality === 'low') {
       if (typeof console !== 'undefined' && typeof console.info === 'function') {
-        console.info('[aw-graphics] Auto-detected quality tier "low" (mirrors stay blurred unless focused). Add ?graphics=high to preview higher tiers locally.');
+        console.info(
+          '[aw-graphics] Auto-detected quality tier "low" (mirrors stay blurred unless focused). Add ?graphics=high to preview higher tiers locally.'
+        );
       }
     }
     let currentPreset = PRESETS[currentQuality];
@@ -1220,9 +1235,10 @@
 
     function getMaxAniso() {
       const renderer = getRenderer();
-      const hw = renderer && renderer.capabilities && typeof renderer.capabilities.getMaxAnisotropy === 'function'
-        ? renderer.capabilities.getMaxAnisotropy()
-        : 1;
+      const hw =
+        renderer && renderer.capabilities && typeof renderer.capabilities.getMaxAnisotropy === 'function'
+          ? renderer.capabilities.getMaxAnisotropy()
+          : 1;
       return Math.max(1, Math.min(hw, currentPreset.anisotropy));
     }
 
@@ -1256,7 +1272,17 @@
           for (let i = 0; i < mats.length; i += 1) {
             const m = mats[i];
             if (!m) continue;
-            for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap']) {
+            for (const key of [
+              'map',
+              'normalMap',
+              'roughnessMap',
+              'metalnessMap',
+              'bumpMap',
+              'aoMap',
+              'emissiveMap',
+              'clearcoatNormalMap',
+              'clearcoatRoughnessMap'
+            ]) {
               if (m[key] && m[key].isTexture) registerTexture(m[key]);
             }
           }
@@ -1292,7 +1318,14 @@
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (let i = 0; i < mats.length; i += 1) {
             const m = mats[i];
-            if (m && (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.isMeshPhongMaterial || m.isMeshLambertMaterial || m.isMeshToonMaterial)) {
+            if (
+              m &&
+              (m.isMeshStandardMaterial ||
+                m.isMeshPhysicalMaterial ||
+                m.isMeshPhongMaterial ||
+                m.isMeshLambertMaterial ||
+                m.isMeshToonMaterial)
+            ) {
               m.needsUpdate = true;
             }
           }
@@ -1306,7 +1339,9 @@
       const sceneObj = sceneEl.object3D;
 
       if (lightProbe) {
-        const baseProbe = Number.isFinite(lightProbe.userData.awBaseIntensity) ? lightProbe.userData.awBaseIntensity : 0.65;
+        const baseProbe = Number.isFinite(lightProbe.userData.awBaseIntensity)
+          ? lightProbe.userData.awBaseIntensity
+          : 0.65;
         lightProbe.intensity = currentPreset.pmrem ? baseProbe : baseProbe * 1.45;
       }
 
@@ -1338,7 +1373,9 @@
           built.dispose();
           sceneObj.environment = envRT.texture;
           if ('environmentIntensity' in sceneObj) {
-            sceneObj.environmentIntensity = Number.isFinite(envTexSpec.intensity) ? envTexSpec.intensity : cfg.envIntensity;
+            sceneObj.environmentIntensity = Number.isFinite(envTexSpec.intensity)
+              ? envTexSpec.intensity
+              : cfg.envIntensity;
           }
         } else if (envSpec) {
           const built = buildProceduralEnvScene(envSpec);
@@ -1379,11 +1416,11 @@
       if (!full) return;
       const usePhys = currentPreset.physical;
       const useTrans = currentPreset.transmission;
-      if ('clearcoat' in mat) mat.clearcoat = usePhys ? (full.clearcoat || 0) : 0;
-      if ('sheen' in mat) mat.sheen = usePhys ? (full.sheen || 0) : 0;
-      if ('iridescence' in mat) mat.iridescence = usePhys ? (full.iridescence || 0) : 0;
-      if ('anisotropy' in mat) mat.anisotropy = usePhys ? (full.anisotropy || 0) : 0;
-      if ('transmission' in mat) mat.transmission = usePhys && useTrans ? (full.transmission || 0) : 0;
+      if ('clearcoat' in mat) mat.clearcoat = usePhys ? full.clearcoat || 0 : 0;
+      if ('sheen' in mat) mat.sheen = usePhys ? full.sheen || 0 : 0;
+      if ('iridescence' in mat) mat.iridescence = usePhys ? full.iridescence || 0 : 0;
+      if ('anisotropy' in mat) mat.anisotropy = usePhys ? full.anisotropy || 0 : 0;
+      if ('transmission' in mat) mat.transmission = usePhys && useTrans ? full.transmission || 0 : 0;
       mat.needsUpdate = true;
     }
 
@@ -1428,7 +1465,12 @@
             maybePromise.catch(function () {});
           }
         } catch (_err) {}
-        if (typeof window !== 'undefined' && window.AWorldsAvatar && window.AWorldsAvatar.mirrors && typeof window.AWorldsAvatar.mirrors.compileForMirror === 'function') {
+        if (
+          typeof window !== 'undefined' &&
+          window.AWorldsAvatar &&
+          window.AWorldsAvatar.mirrors &&
+          typeof window.AWorldsAvatar.mirrors.compileForMirror === 'function'
+        ) {
           window.AWorldsAvatar.mirrors.compileForMirror(sceneEl, sceneEl.object3D);
         }
       };
@@ -1618,10 +1660,7 @@
       const dist = Number.isFinite(s.distance) ? s.distance : Math.max(22, dir.length());
       dir.normalize();
 
-      const light = new THREE.DirectionalLight(
-        s.color || '#ffe2bd',
-        Number.isFinite(s.intensity) ? s.intensity : 1.6
-      );
+      const light = new THREE.DirectionalLight(s.color || '#ffe2bd', Number.isFinite(s.intensity) ? s.intensity : 1.6);
       const halfSize = Number.isFinite(s.halfSize) ? s.halfSize : 15;
       const halfW = Number.isFinite(s.halfWidth) ? s.halfWidth : halfSize;
       const halfH = Number.isFinite(s.halfHeight) ? s.halfHeight : halfSize;
@@ -1691,7 +1730,17 @@
       physicalMaterials.push(mat);
       applyPhysicalMaterialTier(mat);
 
-      for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'aoMap', 'emissiveMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap']) {
+      for (const key of [
+        'map',
+        'normalMap',
+        'roughnessMap',
+        'metalnessMap',
+        'bumpMap',
+        'aoMap',
+        'emissiveMap',
+        'clearcoatNormalMap',
+        'clearcoatRoughnessMap'
+      ]) {
         if (mat[key] && mat[key].isTexture) registerTexture(mat[key]);
       }
 
@@ -1711,9 +1760,11 @@
       if (!object) return object;
       const op = Number.isFinite(baseOpacity)
         ? baseOpacity
-        : (object.material && object.material.userData && Number.isFinite(object.material.userData.awBaseOpacity)
-            ? object.material.userData.awBaseOpacity
-            : (object.material && typeof object.material.opacity === 'number' ? object.material.opacity : 1));
+        : object.material && object.material.userData && Number.isFinite(object.material.userData.awBaseOpacity)
+          ? object.material.userData.awBaseOpacity
+          : object.material && typeof object.material.opacity === 'number'
+            ? object.material.opacity
+            : 1;
       volumetrics.push({ object, baseOpacity: op });
       applyVolumetricsTier();
       return object;
@@ -1760,11 +1811,11 @@
       if (!object) return object;
       const count = Number.isFinite(fullCount)
         ? fullCount
-        : (object.isInstancedMesh
-            ? object.count
-            : (object.geometry && object.geometry.attributes && object.geometry.attributes.position
-                ? object.geometry.attributes.position.count
-                : 0));
+        : object.isInstancedMesh
+          ? object.count
+          : object.geometry && object.geometry.attributes && object.geometry.attributes.position
+            ? object.geometry.attributes.position.count
+            : 0;
       particleEntries.push({ object, fullCount: count });
       applyParticlesTier();
       return object;
@@ -1888,7 +1939,8 @@
 
     function onClientChange(e) {
       if (disposed || !e || !e.detail) return;
-      const selPref = e.detail.selection && e.detail.selection.preferences && e.detail.selection.preferences.graphicsQuality;
+      const selPref =
+        e.detail.selection && e.detail.selection.preferences && e.detail.selection.preferences.graphicsQuality;
       const legacyPref = e.detail.preferences && e.detail.preferences.graphicsQuality;
       const explicit = selPref || legacyPref;
       if (explicit && TIERS.includes(String(explicit).trim().toLowerCase())) {
@@ -1896,7 +1948,11 @@
         return;
       }
       const cleanCfg = typeof cfg.quality === 'string' ? cfg.quality.trim().toLowerCase() : 'auto';
-      if (!TIERS.includes(cleanCfg) && e.detail.graphicsQuality && TIERS.includes(String(e.detail.graphicsQuality).trim().toLowerCase())) {
+      if (
+        !TIERS.includes(cleanCfg) &&
+        e.detail.graphicsQuality &&
+        TIERS.includes(String(e.detail.graphicsQuality).trim().toLowerCase())
+      ) {
         setQuality(String(e.detail.graphicsQuality).trim().toLowerCase(), { fromClient: true });
       }
     }
@@ -2041,7 +2097,15 @@
     const ctrl = createController(sc, options);
     sceneControllers.set(sc, ctrl);
     if (sc.hasLoaded) ctrl.applyAll();
-    else sc.addEventListener('loaded', function () { ctrl.applyAll(); }, { once: true });
+    else {
+      sc.addEventListener(
+        'loaded',
+        function () {
+          ctrl.applyAll();
+        },
+        { once: true }
+      );
+    }
     return ctrl;
   }
 

@@ -328,14 +328,11 @@
           if (Number.isFinite(val)) mat.floats[fm[1]] = val;
         }
       } else if (block === 'colors') {
-        const cm = line.match(/^\s*-\s*([^:\s]+):\s*\{\s*r:\s*([0-9.eE+-]+)\s*,\s*g:\s*([0-9.eE+-]+)\s*,\s*b:\s*([0-9.eE+-]+)\s*,\s*a:\s*([0-9.eE+-]+)\s*\}/);
+        const cm = line.match(
+          /^\s*-\s*([^:\s]+):\s*\{\s*r:\s*([0-9.eE+-]+)\s*,\s*g:\s*([0-9.eE+-]+)\s*,\s*b:\s*([0-9.eE+-]+)\s*,\s*a:\s*([0-9.eE+-]+)\s*\}/
+        );
         if (cm) {
-          mat.colors[cm[1]] = [
-            Number(cm[2]) || 0,
-            Number(cm[3]) || 0,
-            Number(cm[4]) || 0,
-            Number(cm[5]) || 0
-          ];
+          mat.colors[cm[1]] = [Number(cm[2]) || 0, Number(cm[3]) || 0, Number(cm[4]) || 0, Number(cm[5]) || 0];
         }
       }
     }
@@ -478,7 +475,9 @@
   function parseBinaryMaterial(bytes, pathname, guid) {
     const parsed = parseBinarySerializedHeader(bytes);
     if (!parsed) return null;
-    const matObj = parsed.objects.find(function (o) { return o.classId === 21; });
+    const matObj = parsed.objects.find(function (o) {
+      return o.classId === 21;
+    });
     if (!matObj) return null;
 
     const u8 = parsed.u8;
@@ -528,7 +527,9 @@
       floats: {},
       colors: {},
       isToon: false,
-      externalGuids: parsed.externals.map(function (e) { return e.guid; })
+      externalGuids: parsed.externals.map(function (e) {
+        return e.guid;
+      })
     };
 
     try {
@@ -630,7 +631,7 @@
     const b2 = parseInt(hexStr.slice(4, 6), 16);
     const b3 = parseInt(hexStr.slice(6, 8), 16);
     if (![b0, b1, b2, b3].every(Number.isFinite)) return null;
-    const val = (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) | 0;
+    const val = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24) | 0;
     return val >= 0 && val < 2048 ? val : null;
   }
 
@@ -685,13 +686,16 @@
       if (!doc) continue;
 
       if (doc.indexOf('ViewPosition:') !== -1) {
-        const vp = doc.match(/ViewPosition:\s*\{\s*x:\s*([0-9.eE+-]+)\s*,\s*y:\s*([0-9.eE+-]+)\s*,\s*z:\s*([0-9.eE+-]+)\s*\}/);
+        const vp = doc.match(
+          /ViewPosition:\s*\{\s*x:\s*([0-9.eE+-]+)\s*,\s*y:\s*([0-9.eE+-]+)\s*,\s*z:\s*([0-9.eE+-]+)\s*\}/
+        );
         if (vp) {
           out.viewPosition = { x: Number(vp[1]) || 0, y: Number(vp[2]) || 0, z: Number(vp[3]) || 0 };
         }
         const vbMatch = doc.match(/VisemeBlendShapes:\s*\n((?:\s*-\s*.+\n?)+)/);
         if (vbMatch) {
-          const items = vbMatch[1].split(/\r?\n/)
+          const items = vbMatch[1]
+            .split(/\r?\n/)
             .map(function (l) {
               const m = l.match(/^\s*-\s*(.+)$/);
               return m ? unquoteYaml(m[1]) : null;
@@ -801,9 +805,10 @@
   }
 
   function analyzeUnityPackage(pkg, selectedFbxEntry) {
-    const fbxMeta = selectedFbxEntry && selectedFbxEntry.metaText
-      ? parseFbxMeta(selectedFbxEntry.metaText)
-      : { humanBoneMap: {}, externalObjects: {}, fileIdToName: {}, globalScale: 1 };
+    const fbxMeta =
+      selectedFbxEntry && selectedFbxEntry.metaText
+        ? parseFbxMeta(selectedFbxEntry.metaText)
+        : { humanBoneMap: {}, externalObjects: {}, fileIdToName: {}, globalScale: 1 };
 
     const materialsByGuid = new Map();
     const materialsByName = new Map();
@@ -844,7 +849,10 @@
           if (lowerMatName && !materialsByName.has(lowerMatName)) {
             materialsByName.set(lowerMatName, parsedMat);
           }
-          const fileBase = (a.pathname.split('/').pop() || '').replace(/\.mat$/i, '').trim().toLowerCase();
+          const fileBase = (a.pathname.split('/').pop() || '')
+            .replace(/\.mat$/i, '')
+            .trim()
+            .toLowerCase();
           if (fileBase && !materialsByName.has(fileBase)) {
             materialsByName.set(fileBase, parsedMat);
           }

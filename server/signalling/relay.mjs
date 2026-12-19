@@ -1,5 +1,5 @@
-import { createServer as createHttpServer } from 'node:http';
-import { createServer as createHttpsServer } from 'node:https';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
+import { createServer as createHttpsServer, request as httpsRequest } from 'node:https';
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from './config.mjs';
 import { buildIceServers } from './ice.mjs';
@@ -22,7 +22,10 @@ function round4(n) {
 
 function sanitizeShortText(raw, maxLen) {
   if (typeof raw !== 'string') return '';
-  let cleaned = raw.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+  let cleaned = raw
+    .replace(/[\p{Cc}]+/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
   if (cleaned.length > maxLen) {
     cleaned = cleaned.slice(0, maxLen).trim();
   }
@@ -287,20 +290,31 @@ export async function startRelay({
   });
 
   const SocketIOServer = ServerClass || (await import('socket.io')).Server;
-  const rtc = rtcModule || (await import('open-easyrtc')).default;
+  let rtc = rtcModule;
+  if (!rtc) {
+    const { default: generalUtil } = await import('open-easyrtc/lib/general_util.js');
+    generalUtil.checkModules = () => {};
+    rtc = (await import('open-easyrtc')).default;
+  }
 
   const publicRequest = createRequestHandler();
-  if (admission !== null && ['handleHttp', 'authorizeSocket', 'isAdmitted'].some(k => typeof admission[k] !== 'function')) {
+  if (
+    admission !== null &&
+    ['handleHttp', 'authorizeSocket', 'isAdmitted'].some((k) => typeof admission[k] !== 'function')
+  ) {
     throw new Error('Incomplete private room admission adapter');
   }
-  const handleRequest = admission === null ? publicRequest : async (req, res) => {
-    try {
-      if (!(await admission.handleHttp(req, res))) publicRequest(req, res);
-    } catch {
-      if (!res.headersSent) res.writeHead(500);
-      res.end();
-    }
-  };
+  const handleRequest =
+    admission === null
+      ? publicRequest
+      : async (req, res) => {
+          try {
+            if (!(await admission.handleHttp(req, res))) publicRequest(req, res);
+          } catch {
+            if (!res.headersSent) res.writeHead(500);
+            res.end();
+          }
+        };
   const server = config.tls.enabled
     ? createHttpsServer(
         {
@@ -328,8 +342,11 @@ export async function startRelay({
   if (admission !== null) io.use(admission.authorizeSocket);
   function denied(socket, origin, room) {
     if (admission === null) return false;
-    try { return admission.isAdmitted(socket, origin, room) !== true; }
-    catch { return true; }
+    try {
+      return admission.isAdmitted(socket, origin, room) !== true;
+    } catch {
+      return true;
+    }
   }
 
   rtc.events.on('authenticate', (socket, _easyrtcid, appName, _username, _credential, _easyrtcAuthMessage, next) => {
@@ -353,7 +370,8 @@ export async function startRelay({
           counters.recordVisit(roomName, addr);
         }
 
-        const peerId = typeof connectionObj.getEasyrtcid === 'function' ? String(connectionObj.getEasyrtcid() || '') : '';
+        const peerId =
+          typeof connectionObj.getEasyrtcid === 'function' ? String(connectionObj.getEasyrtcid() || '') : '';
         socket.data.awPortalsRoom = roomName;
         socket.data.awPortalsPeerId = peerId;
         socket.join(`aw-portals:${roomName}`);
@@ -466,18 +484,47 @@ export async function startRelay({
   return { server, io, config, counters, portalStore, close };
 }
 
+function runHealthcheck() {
+  const tls = process.env.SIGNALLING_TLS !== '0';
+  const port = Number(process.env.LISTEN_PORT) || 8080;
+  const req = (tls ? httpsRequest : httpRequest)(
+    {
+      host: '127.0.0.1',
+      port,
+      path: '/health',
+      method: 'GET',
+      timeout: 4000,
+      ...(tls ? { rejectUnauthorized: false } : {})
+    },
+    (res) => {
+      res.resume();
+      process.exit(res.statusCode === 200 ? 0 : 1);
+    }
+  );
+  req.on('timeout', () => {
+    req.destroy();
+    process.exit(1);
+  });
+  req.on('error', () => process.exit(1));
+  req.end();
+}
+
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
-  startRelay()
-    .then((handle) => {
-      const shutdown = () => {
-        handle.close().finally(() => process.exit(0));
-      };
-      process.once('SIGTERM', shutdown);
-      process.once('SIGINT', shutdown);
-    })
-    .catch((err) => {
-      console.error('Signalling startup failed:', err.message);
-      process.exit(1);
-    });
+  if (process.argv.includes('--healthcheck')) {
+    runHealthcheck();
+  } else {
+    startRelay()
+      .then((handle) => {
+        const shutdown = () => {
+          handle.close().finally(() => process.exit(0));
+        };
+        process.once('SIGTERM', shutdown);
+        process.once('SIGINT', shutdown);
+      })
+      .catch((err) => {
+        console.error('Signalling startup failed:', err.message);
+        process.exit(1);
+      });
+  }
 }

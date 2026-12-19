@@ -1,133 +1,143 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>A-Worlds</title>
-  <link rel="stylesheet" href="popup.css">
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand">
-      <img src="icons/icon48.png" width="20" height="20" alt="">
-      <h1>A-Worlds</h1>
-    </div>
-    <label class="guest-toggle" title="Visit sites as a guest without sharing your account or settings">
-      <input type="checkbox" id="toggle-guest">
-      <span>Guest</span>
-    </label>
-  </header>
-
-  <div id="guest-banner" class="banner banner-warn hidden" role="status">
-    Guest mode is on. Sites will not see your account or settings.
-  </div>
-
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-
-  <section class="card site-card" aria-label="Current site">
-    <div class="site-head">
-      <div class="site-meta">
-        <strong id="site-origin" class="mono">Checking tab…</strong>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A-Worlds</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img src="icons/icon48.png" width="20" height="20" alt="" />
+        <h1>A-Worlds</h1>
       </div>
-      <span id="site-badge" class="badge badge-muted">Guest</span>
-    </div>
-    <p id="site-detail" class="muted small"></p>
+      <label class="guest-toggle" title="Visit sites as a guest without sharing your account or settings">
+        <input type="checkbox" id="toggle-guest" />
+        <span>Guest</span>
+      </label>
+    </header>
 
-    <div id="site-connect-panel" class="row-actions hidden">
-      <button id="btn-trust-site" class="btn btn-primary full-width" type="button">Trust this site</button>
-    </div>
-
-    <div id="site-activate-panel" class="row-actions hidden">
-      <button id="btn-activate-site" class="btn btn-primary full-width" type="button">Grant access</button>
-      <button id="btn-block-listed-site" class="btn btn-danger" type="button">Remove trust</button>
+    <div id="guest-banner" class="banner banner-warn hidden" role="status">
+      Guest mode is on. Sites will not see your account or settings.
     </div>
 
-    <div id="site-trusted-panel" class="row-actions hidden">
-      <button id="btn-remove-trust" class="btn btn-danger full-width" type="button">Remove trust</button>
-    </div>
-  </section>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <p id="menu-hint" class="hint small muted">Manage your account, profile, avatars, saved sites, and settings in the in-world menu (M or left Y).</p>
-
-  <section id="pending-requests-card" class="card card-alert hidden" aria-label="Pending friend requests">
-    <span class="label">Friend requests (<span id="pending-count">0</span>)</span>
-    <ul id="pending-requests-list" class="item-list"></ul>
-  </section>
-
-  <details id="section-sites" class="card collapsible">
-    <summary>
-      <span>Trusted sites &amp; lists</span>
-      <span id="sites-total-count" class="badge badge-muted">0</span>
-    </summary>
-    <div class="collapsible-body">
-      <div class="panel-head">
-        <span class="label">Trusted sites (<span id="trusted-count">0</span>)</span>
-        <button id="btn-revoke-all" class="btn btn-xs btn-danger" type="button">Remove all</button>
+    <section class="card site-card" aria-label="Current site">
+      <div class="site-head">
+        <div class="site-meta">
+          <strong id="site-origin" class="mono">Checking tab…</strong>
+        </div>
+        <span id="site-badge" class="badge badge-muted">Guest</span>
       </div>
-      <ul id="grants-list" class="item-list"></ul>
+      <p id="site-detail" class="muted small"></p>
 
-      <div class="subblock">
+      <div id="site-connect-panel" class="row-actions hidden">
+        <button id="btn-trust-site" class="btn btn-primary full-width" type="button">Trust this site</button>
+      </div>
+
+      <div id="site-activate-panel" class="row-actions hidden">
+        <button id="btn-activate-site" class="btn btn-primary full-width" type="button">Grant access</button>
+        <button id="btn-block-listed-site" class="btn btn-danger" type="button">Remove trust</button>
+      </div>
+
+      <div id="site-trusted-panel" class="row-actions hidden">
+        <button id="btn-remove-trust" class="btn btn-danger full-width" type="button">Remove trust</button>
+      </div>
+    </section>
+
+    <p id="menu-hint" class="hint small muted">
+      Manage your account, profile, avatars, saved sites, and settings in the in-world menu (M or left Y).
+    </p>
+
+    <section id="pending-requests-card" class="card card-alert hidden" aria-label="Pending friend requests">
+      <span class="label">Friend requests (<span id="pending-count">0</span>)</span>
+      <ul id="pending-requests-list" class="item-list"></ul>
+    </section>
+
+    <details id="section-sites" class="card collapsible">
+      <summary>
+        <span>Trusted sites &amp; lists</span>
+        <span id="sites-total-count" class="badge badge-muted">0</span>
+      </summary>
+      <div class="collapsible-body">
         <div class="panel-head">
-          <span class="label">Trusted lists (<span id="lists-count">0</span>)</span>
-          <button id="btn-refresh-all-lists" class="btn btn-xs btn-ghost" type="button">Refresh</button>
+          <span class="label">Trusted sites (<span id="trusted-count">0</span>)</span>
+          <button id="btn-revoke-all" class="btn btn-xs btn-danger" type="button">Remove all</button>
         </div>
-        <form id="list-preview-form" class="input-row">
-          <input id="list-url-input" class="input" type="url" placeholder="https://example.org/trusted-sites.json" required>
-          <button id="btn-preview-list" class="btn btn-primary" type="submit">Add</button>
-        </form>
+        <ul id="grants-list" class="item-list"></ul>
 
-        <div id="list-preview-card" class="preview-box hidden">
-          <div class="preview-head">
-            <strong id="preview-publisher-name"></strong>
-            <span id="preview-origin-count" class="badge badge-muted">0</span>
+        <div class="subblock">
+          <div class="panel-head">
+            <span class="label">Trusted lists (<span id="lists-count">0</span>)</span>
+            <button id="btn-refresh-all-lists" class="btn btn-xs btn-ghost" type="button">Refresh</button>
           </div>
-          <p class="small muted">Publisher code</p>
-          <p id="preview-publisher-fp" class="small mono"></p>
-          <p id="preview-expiry" class="small muted"></p>
-          <ul id="preview-origins-list" class="preview-origins mono small"></ul>
-          <div class="row-actions">
-            <button id="btn-subscribe-list" class="btn btn-primary full-width" type="button">Subscribe</button>
-            <button id="btn-cancel-preview" class="btn btn-ghost" type="button">Cancel</button>
+          <form id="list-preview-form" class="input-row">
+            <input
+              id="list-url-input"
+              class="input"
+              type="url"
+              placeholder="https://example.org/trusted-sites.json"
+              required
+            />
+            <button id="btn-preview-list" class="btn btn-primary" type="submit">Add</button>
+          </form>
+
+          <div id="list-preview-card" class="preview-box hidden">
+            <div class="preview-head">
+              <strong id="preview-publisher-name"></strong>
+              <span id="preview-origin-count" class="badge badge-muted">0</span>
+            </div>
+            <p class="small muted">Publisher code</p>
+            <p id="preview-publisher-fp" class="small mono"></p>
+            <p id="preview-expiry" class="small muted"></p>
+            <ul id="preview-origins-list" class="preview-origins mono small"></ul>
+            <div class="row-actions">
+              <button id="btn-subscribe-list" class="btn btn-primary full-width" type="button">Subscribe</button>
+              <button id="btn-cancel-preview" class="btn btn-ghost" type="button">Cancel</button>
+            </div>
           </div>
+
+          <ul id="subscribed-lists" class="item-list"></ul>
+        </div>
+      </div>
+    </details>
+
+    <details id="section-backup" class="card collapsible">
+      <summary>
+        <span>Backup &amp; reset</span>
+      </summary>
+      <div class="collapsible-body">
+        <div class="row-actions">
+          <button id="btn-export" class="btn btn-ghost full-width" type="button">Export backup</button>
+          <button id="btn-import" class="btn btn-ghost full-width" type="button">Import backup</button>
+          <input id="file-import" type="file" accept="application/json,.json" class="hidden" />
         </div>
 
-        <ul id="subscribed-lists" class="item-list"></ul>
+        <details class="nested-details">
+          <summary>Permanent deletion</summary>
+          <p class="small muted">
+            Removes your account, friends, avatars, saved sites and settings from this browser. It cannot be undone.
+          </p>
+          <div class="stack-actions">
+            <button id="btn-delete-all" class="btn btn-danger" type="button">Delete all local data</button>
+          </div>
+        </details>
       </div>
-    </div>
-  </details>
+    </details>
 
-  <details id="section-backup" class="card collapsible">
-    <summary>
-      <span>Backup &amp; reset</span>
-    </summary>
-    <div class="collapsible-body">
-      <div class="row-actions">
-        <button id="btn-export" class="btn btn-ghost full-width" type="button">Export backup</button>
-        <button id="btn-import" class="btn btn-ghost full-width" type="button">Import backup</button>
-        <input id="file-import" type="file" accept="application/json,.json" class="hidden">
-      </div>
-
-      <details class="nested-details">
-        <summary>Permanent deletion</summary>
-        <p class="small muted">Removes your account, friends, avatars, saved sites and settings from this browser. It cannot be undone.</p>
-        <div class="stack-actions">
-          <button id="btn-delete-all" class="btn btn-danger" type="button">Delete all local data</button>
+    <dialog id="delete-confirmation">
+      <form method="dialog">
+        <strong id="delete-title"></strong>
+        <p class="small" id="delete-loss"></p>
+        <div class="row-actions">
+          <button class="btn btn-ghost" value="cancel" autofocus>Cancel</button>
+          <button class="btn btn-danger" value="delete">Delete permanently</button>
         </div>
-      </details>
-    </div>
-  </details>
+      </form>
+    </dialog>
 
-  <dialog id="delete-confirmation">
-    <form method="dialog">
-      <strong id="delete-title"></strong>
-      <p class="small" id="delete-loss"></p>
-      <div class="row-actions">
-        <button class="btn btn-ghost" value="cancel" autofocus>Cancel</button>
-        <button class="btn btn-danger" value="delete">Delete permanently</button>
-      </div>
-    </form>
-  </dialog>
-
-  <script type="module" src="popup.js"></script>
-</body>
+    <script type="module" src="popup.js"></script>
+  </body>
 </html>

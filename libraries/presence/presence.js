@@ -4,7 +4,7 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
   }
-})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this), function (root) {
+})(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function (root) {
   'use strict';
 
   const CHANNEL_ID = 64;
@@ -58,8 +58,10 @@
       const c = str.charCodeAt(i);
       if (c < 0x80) bytes += 1;
       else if (c < 0x800) bytes += 2;
-      else if (c >= 0xd800 && c <= 0xdbff) { bytes += 4; i++; }
-      else bytes += 3;
+      else if (c >= 0xd800 && c <= 0xdbff) {
+        bytes += 4;
+        i++;
+      } else bytes += 3;
     }
     return bytes;
   }
@@ -166,7 +168,11 @@
         rtc.setUseFreshIceEachPeerConnection(false);
       }
       if (typeof rtc.setIceUsedInCalls === 'function') {
-        rtc.setIceUsedInCalls({ iceServers: iceServers.map(function (e) { return Object.assign({}, e); }) });
+        rtc.setIceUsedInCalls({
+          iceServers: iceServers.map(function (e) {
+            return Object.assign({}, e);
+          })
+        });
       }
     } else if (typeof rtc.setUseFreshIceEachPeerConnection === 'function') {
       rtc.setUseFreshIceEachPeerConnection(true);
@@ -175,16 +181,31 @@
 
   function validateNafPacket(from, type, packet, localClientId) {
     if (!isValidPeerId(from) || from === localClientId) return null;
-    const d = type === 'u' ? packet : (type === 'um' && packet && Array.isArray(packet.d) && packet.d.length === 1 ? packet.d[0] : null);
+    const d =
+      type === 'u'
+        ? packet
+        : type === 'um' && packet && Array.isArray(packet.d) && packet.d.length === 1
+          ? packet.d[0]
+          : null;
     if (!d || d.template !== TEMPLATE_ID || d.owner !== from) return null;
     const parts = {};
-    const limits = [[0, 32], [1, 361]];
+    const limits = [
+      [0, 32],
+      [1, 361]
+    ];
     for (let idx = 0; idx < limits.length; idx++) {
       const key = limits[idx][0];
       const limit = limits[idx][1];
       const v = d.components && d.components[key];
-      if (v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z) &&
-          Math.abs(v.x) <= limit && Math.abs(v.y) <= limit && Math.abs(v.z) <= limit) {
+      if (
+        v &&
+        Number.isFinite(v.x) &&
+        Number.isFinite(v.y) &&
+        Number.isFinite(v.z) &&
+        Math.abs(v.x) <= limit &&
+        Math.abs(v.y) <= limit &&
+        Math.abs(v.z) <= limit
+      ) {
         parts[key] = { x: v.x, y: v.y, z: v.z };
       }
     }
@@ -323,20 +344,31 @@
     return { r, h, l, rt, ex: exRes.value, hc, tg, fb: fbRes.value };
   }
 
-  function roundPos(n) { return Math.round(n * 1000) / 1000; }
-  function roundQuat(n) { return Math.round(n * 10000) / 10000; }
+  function roundPos(n) {
+    return Math.round(n * 1000) / 1000;
+  }
+  function roundQuat(n) {
+    return Math.round(n * 10000) / 10000;
+  }
 
   function packTuple(pos, quat) {
     return [
-      roundPos(pos.x), roundPos(pos.y), roundPos(pos.z),
-      roundQuat(quat.x), roundQuat(quat.y), roundQuat(quat.z), roundQuat(quat.w)
+      roundPos(pos.x),
+      roundPos(pos.y),
+      roundPos(pos.z),
+      roundQuat(quat.x),
+      roundQuat(quat.y),
+      roundQuat(quat.z),
+      roundQuat(quat.w)
     ];
   }
 
   function tupleChanged(a, b) {
     if (!a && !b) return false;
     if (!a || !b) return true;
-    const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    const dx = a[0] - b[0],
+      dy = a[1] - b[1],
+      dz = a[2] - b[2];
     if (dx * dx + dy * dy + dz * dz > 4e-6) return true;
     const dot = Math.abs(a[3] * b[3] + a[4] * b[4] + a[5] * b[5] + a[6] * b[6]);
     return dot < 0.99995;
@@ -452,14 +484,16 @@
 
   function poseChanged(a, b) {
     if (!a || !b) return true;
-    return tupleChanged(a.r, b.r) ||
+    return (
+      tupleChanged(a.r, b.r) ||
       tupleChanged(a.h, b.h) ||
       tupleChanged(a.l, b.l) ||
       tupleChanged(a.rt, b.rt) ||
       expressionChanged(a.ex, b.ex) ||
       handCurlsChanged(a.hc, b.hc) ||
-      (a.tg !== b.tg) ||
-      fbtChanged(a.fb, b.fb);
+      a.tg !== b.tg ||
+      fbtChanged(a.fb, b.fb)
+    );
   }
 
   function encodeEnvelope(kind, data) {
@@ -504,7 +538,12 @@
     if (!el) return;
     const want = Boolean(vis);
     const curAttr = typeof el.getAttribute === 'function' ? el.getAttribute('visible') : undefined;
-    const curVis = curAttr !== undefined ? (curAttr !== false && curAttr !== 'false') : (el.object3D ? Boolean(el.object3D.visible) : undefined);
+    const curVis =
+      curAttr !== undefined
+        ? curAttr !== false && curAttr !== 'false'
+        : el.object3D
+          ? Boolean(el.object3D.visible)
+          : undefined;
     if (curVis !== want && typeof el.setAttribute === 'function') el.setAttribute('visible', want);
     if (el.object3D && el.object3D.visible !== want) el.object3D.visible = want;
   }
@@ -532,7 +571,6 @@
       tq.set(target[3], target[4], target[5], target[6]);
       obj.quaternion.slerp(tq, alpha);
     } else {
-
       const q = obj.quaternion;
       const dot = q.x * target[3] + q.y * target[4] + q.z * target[5] + q.w * target[6];
       const s = dot < 0 ? -1 : 1;
@@ -541,7 +579,10 @@
       const nz = q.z + (s * target[5] - q.z) * alpha;
       const nw = q.w + (s * target[6] - q.w) * alpha;
       const inv = 1 / (Math.hypot(nx, ny, nz, nw) || 1);
-      q.x = nx * inv; q.y = ny * inv; q.z = nz * inv; q.w = nw * inv;
+      q.x = nx * inv;
+      q.y = ny * inv;
+      q.z = nz * inv;
+      q.w = nw * inv;
     }
   }
 
@@ -553,7 +594,7 @@
     const metaRelay = doc && doc.querySelector && doc.querySelector('meta[name="presence-relay-only"]');
     const rawServer = ds.server || (metaServer && metaServer.content) || '';
     const rawIce = ds.ice || (metaIce && metaIce.content) || '';
-    const rawRelay = ds.relayOnly !== undefined ? ds.relayOnly : (metaRelay ? metaRelay.content : '');
+    const rawRelay = ds.relayOnly !== undefined ? ds.relayOnly : metaRelay ? metaRelay.content : '';
     const autoConnect = ds.autoConnect !== 'false';
     return {
       room: sanitizeRoom(ds.room || 'default'),
@@ -584,8 +625,11 @@
       shape.lineTo(-x, -y + r);
       shape.quadraticCurveTo(-x, -y, -x + r, -y);
       return new THREE_LIB.ExtrudeGeometry(shape, {
-        depth: depth - 2 * bevel, bevelThickness: bevel, bevelSize: bevel,
-        bevelSegments: 3, curveSegments: 5
+        depth: depth - 2 * bevel,
+        bevelThickness: bevel,
+        bevelSize: bevel,
+        bevelSegments: 3,
+        curveSegments: 5
       }).translate(0, 0, bevel - depth / 2);
     }
 
@@ -593,7 +637,7 @@
       const shell = roundedBox(0.44, 0.36, 0.34, 0.095, 0.028);
       const bezel = roundedBox(0.37, 0.22, 0.05, 0.07, 0.013);
       const visor = roundedBox(0.33, 0.168, 0.036, 0.054, 0.009);
-      const light = roundedBox(0.244, 0.020, 0.014, 0.009, 0.004);
+      const light = roundedBox(0.244, 0.02, 0.014, 0.009, 0.004);
       const collar = new THREE_LIB.CylinderGeometry(0.113, 0.147, 0.062, 24);
       const dark = new THREE_LIB.MeshStandardMaterial({ color: 0x33394c, roughness: 0.48 });
       const glass = new THREE_LIB.MeshStandardMaterial({ color: 0x101421, roughness: 0.32 });
@@ -636,8 +680,12 @@
           this.quaternion = new THREE_LIB.Quaternion();
           this.el.object3D.rotation.order = 'YXZ';
         },
-        play: function () { this.follow(); },
-        tick: function () { this.follow(); },
+        play: function () {
+          this.follow();
+        },
+        tick: function () {
+          this.follow();
+        },
         follow: function () {
           const camera = this.el.sceneEl && this.el.sceneEl.camera;
           if (!camera) return;
@@ -684,9 +732,15 @@
     let portalSocketHooked = null;
     let roomPortalsSnapshot = [];
 
-    function getAF() { return g.AFRAME || null; }
-    function getNAF() { return g.NAF || null; }
-    function getRTC() { return g.easyrtc || null; }
+    function getAF() {
+      return g.AFRAME || null;
+    }
+    function getNAF() {
+      return g.NAF || null;
+    }
+    function getRTC() {
+      return g.easyrtc || null;
+    }
     function hasAwAvatar() {
       const af = getAF();
       return Boolean(af && af.components && af.components['aw-avatar']);
@@ -705,7 +759,9 @@
     }
 
     function isPeerSafetyHidden(peer) {
-      return Boolean(peer && peer.rig && typeof peer.rig.hasAttribute === 'function' && peer.rig.hasAttribute('aw-safety-hidden'));
+      return Boolean(
+        peer && peer.rig && typeof peer.rig.hasAttribute === 'function' && peer.rig.hasAttribute('aw-safety-hidden')
+      );
     }
 
     function syncPeerVisibility(id) {
@@ -820,7 +876,9 @@
       dc.onclose = null;
       dc.onerror = null;
       dc.onmessage = null;
-      try { dc.close(); } catch (_) {}
+      try {
+        dc.close();
+      } catch (_) {}
     }
 
     function sendInternal(peer, kind, data) {
@@ -983,8 +1041,13 @@
         return existing;
       }
       const dom = createRemoteRig(id) || {
-        rig: null, headEl: null, leftEl: null, rightEl: null,
-        headSelector: '', leftSelector: '', rightSelector: ''
+        rig: null,
+        headEl: null,
+        leftEl: null,
+        rightEl: null,
+        headSelector: '',
+        leftSelector: '',
+        rightSelector: ''
       };
       const peer = {
         id,
@@ -1051,7 +1114,8 @@
           return st[side === 'left' ? 'trackedLeft' : 'trackedRight'];
         }
       }
-      const tc = ctrlEl.components && (ctrlEl.components['tracked-controls'] || ctrlEl.components['tracked-controls-webxr']);
+      const tc =
+        ctrlEl.components && (ctrlEl.components['tracked-controls'] || ctrlEl.components['tracked-controls-webxr']);
       if (tc && tc.controller) return true;
       const inVR = Boolean(scene && typeof scene.is === 'function' && scene.is('vr-mode'));
       if (inVR && ctrlEl.object3D.position) {
@@ -1063,14 +1127,23 @@
 
     function readWorldPose(obj, outPos, outQuat) {
       if (typeof obj.getWorldPosition === 'function') obj.getWorldPosition(outPos);
-      else { outPos.x = obj.position.x; outPos.y = obj.position.y; outPos.z = obj.position.z; }
+      else {
+        outPos.x = obj.position.x;
+        outPos.y = obj.position.y;
+        outPos.z = obj.position.z;
+      }
       if (typeof obj.getWorldQuaternion === 'function') obj.getWorldQuaternion(outQuat);
-      else { outQuat.x = obj.quaternion.x; outQuat.y = obj.quaternion.y; outQuat.z = obj.quaternion.z; outQuat.w = obj.quaternion.w; }
+      else {
+        outQuat.x = obj.quaternion.x;
+        outQuat.y = obj.quaternion.y;
+        outQuat.z = obj.quaternion.z;
+        outQuat.w = obj.quaternion.w;
+      }
     }
 
     function sampleLocalPose() {
       if (!scene || !doc) return null;
-      const rigEl = doc.getElementById ? doc.getElementById('rig') : (scene.querySelector && scene.querySelector('#rig'));
+      const rigEl = doc.getElementById ? doc.getElementById('rig') : scene.querySelector && scene.querySelector('#rig');
       let pos = { x: 0, y: 0, z: 0 };
       let quat = { x: 0, y: 0, z: 0, w: 1 };
       const af = getAF();
@@ -1102,9 +1175,12 @@
         if (av) {
           if (typeof av.getExpressionState === 'function') {
             const exState = av.getExpressionState();
-            if (exState && typeof exState.activeExpression === 'string' &&
-                EXPRESSION_NAME_RE.test(exState.activeExpression) &&
-                exState.activeWeight > 0) {
+            if (
+              exState &&
+              typeof exState.activeExpression === 'string' &&
+              EXPRESSION_NAME_RE.test(exState.activeExpression) &&
+              exState.activeWeight > 0
+            ) {
               const wInt = Math.round(Math.max(0, Math.min(1, exState.activeWeight)) * 100);
               if (wInt > 0) {
                 payload.ex = [exState.activeExpression, wInt];
@@ -1116,7 +1192,9 @@
             if (hs && hs.left && hs.right) {
               const lc = hs.left.curls;
               const rc = hs.right.curls;
-              const clampPct = function (v) { return Math.max(0, Math.min(100, Math.round((Number(v) || 0) * 100))); };
+              const clampPct = function (v) {
+                return Math.max(0, Math.min(100, Math.round((Number(v) || 0) * 100)));
+              };
               const lGrip = (lc.middle + lc.ring + lc.little) / 3;
               const rGrip = (rc.middle + rc.ring + rc.little) / 3;
               payload.hc = [
@@ -1367,7 +1445,9 @@
       ensureLocalLegacyPose();
       emitSceneEvent(scene, 'aw-room-ready', {});
       if (rtc && rtc.webSocket && typeof rtc.webSocket.emit === 'function') {
-        try { rtc.webSocket.emit('aw-portal-sync'); } catch (_) {}
+        try {
+          rtc.webSocket.emit('aw-portal-sync');
+        } catch (_) {}
       }
     }
 
@@ -1465,7 +1545,9 @@
       let chain = Promise.resolve();
       if (!cfg.skipVendorLoad && doc && doc.head) {
         VENDOR_SCRIPTS.forEach(function (spec) {
-          chain = chain.then(function () { return loadVendorScript(doc, spec); });
+          chain = chain.then(function () {
+            return loadVendorScript(doc, spec);
+          });
         });
       }
 
@@ -1530,11 +1612,15 @@
       emitSceneEvent(scene, 'aw-room-disconnect', { reason: 'manual' });
       const naf = getNAF();
       if (naf && naf.connection && typeof naf.connection.disconnect === 'function') {
-        try { naf.connection.disconnect(); } catch (_) {}
+        try {
+          naf.connection.disconnect();
+        } catch (_) {}
       }
       const rtc = getRTC();
       if (rtc && typeof rtc.disconnect === 'function') {
-        try { rtc.disconnect(); } catch (_) {}
+        try {
+          rtc.disconnect();
+        } catch (_) {}
       }
     }
 
@@ -1569,9 +1655,8 @@
         if (!ready || !portalKeyOrId) return false;
         const rtc = getRTC();
         if (!rtc || !rtc.webSocket || typeof rtc.webSocket.emit !== 'function') return false;
-        const payload = typeof portalKeyOrId === 'string'
-          ? { id: portalKeyOrId, portalKey: portalKeyOrId }
-          : portalKeyOrId;
+        const payload =
+          typeof portalKeyOrId === 'string' ? { id: portalKeyOrId, portalKey: portalKeyOrId } : portalKeyOrId;
         try {
           rtc.webSocket.emit('aw-portal-remove', payload);
           return true;
@@ -1621,7 +1706,9 @@
       _handlePeerLeave: handlePeerLeave,
       _handleServerDisconnect: handleServerDisconnect,
       _attachChannel: attachChannel,
-      _setScene: function (s) { scene = s; }
+      _setScene: function (s) {
+        scene = s;
+      }
     };
 
     return roomApi;
@@ -1638,28 +1725,37 @@
   };
 
   if (root.document && typeof root.addEventListener === 'function') {
-    const initialDataset = Object.assign({}, (root.document.currentScript && root.document.currentScript.dataset) || {});
-    root.addEventListener('DOMContentLoaded', function () {
-      const scriptCfg = readScriptConfig(root.document, initialDataset);
-      if (!scriptCfg.autoConnect || !scriptCfg.rawServer) return;
-      const sceneEl = root.document.querySelector('a-scene');
-      if (!sceneEl) return;
-      const start = function () {
-        defaultRoom.connect({
-          scene: sceneEl,
-          server: scriptCfg.rawServer,
-          room: scriptCfg.room,
-          iceServers: scriptCfg.iceServers,
-          relayOnly: scriptCfg.relayOnly
-        }).catch(function (err) {
-          if (root.console && typeof root.console.warn === 'function') {
-            root.console.warn('Visitor presence could not start.', err);
-          }
-        });
-      };
-      if (sceneEl.hasLoaded) start();
-      else sceneEl.addEventListener('loaded', start, { once: true });
-    }, { once: true });
+    const initialDataset = Object.assign(
+      {},
+      (root.document.currentScript && root.document.currentScript.dataset) || {}
+    );
+    root.addEventListener(
+      'DOMContentLoaded',
+      function () {
+        const scriptCfg = readScriptConfig(root.document, initialDataset);
+        if (!scriptCfg.autoConnect || !scriptCfg.rawServer) return;
+        const sceneEl = root.document.querySelector('a-scene');
+        if (!sceneEl) return;
+        const start = function () {
+          defaultRoom
+            .connect({
+              scene: sceneEl,
+              server: scriptCfg.rawServer,
+              room: scriptCfg.room,
+              iceServers: scriptCfg.iceServers,
+              relayOnly: scriptCfg.relayOnly
+            })
+            .catch(function (err) {
+              if (root.console && typeof root.console.warn === 'function') {
+                root.console.warn('Visitor presence could not start.', err);
+              }
+            });
+        };
+        if (sceneEl.hasLoaded) start();
+        else sceneEl.addEventListener('loaded', start, { once: true });
+      },
+      { once: true }
+    );
   }
 
   return {

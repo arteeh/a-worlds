@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 
 const ROOM_NAME_RE = /^[a-zA-Z0-9._-]{1,32}$/;
 const HEADER_NAME_RE = /^[a-z0-9-]{1,64}$/;
-const HOSTNAME_RE = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*|\[[0-9a-fA-F:]+\])$/;
+const HOSTNAME_RE =
+  /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*|\[[0-9a-fA-F:]+\])$/;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const PLACEHOLDER_RE = /(?:CHANGE_ME|REPLACE_ME|YOUR_SECRET|SECRET_HERE|<[^>]+>)/i;
 
@@ -40,7 +41,10 @@ export function parseAllowedOrigins(raw, { allowInsecureLoopback = false } = {})
   if (typeof raw !== 'string' || !raw.trim()) {
     throw new Error('ALLOWED_ORIGINS is required (format: room=https://site.example,room2=https://site2.example)');
   }
-  const entries = raw.split(',').map((part) => part.trim()).filter(Boolean);
+  const entries = raw
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
   if (entries.length === 0) {
     throw new Error('ALLOWED_ORIGINS must declare at least one room=origin mapping');
   }
@@ -79,9 +83,7 @@ export function parseAllowedOrigins(raw, { allowInsecureLoopback = false } = {})
 
     const isHttps = parsed.protocol === 'https:';
     const isLoopbackHttp =
-      allowInsecureLoopback &&
-      parsed.protocol === 'http:' &&
-      LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+      allowInsecureLoopback && parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
 
     if (!isHttps && !isLoopbackHttp) {
       throw new Error(`Origin for room "${room}" must use https:// (got ${parsed.protocol})`);
@@ -101,7 +103,10 @@ export function parseAllowedOrigins(raw, { allowInsecureLoopback = false } = {})
   return originToRoom;
 }
 
-export function readSecretFile(filePath, { minLength = 32, label = 'TURN shared secret', readFile = readFileSync } = {}) {
+export function readSecretFile(
+  filePath,
+  { minLength = 32, label = 'TURN shared secret', readFile = readFileSync } = {}
+) {
   if (typeof filePath !== 'string' || !filePath.trim()) {
     throw new Error(`${label} file path is required`);
   }

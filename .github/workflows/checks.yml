@@ -25,18 +25,19 @@ jobs:
           submodules: false
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          node-version: lts/*
+          bun-version: '1.5.0'
 
-      - name: Strict JavaScript lint
+      - name: Format and strict JavaScript lint
         run: |
-          npm ci --ignore-scripts
-          npm run lint
+          bun fmt --check
+          bun lint
 
-      - name: Verify private room admission
+      - name: Verify private room admission and AOT signalling build
         run: |
-          npm ci --ignore-scripts --prefix tools/invitations
-          npm ci --ignore-scripts --prefix server/signalling
-          npm run integration
+          bun install --frozen-lockfile --ignore-scripts --cwd tools/invitations
+          bun install --frozen-lockfile --ignore-scripts --cwd server/signalling
+          bun run integration
+          bun run --cwd server/signalling build

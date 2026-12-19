@@ -5,25 +5,12 @@
   "url": "https://arteeh.com/",
   "author": "arteeh",
   "icon": "/favicons/icon-192.png",
-  "capabilities": [
-    "vr",
-    "desktop",
-    "mobile",
-    "controls",
-    "avatar",
-    "menu",
-    "portals",
-    "presence"
-  ],
+  "capabilities": ["vr", "desktop", "mobile", "controls", "avatar", "menu", "portals", "presence"],
   "compatibility": {
     "menu": "1.0",
     "avatar": "1.0",
     "portals": "1.0",
     "controls": "1.0"
   },
-  "tags": [
-    "hub",
-    "orbit",
-    "portals"
-  ]
+  "tags": ["hub", "orbit", "portals"]
 }

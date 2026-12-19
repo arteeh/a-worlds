@@ -4,7 +4,7 @@ services:
       context: ./signalling
       dockerfile: Containerfile
     restart: unless-stopped
-    user: "1000:1000"
+    user: '1000:1000'
     read_only: true
     cap_drop:
       - ALL
@@ -15,40 +15,35 @@ services:
     pids_limit: 128
     mem_limit: 256m
     environment:
-      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in .env}"
-      LISTEN_HOST: "0.0.0.0"
-      LISTEN_PORT: "8080"
-      SIGNALLING_TLS: "${SIGNALLING_TLS:-1}"
-      TLS_CERT_FILE: "/run/secrets/tls_cert"
-      TLS_KEY_FILE: "/run/secrets/tls_key"
-      ROOM_CAPACITY: "${ROOM_CAPACITY:-40}"
-      MAX_HTTP_BUFFER_BYTES: "${MAX_HTTP_BUFFER_BYTES:-32768}"
-      TURN_HOST: "${TURN_HOST:?Set TURN_HOST in .env}"
-      TURN_PORT: "${TURN_PORT:-3478}"
-      TURN_TLS: "${TURN_TLS:-1}"
-      TURN_TLS_PORT: "${TURN_TLS_PORT:-5349}"
-      TURN_TTL_SECONDS: "${TURN_TTL_SECONDS:-3600}"
-      TURN_SECRET_FILE: "/run/secrets/turn_secret"
-      COUNTS_FILE: "${COUNTS_FILE:-}"
-      COUNTS_TIMEZONE: "${COUNTS_TIMEZONE:-UTC}"
-      TRUST_PROXY_IP_HEADER: "${TRUST_PROXY_IP_HEADER:-}"
-      ALLOW_INSECURE_LOOPBACK: "${ALLOW_INSECURE_LOOPBACK:-0}"
+      ALLOWED_ORIGINS: '${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in .env}'
+      LISTEN_HOST: '0.0.0.0'
+      LISTEN_PORT: '8080'
+      SIGNALLING_TLS: '${SIGNALLING_TLS:-1}'
+      TLS_CERT_FILE: '/run/secrets/tls_cert'
+      TLS_KEY_FILE: '/run/secrets/tls_key'
+      ROOM_CAPACITY: '${ROOM_CAPACITY:-40}'
+      MAX_HTTP_BUFFER_BYTES: '${MAX_HTTP_BUFFER_BYTES:-32768}'
+      TURN_HOST: '${TURN_HOST:?Set TURN_HOST in .env}'
+      TURN_PORT: '${TURN_PORT:-3478}'
+      TURN_TLS: '${TURN_TLS:-1}'
+      TURN_TLS_PORT: '${TURN_TLS_PORT:-5349}'
+      TURN_TTL_SECONDS: '${TURN_TTL_SECONDS:-3600}'
+      TURN_SECRET_FILE: '/run/secrets/turn_secret'
+      COUNTS_FILE: '${COUNTS_FILE:-}'
+      COUNTS_TIMEZONE: '${COUNTS_TIMEZONE:-UTC}'
+      TRUST_PROXY_IP_HEADER: '${TRUST_PROXY_IP_HEADER:-}'
+      ALLOW_INSECURE_LOOPBACK: '${ALLOW_INSECURE_LOOPBACK:-0}'
     volumes:
-      - "${TURN_SECRET_HOST_PATH:-./secrets/turn.secret}:/run/secrets/turn_secret:${SECRET_MOUNT_OPTS:-ro}"
-      - "${TLS_CERT_HOST_PATH:-./certs/signalling.pem}:/run/secrets/tls_cert:${SECRET_MOUNT_OPTS:-ro}"
-      - "${TLS_KEY_HOST_PATH:-./certs/signalling.key}:/run/secrets/tls_key:${SECRET_MOUNT_OPTS:-ro}"
+      - '${TURN_SECRET_HOST_PATH:-./secrets/turn.secret}:/run/secrets/turn_secret:${SECRET_MOUNT_OPTS:-ro}'
+      - '${TLS_CERT_HOST_PATH:-./certs/signalling.pem}:/run/secrets/tls_cert:${SECRET_MOUNT_OPTS:-ro}'
+      - '${TLS_KEY_HOST_PATH:-./certs/signalling.key}:/run/secrets/tls_key:${SECRET_MOUNT_OPTS:-ro}'
     ports:
-      - "${SIGNALLING_BIND_IP:-127.0.0.1}:${SIGNALLING_PORT:-8443}:8080"
+      - '${SIGNALLING_BIND_IP:-127.0.0.1}:${SIGNALLING_PORT:-8443}:8080'
     healthcheck:
       test:
         - CMD
-        - node
-        - -e
-        - >-
-          const mod = process.env.SIGNALLING_TLS === '0' ? require('node:http') : require('node:https');
-          const req = mod.request({ host: '127.0.0.1', port: Number(process.env.LISTEN_PORT || 8080), path: '/health', rejectUnauthorized: false }, res => process.exit(res.statusCode === 200 ? 0 : 1));
-          req.on('error', () => process.exit(1));
-          req.end();
+        - /app/relay
+        - --healthcheck
       interval: 30s
       timeout: 5s
       retries: 3
@@ -56,15 +51,15 @@ services:
     logging:
       driver: json-file
       options:
-        max-size: "5m"
-        max-file: "2"
+        max-size: '5m'
+        max-file: '2'
 
   turn:
     build:
       context: ./turn
       dockerfile: Containerfile
     restart: unless-stopped
-    user: "65534:65534"
+    user: '65534:65534'
     read_only: true
     cap_drop:
       - ALL
@@ -77,33 +72,33 @@ services:
     pids_limit: 128
     mem_limit: 256m
     environment:
-      TURN_REALM: "${TURN_REALM:?Set TURN_REALM in .env}"
-      TURN_SECRET_FILE: "/run/secrets/turn_secret"
-      TURN_CERT_FILE: "/run/secrets/turn_cert"
-      TURN_KEY_FILE: "/run/secrets/turn_key"
-      TURN_LISTENING_IP: "${TURN_LISTENING_IP:-0.0.0.0}"
-      TURN_PORT: "${TURN_PORT:-3478}"
-      TURN_TLS: "${TURN_TLS:-1}"
-      TURN_TLS_PORT: "${TURN_TLS_PORT:-5349}"
-      TURN_MIN_PORT: "${TURN_MIN_PORT:-49152}"
-      TURN_MAX_PORT: "${TURN_MAX_PORT:-49252}"
-      TURN_TOTAL_QUOTA: "${TURN_TOTAL_QUOTA:-100}"
-      TURN_USER_QUOTA: "${TURN_USER_QUOTA:-12}"
-      TURN_MAX_BPS: "${TURN_MAX_BPS:-1000000}"
-      TURN_EXTERNAL_IP: "${TURN_EXTERNAL_IP:-}"
-      TURN_ALLOW_LOOPBACK_PEERS: "${TURN_ALLOW_LOOPBACK_PEERS:-0}"
-      TURN_LOG_MODE: "${TURN_LOG_MODE:-none}"
+      TURN_REALM: '${TURN_REALM:?Set TURN_REALM in .env}'
+      TURN_SECRET_FILE: '/run/secrets/turn_secret'
+      TURN_CERT_FILE: '/run/secrets/turn_cert'
+      TURN_KEY_FILE: '/run/secrets/turn_key'
+      TURN_LISTENING_IP: '${TURN_LISTENING_IP:-0.0.0.0}'
+      TURN_PORT: '${TURN_PORT:-3478}'
+      TURN_TLS: '${TURN_TLS:-1}'
+      TURN_TLS_PORT: '${TURN_TLS_PORT:-5349}'
+      TURN_MIN_PORT: '${TURN_MIN_PORT:-49152}'
+      TURN_MAX_PORT: '${TURN_MAX_PORT:-49252}'
+      TURN_TOTAL_QUOTA: '${TURN_TOTAL_QUOTA:-100}'
+      TURN_USER_QUOTA: '${TURN_USER_QUOTA:-12}'
+      TURN_MAX_BPS: '${TURN_MAX_BPS:-1000000}'
+      TURN_EXTERNAL_IP: '${TURN_EXTERNAL_IP:-}'
+      TURN_ALLOW_LOOPBACK_PEERS: '${TURN_ALLOW_LOOPBACK_PEERS:-0}'
+      TURN_LOG_MODE: '${TURN_LOG_MODE:-none}'
     volumes:
-      - "${TURN_SECRET_HOST_PATH:-./secrets/turn.secret}:/run/secrets/turn_secret:${SECRET_MOUNT_OPTS:-ro}"
-      - "${TURN_CERT_HOST_PATH:-./certs/turn.pem}:/run/secrets/turn_cert:${SECRET_MOUNT_OPTS:-ro}"
-      - "${TURN_KEY_HOST_PATH:-./certs/turn.key}:/run/secrets/turn_key:${SECRET_MOUNT_OPTS:-ro}"
+      - '${TURN_SECRET_HOST_PATH:-./secrets/turn.secret}:/run/secrets/turn_secret:${SECRET_MOUNT_OPTS:-ro}'
+      - '${TURN_CERT_HOST_PATH:-./certs/turn.pem}:/run/secrets/turn_cert:${SECRET_MOUNT_OPTS:-ro}'
+      - '${TURN_KEY_HOST_PATH:-./certs/turn.key}:/run/secrets/turn_key:${SECRET_MOUNT_OPTS:-ro}'
     ports:
-      - "${TURN_BIND_IP:-127.0.0.1}:${TURN_PORT:-3478}:${TURN_PORT:-3478}/udp"
-      - "${TURN_BIND_IP:-127.0.0.1}:${TURN_PORT:-3478}:${TURN_PORT:-3478}/tcp"
-      - "${TURN_BIND_IP:-127.0.0.1}:${TURN_TLS_PORT:-5349}:${TURN_TLS_PORT:-5349}/tcp"
-      - "${TURN_BIND_IP:-127.0.0.1}:${TURN_MIN_PORT:-49152}-${TURN_MAX_PORT:-49252}:${TURN_MIN_PORT:-49152}-${TURN_MAX_PORT:-49252}/udp"
+      - '${TURN_BIND_IP:-127.0.0.1}:${TURN_PORT:-3478}:${TURN_PORT:-3478}/udp'
+      - '${TURN_BIND_IP:-127.0.0.1}:${TURN_PORT:-3478}:${TURN_PORT:-3478}/tcp'
+      - '${TURN_BIND_IP:-127.0.0.1}:${TURN_TLS_PORT:-5349}:${TURN_TLS_PORT:-5349}/tcp'
+      - '${TURN_BIND_IP:-127.0.0.1}:${TURN_MIN_PORT:-49152}-${TURN_MAX_PORT:-49252}:${TURN_MIN_PORT:-49152}-${TURN_MAX_PORT:-49252}/udp'
     logging:
       driver: json-file
       options:
-        max-size: "5m"
-        max-file: "2"
+        max-size: '5m'
+        max-file: '2'

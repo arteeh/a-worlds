@@ -88,7 +88,6 @@ export async function createLocalStore(stateDir) {
       return state.savedSites;
     },
     async canVisitLocally(url, { allowInsecureOrigin = false } = {}) {
-
       const parsed = new URL(url);
       const origin = normalizeOrigin(parsed.origin, { allowInsecureOrigin });
       const state = await readState();

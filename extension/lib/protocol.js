@@ -6,13 +6,7 @@ import {
   sanitizeAvatarStats
 } from './avatar-store.js';
 
-export {
-  AVATAR_IPC_CHUNK_BYTES,
-  isValidSha256,
-  MAX_AVATAR_LIST,
-  sanitizeAvatarName,
-  sanitizeAvatarStats
-};
+export { AVATAR_IPC_CHUNK_BYTES, isValidSha256, MAX_AVATAR_LIST, sanitizeAvatarName, sanitizeAvatarStats };
 
 export const PROTOCOL_VERSION = 1;
 export const MSG_REQUEST = 'aw-client:request';
@@ -312,7 +306,12 @@ export function sanitizeAvatarMetaEntry(raw) {
   };
   const stats = sanitizeAvatarStats(raw.stats);
   if (stats) out.stats = stats;
-  if (typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 && raw.updatedAt.length <= 64 && !CONTROL_CHARS_RE.test(raw.updatedAt)) {
+  if (
+    typeof raw.updatedAt === 'string' &&
+    raw.updatedAt.length > 0 &&
+    raw.updatedAt.length <= 64 &&
+    !CONTROL_CHARS_RE.test(raw.updatedAt)
+  ) {
     out.updatedAt = raw.updatedAt;
   }
   if (raw.url !== undefined && raw.url !== null) {
@@ -344,11 +343,11 @@ export function sanitizeAvatarSelection(raw) {
   const base = sanitizeAvatarMetaEntry(raw);
   if (!base) return null;
   if (raw.b64 !== undefined) {
-    if (typeof raw.b64 !== 'string' || raw.b64.length === 0 || (raw.b64.length % 4) !== 0) {
+    if (typeof raw.b64 !== 'string' || raw.b64.length === 0 || raw.b64.length % 4 !== 0) {
       return null;
     }
     if (!BASE64_RE.test(raw.b64)) return null;
-    const pad = raw.b64.endsWith('==') ? 2 : (raw.b64.endsWith('=') ? 1 : 0);
+    const pad = raw.b64.endsWith('==') ? 2 : raw.b64.endsWith('=') ? 1 : 0;
     const decodedBytes = (raw.b64.length / 4) * 3 - pad;
     if (decodedBytes !== raw.bytes) {
       return null;

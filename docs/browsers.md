@@ -16,13 +16,13 @@ Turn off WebXR emulation on the site and reload before testing a physical headse
 
 ## Other browsers
 
-Can the browser enter immersive VR? Can it install *our* extension? Can a visitor follow a link to a different origin without leaving VR? Success at one doesn't establish the other two.
+Can the browser enter immersive VR? Can it install _our_ extension? Can a visitor follow a link to a different origin without leaving VR? Success at one doesn't establish the other two.
 
-| Target | Evidence | What to assume for now |
-| --- | --- | --- |
-| Meta Quest Browser (possible second target) | [Meta documents WebXR](https://developers.meta.com/vr/documentation/web/webxr-perf/). [AdGuard describes its release](https://adguard.com/en/blog/adguard-adblocker-vr-meta-quest.html) through a curated extension catalog. | Target WebXR. No verified general Chrome Web Store or unpacked install path for our extension. Investigate submission and approval before promising the personal client. |
-| PICO Browser | Standalone VR entry worked on PICO 4. PICO documents [the built-in browser and WebXR](https://developer.picoxr.com/document/web/) and [Chromium for Android as its base](https://developer.picoxr.com/document/web/web-api/). | Target WebXR. No documented general extension install path found. This is not proof that extensions are technically impossible. |
-| Other PCVR configurations | [A-Frame's browser guide](https://aframe.io/docs/1.8.0/introduction/vr-headsets-and-webxr-browsers.html) is a starting point, not a guarantee for a particular headset and runtime. | Test Edge and other Chromium browsers separately. Record Linux results independently. A working desktop extension isn't a WebXR test. |
+| Target                                      | Evidence                                                                                                                                                                                                                      | What to assume for now                                                                                                                                                   |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Meta Quest Browser (possible second target) | [Meta documents WebXR](https://developers.meta.com/vr/documentation/web/webxr-perf/). [AdGuard describes its release](https://adguard.com/en/blog/adguard-adblocker-vr-meta-quest.html) through a curated extension catalog.  | Target WebXR. No verified general Chrome Web Store or unpacked install path for our extension. Investigate submission and approval before promising the personal client. |
+| PICO Browser                                | Standalone VR entry worked on PICO 4. PICO documents [the built-in browser and WebXR](https://developer.picoxr.com/document/web/) and [Chromium for Android as its base](https://developer.picoxr.com/document/web/web-api/). | Target WebXR. No documented general extension install path found. This is not proof that extensions are technically impossible.                                          |
+| Other PCVR configurations                   | [A-Frame's browser guide](https://aframe.io/docs/1.8.0/introduction/vr-headsets-and-webxr-browsers.html) is a starting point, not a guarantee for a particular headset and runtime.                                           | Test Edge and other Chromium browsers separately. Record Linux results independently. A working desktop extension isn't a WebXR test.                                    |
 
 ## Baseline without extensions
 

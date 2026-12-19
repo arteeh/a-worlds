@@ -73,11 +73,16 @@
       if (!isPlainObject(raw.candidate)) return null;
       const c = raw.candidate;
       if (typeof c.candidate !== 'string' || utf8ByteLength(c.candidate) > MAX_CANDIDATE_BYTES) return null;
-      if (c.sdpMid !== undefined && c.sdpMid !== null && (typeof c.sdpMid !== 'string' || c.sdpMid.length > 64)) return null;
+      if (c.sdpMid !== undefined && c.sdpMid !== null && (typeof c.sdpMid !== 'string' || c.sdpMid.length > 64)) {
+        return null;
+      }
       if (
         c.sdpMLineIndex !== undefined &&
         c.sdpMLineIndex !== null &&
-        (typeof c.sdpMLineIndex !== 'number' || !Number.isInteger(c.sdpMLineIndex) || c.sdpMLineIndex < 0 || c.sdpMLineIndex > 16)
+        (typeof c.sdpMLineIndex !== 'number' ||
+          !Number.isInteger(c.sdpMLineIndex) ||
+          c.sdpMLineIndex < 0 ||
+          c.sdpMLineIndex > 16)
       ) {
         return null;
       }
@@ -227,7 +232,7 @@
       if (typeof custom === 'string' && custom.trim()) return custom.trim().slice(0, 18);
     }
     const clean = String(id || '').replace(/[^a-zA-Z0-9._-]/g, '');
-    return clean.length > 14 ? clean.slice(0, 14) : (clean || 'visitor');
+    return clean.length > 14 ? clean.slice(0, 14) : clean || 'visitor';
   }
 
   function readAvatarSrc(rig) {
@@ -254,7 +259,9 @@
 
   function formatXrControlLabel(hand, button) {
     const side = hand === 'right' ? 'Right' : 'Left';
-    const raw = String(button || 'xbutton').trim().replace(/button$/i, '');
+    const raw = String(button || 'xbutton')
+      .trim()
+      .replace(/button$/i, '');
     const btn = raw ? (raw.length === 1 ? raw.toUpperCase() : raw.charAt(0).toUpperCase() + raw.slice(1)) : 'X';
     return side + ' ' + btn;
   }
@@ -286,7 +293,6 @@
     }
   }
 
-
   const LIPSYNC_FFT_SIZE = 256;
   const LIPSYNC_SMOOTHING = 0.45;
   const LIPSYNC_INTERVAL_MS = 33;
@@ -294,7 +300,7 @@
   const ZERO_VISEMES = Object.freeze({ aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 });
 
   function clampUnit(v) {
-    return v < 0 ? 0 : (v > 1 ? 1 : v);
+    return v < 0 ? 0 : v > 1 ? 1 : v;
   }
 
   function averageBandEnergy(bins, sampleRate, minHz, maxHz) {
@@ -327,7 +333,7 @@
     let oh = clampUnit(amp * Math.max(0, low * 1.15 - midHigh * 0.45));
     let ou = clampUnit(amp * Math.max(0, low * 0.85 - midLow * 0.35 - midHigh * 0.45));
     let ee = clampUnit(amp * Math.max(0, (midHigh * 0.9 + high * 0.5) * 1.35 - low * 0.2));
-    let ih = clampUnit(amp * Math.max(0, (midHigh * 0.7 + midLow * 0.3) - low * 0.25));
+    let ih = clampUnit(amp * Math.max(0, midHigh * 0.7 + midLow * 0.3 - low * 0.25));
 
     const peak = Math.max(aa, oh, ou, ee, ih);
     if (peak < amp * 0.5) {
@@ -438,11 +444,33 @@
       this._blocked = new Set();
       this._hiddenAvatars = new Set();
 
-      this._camPos = THREE ? new THREE.Vector3() : { x: 0, y: 0, z: 0, set: function (x, y, z) { this.x = x; this.y = y; this.z = z; } };
+      this._camPos = THREE
+        ? new THREE.Vector3()
+        : {
+            x: 0,
+            y: 0,
+            z: 0,
+            set: function (x, y, z) {
+              this.x = x;
+              this.y = y;
+              this.z = z;
+            }
+          };
       this._camDir = THREE ? new THREE.Vector3(0, 0, -1) : { x: 0, y: 0, z: -1 };
       this._camUp = THREE ? new THREE.Vector3(0, 1, 0) : { x: 0, y: 1, z: 0 };
       this._camQuat = THREE && THREE.Quaternion ? new THREE.Quaternion() : null;
-      this._peerPos = THREE ? new THREE.Vector3() : { x: 0, y: 0, z: 0, set: function (x, y, z) { this.x = x; this.y = y; this.z = z; } };
+      this._peerPos = THREE
+        ? new THREE.Vector3()
+        : {
+            x: 0,
+            y: 0,
+            z: 0,
+            set: function (x, y, z) {
+              this.x = x;
+              this.y = y;
+              this.z = z;
+            }
+          };
 
       this._xrEl = null;
       this._xrDownEvent = '';
@@ -622,7 +650,7 @@
             peer.attenuation = computeAttenuation(dist, refD, maxD, rolloff);
 
             const prevSpace = peer.inPersonalSpace;
-            peer.inPersonalSpace = !this._personalSpaceEnabled ? false : (prevSpace ? dist < exitR : dist < enterR);
+            peer.inPersonalSpace = !this._personalSpaceEnabled ? false : prevSpace ? dist < exitR : dist < enterR;
             if (peer.inPersonalSpace !== prevSpace) {
               this._applyPeerVisibility(peer);
               this._emitPeerSafety(peer);
@@ -706,7 +734,9 @@
       if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
         tasks.push(
           Promise.resolve()
-            .then(function () { return ctx.resume(); })
+            .then(function () {
+              return ctx.resume();
+            })
             .catch(function () {})
         );
       }
@@ -719,7 +749,9 @@
           const el = peer.audioEl;
           tasks.push(
             Promise.resolve()
-              .then(function () { return el.play(); })
+              .then(function () {
+                return el.play();
+              })
               .then(function () {
                 if (peer.audioEl === el) peer.audioPlayBlocked = false;
               })
@@ -752,7 +784,7 @@
         const prevTx = this.isTransmitting();
         this._micPendingMode = null;
         this._micMode = mode;
-        this._pttEnabled = (mode === 'ptt');
+        this._pttEnabled = mode === 'ptt';
         this._pttHeld = false;
         this._syncMicTrackEnabled();
         if (prevMode !== mode || this.isTransmitting() !== prevTx) {
@@ -786,10 +818,12 @@
 
       let req;
       try {
-        req = Promise.resolve(mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-          video: false
-        }));
+        req = Promise.resolve(
+          mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            video: false
+          })
+        );
       } catch (syncErr) {
         req = Promise.reject(syncErr);
       }
@@ -820,7 +854,7 @@
           self._watchLocalStreamEnd(stream);
           self._micMode = targetMode;
           self._micEnabled = true;
-          self._pttEnabled = (targetMode === 'ptt');
+          self._pttEnabled = targetMode === 'ptt';
           self._pttHeld = false;
           self._syncMicTrackEnabled();
           if (self._listenEnabled) self._ensureAudioContext();
@@ -839,7 +873,7 @@
           self._pttHeld = false;
           self._stopMediaStream(self._localStream);
           self._localStream = null;
-          self._lastError = (err && err.message) ? String(err.message) : 'Microphone permission denied.';
+          self._lastError = err && err.message ? String(err.message) : 'Microphone permission denied.';
           self._emitError('mic-denied', self._lastError);
           self._emitVoiceChange();
           self._refreshMenu(false);
@@ -988,7 +1022,9 @@
       if (this._personalSpaceEnabled === next) return;
       this._personalSpaceEnabled = next;
       if (!next) {
-        this._peers.forEach((peer) => { peer.inPersonalSpace = false; });
+        this._peers.forEach((peer) => {
+          peer.inPersonalSpace = false;
+        });
       }
       this._reapplyAllPeerVisibility();
       this._emitVoiceChange();
@@ -1038,7 +1074,9 @@
         avatarHidden: this.isAvatarHidden(id),
         inPersonalSpace: peer.inPersonalSpace,
         visible: peer.visible,
-        connected: Boolean(peer.pc && (peer.pc.iceConnectionState === 'connected' || peer.pc.connectionState === 'connected')),
+        connected: Boolean(
+          peer.pc && (peer.pc.iceConnectionState === 'connected' || peer.pc.connectionState === 'connected')
+        ),
         hasVoicePc: Boolean(peer.pc),
         relayOnly: peer.relayOnly,
         distance: peer.distance,
@@ -1104,7 +1142,12 @@
       const rig = (detail && detail.rig) || (room && typeof room.rig === 'function' ? room.rig(id) : null) || null;
       const peer = this._ensurePeer(id, rig);
 
-      if (this._blocked.has(id) && room && typeof room.setBlocked === 'function' && (!room.isBlocked || !room.isBlocked(id))) {
+      if (
+        this._blocked.has(id) &&
+        room &&
+        typeof room.setBlocked === 'function' &&
+        (!room.isBlocked || !room.isBlocked(id))
+      ) {
         room.setBlocked(id, true);
       } else if (room && typeof room.isBlocked === 'function' && room.isBlocked(id)) {
         this._blocked.add(id);
@@ -1167,7 +1210,8 @@
       if (!msg) return;
 
       const room = this._getRoom();
-      const peer = this._peers.get(id) || this._ensurePeer(id, room && typeof room.rig === 'function' ? room.rig(id) : null);
+      const peer =
+        this._peers.get(id) || this._ensurePeer(id, room && typeof room.rig === 'function' ? room.rig(id) : null);
 
       if (msg.t === 'bye') {
         this._cleanupPeerVoice(peer, false);
@@ -1357,7 +1401,6 @@
           this._sendOffer(peer);
         }
       } else {
-
         const resolved = resolveLocalRtcConfig(peer.id, this._isRoomRelayRequired());
         if (!resolved.ok) {
           this._lastError = 'Voice unavailable (' + resolved.reason + ').';
@@ -1390,13 +1433,14 @@
       const self = this;
       pc.onicecandidate = function (ev) {
         if (peer.pc !== pc || self.isBlocked(peer.id) || !self.isVoiceActive()) return;
-        const cand = ev && ev.candidate
-          ? {
-              candidate: String(ev.candidate.candidate || ''),
-              sdpMid: ev.candidate.sdpMid == null ? null : String(ev.candidate.sdpMid),
-              sdpMLineIndex: ev.candidate.sdpMLineIndex == null ? null : ev.candidate.sdpMLineIndex
-            }
-          : null;
+        const cand =
+          ev && ev.candidate
+            ? {
+                candidate: String(ev.candidate.candidate || ''),
+                sdpMid: ev.candidate.sdpMid == null ? null : String(ev.candidate.sdpMid),
+                sdpMLineIndex: ev.candidate.sdpMLineIndex == null ? null : ev.candidate.sdpMLineIndex
+              }
+            : null;
         if (cand) {
           if (utf8ByteLength(cand.candidate) > MAX_CANDIDATE_BYTES) return;
           if (peer.relayOnly && !isRelayCandidateString(cand.candidate)) return;
@@ -1410,7 +1454,13 @@
         if (!track || track.kind !== 'audio') return;
         const stream =
           (ev.streams && ev.streams[0]) ||
-          (typeof root.MediaStream === 'function' ? new root.MediaStream([track]) : { getAudioTracks: function () { return [track]; } });
+          (typeof root.MediaStream === 'function'
+            ? new root.MediaStream([track])
+            : {
+                getAudioTracks: function () {
+                  return [track];
+                }
+              });
         self._attachRemoteAudio(peer, stream);
       };
 
@@ -1434,7 +1484,10 @@
       const list = pc.getTransceivers();
       for (let i = 0; i < list.length; i++) {
         const t = list[i];
-        const kind = (t.sender && t.sender.track && t.sender.track.kind) || (t.receiver && t.receiver.track && t.receiver.track.kind) || t.kind;
+        const kind =
+          (t.sender && t.sender.track && t.sender.track.kind) ||
+          (t.receiver && t.receiver.track && t.receiver.track.kind) ||
+          t.kind;
         if (!kind || kind === 'audio') return t;
       }
       return null;
@@ -1484,7 +1537,9 @@
       if (!pc) return;
       const tx = this._getAudioTransceiver(pc);
       if (tx && tx.sender && typeof tx.sender.replaceTrack === 'function') {
-        try { tx.sender.replaceTrack(null); } catch (_e) {}
+        try {
+          tx.sender.replaceTrack(null);
+        } catch (_e) {}
         if (tx.direction === 'sendrecv' || tx.direction === 'sendonly') {
           tx.direction = 'recvonly';
         }
@@ -1492,7 +1547,9 @@
         const senders = pc.getSenders();
         for (let i = 0; i < senders.length; i++) {
           if (senders[i] && typeof senders[i].replaceTrack === 'function') {
-            try { senders[i].replaceTrack(null); } catch (_e) {}
+            try {
+              senders[i].replaceTrack(null);
+            } catch (_e) {}
           }
         }
       }
@@ -1504,9 +1561,12 @@
       peer.makingOffer = true;
 
       const self = this;
-      const offerOpts = typeof pc.addTransceiver === 'function' ? undefined : { offerToReceiveAudio: true, offerToReceiveVideo: false };
+      const offerOpts =
+        typeof pc.addTransceiver === 'function' ? undefined : { offerToReceiveAudio: true, offerToReceiveVideo: false };
       Promise.resolve()
-        .then(function () { return pc.createOffer(offerOpts); })
+        .then(function () {
+          return pc.createOffer(offerOpts);
+        })
         .then(function (offer) {
           if (peer.pc !== pc || self.isBlocked(peer.id) || !self.isVoiceActive()) return;
           if (!offer || !isValidAudioSdp(offer.sdp)) return;
@@ -1517,7 +1577,9 @@
           });
         })
         .catch(function () {})
-        .then(function () { peer.makingOffer = false; });
+        .then(function () {
+          peer.makingOffer = false;
+        });
     },
 
     _handleVoiceSignal: function (peer, msg) {
@@ -1525,9 +1587,17 @@
       if (msg.t === 'ready') {
         if (!this._isPoliteWith(peer.id)) {
           if (peer.pc) {
-            if (peer.pc.signalingState === 'have-local-offer' && peer.pc.localDescription && isValidAudioSdp(peer.pc.localDescription.sdp)) {
+            if (
+              peer.pc.signalingState === 'have-local-offer' &&
+              peer.pc.localDescription &&
+              isValidAudioSdp(peer.pc.localDescription.sdp)
+            ) {
               this._sendSignal(peer, { t: 'offer', sdp: peer.pc.localDescription.sdp });
-            } else if (peer.pc.signalingState === 'closed' || peer.pc.connectionState === 'failed' || peer.pc.iceConnectionState === 'failed') {
+            } else if (
+              peer.pc.signalingState === 'closed' ||
+              peer.pc.connectionState === 'failed' ||
+              peer.pc.iceConnectionState === 'failed'
+            ) {
               this._cleanupPeerVoice(peer, false);
             }
           }
@@ -1560,7 +1630,9 @@
           .then(function () {
             if (peer.pc !== pc || self.isBlocked(peer.id) || !self.isVoiceActive()) return;
             self._attachLocalTrackToPeer(peer, false);
-            return self._drainPendingIce(peer).then(function () { return pc.createAnswer(); });
+            return self._drainPendingIce(peer).then(function () {
+              return pc.createAnswer();
+            });
           })
           .then(function (answer) {
             if (!answer || peer.pc !== pc || self.isBlocked(peer.id) || !self.isVoiceActive()) return;
@@ -1578,7 +1650,9 @@
       if (msg.t === 'answer') {
         if (pc.signalingState !== 'have-local-offer') return;
         Promise.resolve()
-          .then(function () { return pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp }); })
+          .then(function () {
+            return pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+          })
           .then(function () {
             if (peer.pc !== pc) return;
             return self._drainPendingIce(peer);
@@ -1606,9 +1680,11 @@
         return Promise.resolve();
       }
       const list = peer.pendingIce.splice(0, peer.pendingIce.length);
-      return Promise.all(list.map(function (c) {
-        return Promise.resolve(pc.addIceCandidate(c)).catch(function () {});
-      }));
+      return Promise.all(
+        list.map(function (c) {
+          return Promise.resolve(pc.addIceCandidate(c)).catch(function () {});
+        })
+      );
     },
 
     _sendSignal: function (peer, payload) {
@@ -1666,7 +1742,9 @@
       if (sendBye && peer.pc && !this.isBlocked(peer.id)) {
         const room = this._getRoom();
         if (room && typeof room.send === 'function') {
-          try { room.send(peer.id, 'voice', { t: 'bye' }); } catch (_e) {}
+          try {
+            room.send(peer.id, 'voice', { t: 'bye' });
+          } catch (_e) {}
         }
       }
       peer.outbox.length = 0;
@@ -1683,7 +1761,9 @@
         pc.ontrack = null;
         pc.oniceconnectionstatechange = null;
         pc.onconnectionstatechange = null;
-        try { pc.close(); } catch (_e) {}
+        try {
+          pc.close();
+        } catch (_e) {}
       }
       this._destroyPeerAudio(peer);
     },
@@ -1702,7 +1782,9 @@
       this._localStream = null;
       this._teardownAllVoiceConnections(sendBye);
       if (this._audioCtx && typeof this._audioCtx.close === 'function') {
-        try { this._audioCtx.close(); } catch (_e) {}
+        try {
+          this._audioCtx.close();
+        } catch (_e) {}
       }
       this._audioCtx = null;
     },
@@ -1755,14 +1837,18 @@
         if (!track) continue;
         if (track._awOnEnded) {
           if (typeof track.removeEventListener === 'function') {
-            try { track.removeEventListener('ended', track._awOnEnded); } catch (_e) {}
+            try {
+              track.removeEventListener('ended', track._awOnEnded);
+            } catch (_e) {}
           } else if (track.onended === track._awOnEnded) {
             track.onended = null;
           }
           track._awOnEnded = null;
         }
         if (typeof track.stop === 'function') {
-          try { track.stop(); } catch (_e) {}
+          try {
+            track.stop();
+          } catch (_e) {}
         }
       }
     },
@@ -1888,7 +1974,11 @@
       const listener = this._audioCtx && this._audioCtx.listener;
       if (!listener) return;
 
-      setAudioParam(listener.positionX, this._camPos.x, listener, 'setPosition', [this._camPos.x, this._camPos.y, this._camPos.z]);
+      setAudioParam(listener.positionX, this._camPos.x, listener, 'setPosition', [
+        this._camPos.x,
+        this._camPos.y,
+        this._camPos.z
+      ]);
       setAudioParam(listener.positionY, this._camPos.y, null, null, null);
       setAudioParam(listener.positionZ, this._camPos.z, null, null, null);
 
@@ -1897,8 +1987,12 @@
         this._camDir.set(0, 0, -1).applyQuaternion(this._camQuat).normalize();
         this._camUp.set(0, 1, 0).applyQuaternion(this._camQuat).normalize();
         setAudioParam(listener.forwardX, this._camDir.x, listener, 'setOrientation', [
-          this._camDir.x, this._camDir.y, this._camDir.z,
-          this._camUp.x, this._camUp.y, this._camUp.z
+          this._camDir.x,
+          this._camDir.y,
+          this._camDir.z,
+          this._camUp.x,
+          this._camUp.y,
+          this._camUp.z
         ]);
         setAudioParam(listener.forwardY, this._camDir.y, null, null, null);
         setAudioParam(listener.forwardZ, this._camDir.z, null, null, null);
@@ -1910,7 +2004,12 @@
 
     _setupPeerAudioGraph: function (peer, stream, existingCtx) {
       const ctx = existingCtx || this._ensureAudioContext();
-      if (!ctx || typeof ctx.createMediaStreamSource !== 'function' || typeof ctx.createPanner !== 'function' || typeof ctx.createGain !== 'function') {
+      if (
+        !ctx ||
+        typeof ctx.createMediaStreamSource !== 'function' ||
+        typeof ctx.createPanner !== 'function' ||
+        typeof ctx.createGain !== 'function'
+      ) {
         return;
       }
       if (peer.sourceNode) return;
@@ -1958,7 +2057,9 @@
           peer.audioEl = el;
           if (typeof el.play === 'function') {
             Promise.resolve()
-              .then(function () { return el.play(); })
+              .then(function () {
+                return el.play();
+              })
               .then(function () {
                 if (peer.audioEl !== el) return;
                 peer.audioPlayBlocked = false;
@@ -1997,20 +2098,30 @@
 
     _destroyPeerAudio: function (peer) {
       if (peer.sourceNode && typeof peer.sourceNode.disconnect === 'function') {
-        try { peer.sourceNode.disconnect(); } catch (_e) {}
+        try {
+          peer.sourceNode.disconnect();
+        } catch (_e) {}
       }
       if (peer.panner && typeof peer.panner.disconnect === 'function') {
-        try { peer.panner.disconnect(); } catch (_e) {}
+        try {
+          peer.panner.disconnect();
+        } catch (_e) {}
       }
       if (peer.gainNode && typeof peer.gainNode.disconnect === 'function') {
-        try { peer.gainNode.disconnect(); } catch (_e) {}
+        try {
+          peer.gainNode.disconnect();
+        } catch (_e) {}
       }
       if (peer.lipSync) {
         if (peer.lipSync.ownedSource && typeof peer.lipSync.ownedSource.disconnect === 'function') {
-          try { peer.lipSync.ownedSource.disconnect(); } catch (_e) {}
+          try {
+            peer.lipSync.ownedSource.disconnect();
+          } catch (_e) {}
         }
         if (peer.lipSync.analyser && typeof peer.lipSync.analyser.disconnect === 'function') {
-          try { peer.lipSync.analyser.disconnect(); } catch (_e) {}
+          try {
+            peer.lipSync.analyser.disconnect();
+          } catch (_e) {}
         }
         applyVisemesToRig(peer.rig, ZERO_VISEMES);
         peer.lipSync = null;
@@ -2030,7 +2141,6 @@
       peer.audioPlayBlocked = false;
       peer.remoteStream = null;
     },
-
 
     _getLocalRig: function () {
       if (root.document && typeof root.document.getElementById === 'function') {
@@ -2067,10 +2177,14 @@
     _detachLocalLipSync: function () {
       if (this._localLipSync) {
         if (this._localLipSync.ownedSource && typeof this._localLipSync.ownedSource.disconnect === 'function') {
-          try { this._localLipSync.ownedSource.disconnect(); } catch (_e) {}
+          try {
+            this._localLipSync.ownedSource.disconnect();
+          } catch (_e) {}
         }
         if (this._localLipSync.analyser && typeof this._localLipSync.analyser.disconnect === 'function') {
-          try { this._localLipSync.analyser.disconnect(); } catch (_e) {}
+          try {
+            this._localLipSync.analyser.disconnect();
+          } catch (_e) {}
         }
         this._localLipSync = null;
       }
@@ -2095,10 +2209,14 @@
       if (!peer) return false;
       if (peer.lipSync) {
         if (peer.lipSync.ownedSource && typeof peer.lipSync.ownedSource.disconnect === 'function') {
-          try { peer.lipSync.ownedSource.disconnect(); } catch (_e) {}
+          try {
+            peer.lipSync.ownedSource.disconnect();
+          } catch (_e) {}
         }
         if (peer.lipSync.analyser && typeof peer.lipSync.analyser.disconnect === 'function') {
-          try { peer.lipSync.analyser.disconnect(); } catch (_e) {}
+          try {
+            peer.lipSync.analyser.disconnect();
+          } catch (_e) {}
         }
         peer.lipSync = null;
         peer.lipSyncCtx = null;
@@ -2133,14 +2251,15 @@
 
     getPeerLipSyncLevel: function (peerId) {
       const peer = typeof peerId === 'string' ? this._peers.get(peerId) : null;
-      return (peer && peer.lipSync) ? peer.lipSync.level : 0;
+      return peer && peer.lipSync ? peer.lipSync.level : 0;
     },
 
     _stepLipSync: function (now) {
       if (now - this._lastLipSyncAt < LIPSYNC_INTERVAL_MS) return;
-      const dt = this._lastLipSyncAt > 0
-        ? Math.min(0.25, Math.max(0.01, (now - this._lastLipSyncAt) / 1000))
-        : (LIPSYNC_INTERVAL_MS / 1000);
+      const dt =
+        this._lastLipSyncAt > 0
+          ? Math.min(0.25, Math.max(0.01, (now - this._lastLipSyncAt) / 1000))
+          : LIPSYNC_INTERVAL_MS / 1000;
       this._lastLipSyncAt = now;
 
       if (this._localLipSync) {
@@ -2254,8 +2373,12 @@
       if (this._micMode !== 'ptt' || !this._micEnabled) return;
       this.setPttActive(true);
     },
-    _onXrPttUp: function () { this.setPttActive(false); },
-    _onWindowBlur: function () { this.setPttActive(false); },
+    _onXrPttUp: function () {
+      this.setPttActive(false);
+    },
+    _onWindowBlur: function () {
+      this.setPttActive(false);
+    },
     _onEnterVr: function () {
       this._refreshMenu(false);
       if (this._listenEnabled) this._onPlaybackGesture();
@@ -2267,7 +2390,9 @@
     _onVisibilityChange: function () {
       if (root.document && root.document.hidden) this.setPttActive(false);
     },
-    _onPageHide: function () { this._shutdownVoice(true); },
+    _onPageHide: function () {
+      this._shutdownVoice(true);
+    },
 
     _getMenu: function () {
       return (this.el && this.el.components && this.el.components['aw-menu']) || null;
@@ -2286,7 +2411,9 @@
         id: 'people',
         title: 'People',
         order: 20,
-        getItems: function () { return self._buildPeoplePanelItems(); }
+        getItems: function () {
+          return self._buildPeoplePanelItems();
+        }
       });
       if (ok) this._menuRegistered = true;
     },
@@ -2312,9 +2439,10 @@
     _resolvePeerPresentation: function (pid, peer, index) {
       const identity = this._getIdentity();
       const info = identity && typeof identity.getPeer === 'function' ? identity.getPeer(pid) : null;
-      const resolvedName = identity && typeof identity.getPeerDisplayName === 'function'
-        ? identity.getPeerDisplayName(pid)
-        : (info && info.displayName) || null;
+      const resolvedName =
+        identity && typeof identity.getPeerDisplayName === 'function'
+          ? identity.getPeerDisplayName(pid)
+          : (info && info.displayName) || null;
       const profile = info && info.profile && info.profile.verified ? info.profile : null;
 
       if (resolvedName) {
@@ -2395,14 +2523,18 @@
             id: 'peer-hear-voice',
             label: 'Hear voice',
             value: !this.isMuted(pid),
-            onChange: function (v) { self.setMuted(pid, !v); }
+            onChange: function (v) {
+              self.setMuted(pid, !v);
+            }
           },
           {
             type: 'toggle',
             id: 'peer-show-avatar',
             label: 'Show avatar',
             value: !this.isAvatarHidden(pid),
-            onChange: function (v) { self.setAvatarHidden(pid, !v); }
+            onChange: function (v) {
+              self.setAvatarHidden(pid, !v);
+            }
           },
           {
             type: 'toggle',
@@ -2410,7 +2542,9 @@
             label: 'Block person',
             variant: 'danger',
             value: this.isBlocked(pid),
-            onChange: function (v) { self.setBlocked(pid, v); }
+            onChange: function (v) {
+              self.setBlocked(pid, v);
+            }
           }
         );
         return detailItems;
@@ -2426,7 +2560,9 @@
           id: 'voice-listen',
           label: 'Hear others',
           value: this._listenEnabled,
-          onChange: function (v) { self.setListenEnabled(v); }
+          onChange: function (v) {
+            self.setListenEnabled(v);
+          }
         }
       ];
 
@@ -2436,7 +2572,9 @@
           id: 'voice-resume-audio',
           label: 'Audio paused — select to hear others',
           primary: true,
-          onClick: function () { self.resumePlayback(); }
+          onClick: function () {
+            self.resumePlayback();
+          }
         });
       }
 
@@ -2457,7 +2595,7 @@
       };
       if (micSubtitle) {
         micItem.subtitle = micSubtitle;
-        micItem.subtitleTone = transmitting ? 'success' : (this._micPendingMode ? 'info' : 'muted');
+        micItem.subtitleTone = transmitting ? 'success' : this._micPendingMode ? 'info' : 'muted';
       }
 
       items.push(
@@ -2467,7 +2605,9 @@
           id: 'safety-space',
           label: 'Personal space',
           value: this._personalSpaceEnabled,
-          onChange: function (v) { self.setPersonalSpaceEnabled(v); }
+          onChange: function (v) {
+            self.setPersonalSpaceEnabled(v);
+          }
         },
         {
           type: 'segmented',
@@ -2479,7 +2619,9 @@
             { value: 'fallback', label: 'Default' },
             { value: 'hidden', label: 'Hidden' }
           ],
-          onChange: function (mode) { self.setAvatarFilter(mode); }
+          onChange: function (mode) {
+            self.setAvatarFilter(mode);
+          }
         }
       );
 
@@ -2520,7 +2662,7 @@
         return transmitting ? 'Live' : '';
       }
       if (this._micMode === 'ptt') {
-        return transmitting ? ('Live · ' + pttControl) : pttControl;
+        return transmitting ? 'Live · ' + pttControl : pttControl;
       }
       return '';
     },

@@ -14,27 +14,14 @@
       "manifestUrl": "https://greenhouse.a-worlds.org/world.json",
       "author": "arteeh",
       "icon": "https://greenhouse.a-worlds.org/favicons/island-192.png",
-      "capabilities": [
-        "vr",
-        "desktop",
-        "mobile",
-        "controls",
-        "avatar",
-        "menu",
-        "portals",
-        "presence"
-      ],
+      "capabilities": ["vr", "desktop", "mobile", "controls", "avatar", "menu", "portals", "presence"],
       "compatibility": {
         "menu": "1.0",
         "avatar": "1.0",
         "portals": "1.0",
         "controls": "1.0"
       },
-      "tags": [
-        "greenhouse",
-        "garden",
-        "social"
-      ]
+      "tags": ["greenhouse", "garden", "social"]
     },
     {
       "manifestVersion": "1.0",
@@ -44,26 +31,14 @@
       "manifestUrl": "https://arteeh.com/world.json",
       "author": "arteeh",
       "icon": "https://arteeh.com/favicons/icon-192.png",
-      "capabilities": [
-        "vr",
-        "desktop",
-        "mobile",
-        "controls",
-        "avatar",
-        "menu",
-        "portals",
-        "presence"
-      ],
+      "capabilities": ["vr", "desktop", "mobile", "controls", "avatar", "menu", "portals", "presence"],
       "compatibility": {
         "menu": "1.0",
         "avatar": "1.0",
         "portals": "1.0",
         "controls": "1.0"
       },
-      "tags": [
-        "hub",
-        "orbit"
-      ]
+      "tags": ["hub", "orbit"]
     },
     {
       "manifestVersion": "1.0",
@@ -71,18 +46,11 @@
       "description": "Demonstrates a menu major-version mismatch warning while keeping the direct HTTPS link openable.",
       "url": "https://arteeh.com/#menu-v2-example",
       "author": "Compatibility Fixture",
-      "capabilities": [
-        "vr",
-        "desktop",
-        "menu"
-      ],
+      "capabilities": ["vr", "desktop", "menu"],
       "compatibility": {
         "menu": "2.0"
       },
-      "tags": [
-        "fixture",
-        "version-mismatch"
-      ]
+      "tags": ["fixture", "version-mismatch"]
     },
     {
       "manifestVersion": "2.0",
@@ -90,18 +58,11 @@
       "description": "Demonstrates an unknown manifest major version without blocking direct travel.",
       "url": "https://greenhouse.a-worlds.org/#manifest-v2-example",
       "author": "Compatibility Fixture",
-      "capabilities": [
-        "vr",
-        "desktop",
-        "portals"
-      ],
+      "capabilities": ["vr", "desktop", "portals"],
       "compatibility": {
         "menu": "1.0"
       },
-      "tags": [
-        "fixture",
-        "version-mismatch"
-      ]
+      "tags": ["fixture", "version-mismatch"]
     },
     {
       "name": "Incomplete Entry Fixture (Missing Compatibility)",
@@ -113,9 +74,7 @@
       "name": "Rejected Unsafe Link Fixture",
       "description": "Demonstrates that unsafe schemes (javascript:) are never rendered as clickable links.",
       "url": "javascript:alert(1)",
-      "capabilities": [
-        "vr"
-      ],
+      "capabilities": ["vr"],
       "compatibility": {
         "menu": "1.0"
       }

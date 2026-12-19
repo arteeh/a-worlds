@@ -317,7 +317,10 @@
 
   function sanitizeTitle(raw, fallback) {
     let str = typeof raw === 'string' ? raw : '';
-    str = str.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    str = str
+      .replace(/[\p{Cc}]+/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
     if (str.length > MAX_TITLE_LENGTH) {
       str = str.slice(0, MAX_TITLE_LENGTH).trim();
     }
@@ -382,9 +385,8 @@
   function formatDisplayUrl(site) {
     try {
       const parsed = new URL(site.url);
-      const suffix = parsed.pathname === '/' && !parsed.search && !parsed.hash
-        ? ''
-        : parsed.pathname + parsed.search + parsed.hash;
+      const suffix =
+        parsed.pathname === '/' && !parsed.search && !parsed.hash ? '' : parsed.pathname + parsed.search + parsed.hash;
       return parsed.origin + suffix;
     } catch (_err) {
       return site.origin || site.url;
@@ -415,9 +417,12 @@
     let available = false;
 
     try {
-      if (win && win.localStorage &&
-          typeof win.localStorage.getItem === 'function' &&
-          typeof win.localStorage.setItem === 'function') {
+      if (
+        win &&
+        win.localStorage &&
+        typeof win.localStorage.getItem === 'function' &&
+        typeof win.localStorage.setItem === 'function'
+      ) {
         storageObj = win.localStorage;
         storageObj.getItem(key);
         available = true;
@@ -542,9 +547,12 @@
     const shift = typeof yShift === 'number' && isFinite(yShift) ? yShift : 0;
     const horiz = Math.sqrt(fx * fx + fz * fz);
     const pitchRad = Math.atan2(fy, horiz);
-    const yawRad = horiz > 1e-5
-      ? Math.atan2(-fx, -fz)
-      : (typeof fallbackYawRad === 'number' && isFinite(fallbackYawRad) ? fallbackYawRad : 0);
+    const yawRad =
+      horiz > 1e-5
+        ? Math.atan2(-fx, -fz)
+        : typeof fallbackYawRad === 'number' && isFinite(fallbackYawRad)
+          ? fallbackYawRad
+          : 0;
     const upX = Math.sin(pitchRad) * Math.sin(yawRad);
     const upY = Math.cos(pitchRad);
     const upZ = Math.sin(pitchRad) * Math.cos(yawRad);
@@ -591,7 +599,8 @@
       return null;
     }
     const left = typeof clipRect.left === 'number' ? Math.max(region.x, clipRect.left) : region.x;
-    const right = typeof clipRect.right === 'number' ? Math.min(region.x + region.w, clipRect.right) : (region.x + region.w);
+    const right =
+      typeof clipRect.right === 'number' ? Math.min(region.x + region.w, clipRect.right) : region.x + region.w;
     if (right <= left) {
       return null;
     }
@@ -611,15 +620,13 @@
     if (opts.inXr) {
       return { scale: 1, yShift: 0 };
     }
-    const dist = typeof opts.distance === 'number' && isFinite(opts.distance) && opts.distance > 0.2
-      ? opts.distance
-      : 1.5;
-    const fovDeg = typeof opts.fovDeg === 'number' && isFinite(opts.fovDeg) && opts.fovDeg > 10 && opts.fovDeg < 160
-      ? opts.fovDeg
-      : 80;
-    const aspect = typeof opts.aspect === 'number' && isFinite(opts.aspect) && opts.aspect > 0.2
-      ? opts.aspect
-      : 1.333;
+    const dist =
+      typeof opts.distance === 'number' && isFinite(opts.distance) && opts.distance > 0.2 ? opts.distance : 1.5;
+    const fovDeg =
+      typeof opts.fovDeg === 'number' && isFinite(opts.fovDeg) && opts.fovDeg > 10 && opts.fovDeg < 160
+        ? opts.fovDeg
+        : 80;
+    const aspect = typeof opts.aspect === 'number' && isFinite(opts.aspect) && opts.aspect > 0.2 ? opts.aspect : 1.333;
 
     const visH = 2 * dist * Math.tan((fovDeg * Math.PI) / 360);
     const visW = visH * aspect;
@@ -627,7 +634,7 @@
     const widthFill = aspect < 0.85 ? 0.94 : 0.84;
     const heightFill = opts.keyboardActive ? 0.84 : 0.78;
     const kbHeight = opts.width * (KB_CANVAS_H / KB_CANVAS_W);
-    const totalH = opts.keyboardActive ? (opts.height + KB_GAP_M + kbHeight) : opts.height;
+    const totalH = opts.keyboardActive ? opts.height + KB_GAP_M + kbHeight : opts.height;
 
     const scaleW = (visW * widthFill) / opts.width;
     const scaleH = (visH * heightFill) / totalH;
@@ -637,7 +644,7 @@
     }
     scale = Math.max(0.25, Math.min(2.4, scale));
 
-    const yShift = opts.keyboardActive ? ((kbHeight + KB_GAP_M) * 0.45 * scale) : 0;
+    const yShift = opts.keyboardActive ? (kbHeight + KB_GAP_M) * 0.45 * scale : 0;
     return { scale, yShift };
   }
 
@@ -869,7 +876,7 @@
     let current = '';
     for (let i = 0; i < words.length; i++) {
       const word = words[i];
-      const candidate = current ? (current + ' ' + word) : word;
+      const candidate = current ? current + ' ' + word : word;
       if (measureTextWidth(ctx, candidate) <= maxWidth || !current) {
         current = candidate;
       } else {
@@ -921,7 +928,9 @@
     if (!Array.isArray(slots) || slots.length === 0 || totalCount <= 1) {
       return fallbackIndex;
     }
-    const sorted = slots.slice().sort(function (a, b) { return a.index - b.index; });
+    const sorted = slots.slice().sort(function (a, b) {
+      return a.index - b.index;
+    });
     for (let i = 0; i < sorted.length; i++) {
       const mid = sorted[i].y + sorted[i].h / 2;
       if (dragCenterY < mid) {
@@ -1172,7 +1181,11 @@
 
     tick: function () {
       if (!this.isOpen) {
-        if (this._isInXr() && this.data.showButton && (!this._vrHintEl || !this._vrHintParent || !this._vrHintParent.parentNode)) {
+        if (
+          this._isInXr() &&
+          this.data.showButton &&
+          (!this._vrHintEl || !this._vrHintParent || !this._vrHintParent.parentNode)
+        ) {
           const now = Date.now();
           if (now - this._vrHintLastCheck >= 250) {
             this._vrHintLastCheck = now;
@@ -1275,14 +1288,16 @@
           { type: 'text', text: url, tone: 'info' },
           { type: 'text', text: 'It keeps your avatars, saved sites, settings and account across worlds.' }
         ],
-        actions: [{
-          id: 'extension-install-close',
-          label: 'Close',
-          variant: 'primary',
-          onClick: function () {
-            self.closeModal('close');
+        actions: [
+          {
+            id: 'extension-install-close',
+            label: 'Close',
+            variant: 'primary',
+            onClick: function () {
+              self.closeModal('close');
+            }
           }
-        }]
+        ]
       });
       return false;
     },
@@ -1346,7 +1361,10 @@
       let btnW = 0;
       if (hasAction) {
         ctx.font = '600 19px ' + this._theme.fonts.sans;
-        btnW = Math.max(150, Math.min(Math.round(w * 0.42), Math.ceil(measureTextWidth(ctx, String(item.actionLabel))) + 44));
+        btnW = Math.max(
+          150,
+          Math.min(Math.round(w * 0.42), Math.ceil(measureTextWidth(ctx, String(item.actionLabel))) + 44)
+        );
       }
       const textX = 30;
       const textW = Math.max(120, w - textX - 18 - (hasAction ? btnW + 18 : 0));
@@ -1420,7 +1438,13 @@
         ctx.font = '400 19px ' + this._theme.fonts.sans;
         aboutLines = wrapTextLines(ctx, item.about, aboutW, 3);
       }
-      const links = Array.isArray(item.links) ? item.links.filter(function (l) { return typeof l === 'string' && l; }).slice(0, 3) : [];
+      const links = Array.isArray(item.links)
+        ? item.links
+            .filter(function (l) {
+              return typeof l === 'string' && l;
+            })
+            .slice(0, 3)
+        : [];
       const infoTop = PROFILE_BANNER_H + PROFILE_AVATAR_D / 2 + 20;
       let h = infoTop;
       if (aboutLines.length > 0) {
@@ -1469,7 +1493,13 @@
         ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
         for (let i = 0; i < 6; i++) {
           ctx.beginPath();
-          ctx.arc(x + w * (0.15 + i * 0.16), y + PROFILE_BANNER_H * (i % 2 === 0 ? 0.3 : 0.75), 34 + (i % 3) * 14, 0, Math.PI * 2);
+          ctx.arc(
+            x + w * (0.15 + i * 0.16),
+            y + PROFILE_BANNER_H * (i % 2 === 0 ? 0.3 : 0.75),
+            34 + (i % 3) * 14,
+            0,
+            Math.PI * 2
+          );
           ctx.fill();
         }
       }
@@ -1835,7 +1865,9 @@
         const link = global.document.querySelector('link[rel~="a-worlds"]');
         if (link && new URL(link.href).origin === here.origin) {
           const res = await global.fetch(link.href, {
-            credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+            credentials: 'omit',
+            redirect: 'error',
+            referrerPolicy: 'no-referrer',
             signal: global.AbortSignal.timeout(3500)
           });
           if (res.ok && Number(res.headers.get('Content-Length')) <= 32768) {
@@ -2101,21 +2133,11 @@
       this._backEl.setAttribute('data-aw-menu-back', '');
 
       if (THREE) {
-        this._mainMeshBundle = this._createPanelMesh(
-          this._mainCanvas,
-          this.data.width,
-          this.data.height,
-          900
-        );
+        this._mainMeshBundle = this._createPanelMesh(this._mainCanvas, this.data.width, this.data.height, 900);
         this._mainEl.setObject3D('mesh', this._mainMeshBundle.mesh);
 
         const kbHeight = this.data.width * (KB_CANVAS_H / KB_CANVAS_W);
-        this._kbMeshBundle = this._createPanelMesh(
-          this._kbCanvas,
-          this.data.width,
-          kbHeight,
-          901
-        );
+        this._kbMeshBundle = this._createPanelMesh(this._kbCanvas, this.data.width, kbHeight, 901);
         this._kbEl.setObject3D('mesh', this._kbMeshBundle.mesh);
 
         const backGeo = new THREE.PlaneGeometry(this.data.width, this.data.height);
@@ -2354,9 +2376,10 @@
       const THREE = this._THREE;
       const camera = this.el && this.el.camera;
       const fit = this._computeCurrentFit();
-      const dist = typeof this.data.distance === 'number' && isFinite(this.data.distance) && this.data.distance > 0.2
-        ? this.data.distance
-        : 1.5;
+      const dist =
+        typeof this.data.distance === 'number' && isFinite(this.data.distance) && this.data.distance > 0.2
+          ? this.data.distance
+          : 1.5;
 
       let camPos = { x: 0, y: 1.6, z: 0 };
       let camForward = { x: 0, y: 0, z: -1 };
@@ -2416,7 +2439,11 @@
         if (this._rootEl.object3D.position && typeof this._rootEl.object3D.position.set === 'function') {
           this._rootEl.object3D.position.set(pos.x, pos.y, pos.z);
         }
-        if (camQuat && this._rootEl.object3D.quaternion && typeof this._rootEl.object3D.quaternion.copy === 'function') {
+        if (
+          camQuat &&
+          this._rootEl.object3D.quaternion &&
+          typeof this._rootEl.object3D.quaternion.copy === 'function'
+        ) {
           this._rootEl.object3D.quaternion.copy(camQuat);
         } else if (this._rootEl.object3D.rotation && typeof this._rootEl.object3D.rotation.set === 'function') {
           const deg2rad = Math.PI / 180;
@@ -2961,7 +2988,7 @@
         this._hudKeycapEl.style.display = showKeycap ? 'inline-flex' : 'none';
       }
       this._hudButton.style.padding = showKeycap ? '0 12px 0 15px' : '0 16px';
-      this._hudButton.setAttribute('aria-label', showKeycap ? ('Open menu (' + keyLabel + ')') : 'Open menu');
+      this._hudButton.setAttribute('aria-label', showKeycap ? 'Open menu (' + keyLabel + ')' : 'Open menu');
       this._hudButton.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
       this._hudButton.style.display = hidden ? 'none' : 'inline-flex';
       if (!hidden) {
@@ -3300,9 +3327,9 @@
 
     _getLocalAvatarEl: function () {
       const isExcluded = function (el) {
-        return typeof el.hasAttribute === 'function' && (
-          el.hasAttribute('data-aw-stand-proxy') ||
-          el.hasAttribute('data-aw-remote')
+        return (
+          typeof el.hasAttribute === 'function' &&
+          (el.hasAttribute('data-aw-stand-proxy') || el.hasAttribute('data-aw-remote'))
         );
       };
       const doc = global.document;
@@ -3313,7 +3340,9 @@
       if (this.el && typeof this.el.querySelector === 'function') {
         const rig = this.el.querySelector('#rig');
         if (rig && rig.components && rig.components['aw-avatar'] && !isExcluded(rig)) return rig;
-        const any = this.el.querySelector('[aw-avatar]:not([data-aw-stand-proxy]):not([data-aw-remote]):not([aw-person])');
+        const any = this.el.querySelector(
+          '[aw-avatar]:not([data-aw-stand-proxy]):not([data-aw-remote]):not([aw-person])'
+        );
         if (any && any.components && any.components['aw-avatar']) return any;
       }
       return null;
@@ -3396,7 +3425,7 @@
         { type: 'heading', text: 'Expressions' },
         {
           type: 'text',
-          text: activeName ? ('Active: ' + formatExpressionLabel(activeName)) : 'Active: Neutral',
+          text: activeName ? 'Active: ' + formatExpressionLabel(activeName) : 'Active: Neutral',
           tone: activeName ? 'accent' : 'muted'
         }
       ];
@@ -3420,7 +3449,9 @@
           id: 'expr-neutral',
           label: 'Neutral',
           variant: !activeName ? 'primary' : 'secondary',
-          onClick: function () { toggleExpression('neutral'); }
+          onClick: function () {
+            toggleExpression('neutral');
+          }
         }
       ];
 
@@ -3430,7 +3461,9 @@
           id: 'expr-' + preset.name,
           label: preset.label,
           variant: activeName === preset.name ? 'primary' : 'secondary',
-          onClick: function () { toggleExpression(preset.name); }
+          onClick: function () {
+            toggleExpression(preset.name);
+          }
         });
       }
       pushButtonRows(items, coreButtons, 3);
@@ -3444,7 +3477,9 @@
             id: 'expr-custom-' + k,
             label: formatExpressionLabel(customName) || customName,
             variant: activeName === customName ? 'primary' : 'secondary',
-            onClick: function () { toggleExpression(customName); }
+            onClick: function () {
+              toggleExpression(customName);
+            }
           });
         }
         pushButtonRows(items, customButtons, 3);
@@ -3653,11 +3688,18 @@
         };
         return;
       }
-      const pt = hit.target === 'main'
-        ? uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H)
-        : uvToCanvasPoint(hit.uv, KB_CANVAS_W, KB_CANVAS_H);
+      const pt =
+        hit.target === 'main'
+          ? uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H)
+          : uvToCanvasPoint(hit.uv, KB_CANVAS_W, KB_CANVAS_H);
       const region = this._regionAtUv(hit.target, hit.uv);
-      if (hit.target === 'main' && region && !region.disabled && region.action === 'custom-slider-track' && region.payload) {
+      if (
+        hit.target === 'main' &&
+        region &&
+        !region.disabled &&
+        region.action === 'custom-slider-track' &&
+        region.payload
+      ) {
         const sp = region.payload;
         const nextVal = computeSliderValueFromX(pt.x, sp.trackX, sp.trackW, sp.min, sp.max, sp.step);
         this._sliderDrag = {
@@ -3687,7 +3729,14 @@
         return;
       }
 
-      if (hit.target === 'main' && region && !region.disabled && region.action === 'custom-sortable-drag' && region.payload && region.payload.count > 1) {
+      if (
+        hit.target === 'main' &&
+        region &&
+        !region.disabled &&
+        region.action === 'custom-sortable-drag' &&
+        region.payload &&
+        region.payload.count > 1
+      ) {
         const dp = region.payload;
         this._sortableDrag = {
           listId: dp.listId,
@@ -3752,8 +3801,9 @@
           if (hit && hit.target === 'main') {
             nextX = uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H).x;
           } else if (typeof evt.clientX === 'number' && evt.clientX !== sd.lastClientX) {
-            const rect = this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
-            const scaleX = rect && rect.width > 0 ? (MAIN_CANVAS_W / (rect.width * 0.84)) : 1;
+            const rect =
+              this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
+            const scaleX = rect && rect.width > 0 ? MAIN_CANVAS_W / (rect.width * 0.84) : 1;
             nextX = sd.lastCanvasX + (evt.clientX - sd.lastClientX) * scaleX;
           }
           sd.lastClientX = evt.clientX;
@@ -3778,8 +3828,9 @@
           if (hit && hit.target === 'main') {
             nextY = uvToCanvasPoint(hit.uv, MAIN_CANVAS_W, MAIN_CANVAS_H).y;
           } else if (typeof evt.clientY === 'number' && evt.clientY !== dd.lastClientY) {
-            const rect = this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
-            const scaleY = rect && rect.height > 0 ? (MAIN_CANVAS_H / (rect.height * 0.78)) : 1;
+            const rect =
+              this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
+            const scaleY = rect && rect.height > 0 ? MAIN_CANVAS_H / (rect.height * 0.78) : 1;
             nextY = dd.currentCanvasY + (evt.clientY - dd.lastClientY) * scaleY;
           }
           dd.lastClientY = evt.clientY;
@@ -3830,8 +3881,9 @@
               }
             }
             if (deltaCanvasY === 0 && typeof evt.clientY === 'number' && evt.clientY !== down.lastClientY) {
-              const rect = this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
-              const scaleY = rect && rect.height > 0 ? (MAIN_CANVAS_H / (rect.height * 0.78)) : 1;
+              const rect =
+                this._canvas && this._canvas.getBoundingClientRect ? this._canvas.getBoundingClientRect() : null;
+              const scaleY = rect && rect.height > 0 ? MAIN_CANVAS_H / (rect.height * 0.78) : 1;
               deltaCanvasY = (down.lastClientY - evt.clientY) * scaleY;
             }
             down.lastClientY = evt.clientY;
@@ -3995,8 +4047,12 @@
       if (fallbackUv) {
         return fallbackUv;
       }
-      if (preferredRcEl && preferredRcEl.components && preferredRcEl.components.raycaster &&
-          typeof preferredRcEl.components.raycaster.getIntersection === 'function') {
+      if (
+        preferredRcEl &&
+        preferredRcEl.components &&
+        preferredRcEl.components.raycaster &&
+        typeof preferredRcEl.components.raycaster.getIntersection === 'function'
+      ) {
         const direct = preferredRcEl.components.raycaster.getIntersection(this._mainEl);
         if (direct && direct.uv) {
           return direct.uv;
@@ -4005,8 +4061,13 @@
       let found = null;
       const mainEl = this._mainEl;
       this._activeRaycasters.main.forEach(function (rcEl) {
-        if (!found && rcEl && rcEl.components && rcEl.components.raycaster &&
-            typeof rcEl.components.raycaster.getIntersection === 'function') {
+        if (
+          !found &&
+          rcEl &&
+          rcEl.components &&
+          rcEl.components.raycaster &&
+          typeof rcEl.components.raycaster.getIntersection === 'function'
+        ) {
           const inter = rcEl.components.raycaster.getIntersection(mainEl);
           if (inter && inter.uv) {
             found = inter.uv;
@@ -4055,7 +4116,13 @@
         this._renderMain();
         return;
       }
-      if (region && !region.disabled && region.action === 'custom-sortable-drag' && region.payload && region.payload.count > 1) {
+      if (
+        region &&
+        !region.disabled &&
+        region.action === 'custom-sortable-drag' &&
+        region.payload &&
+        region.payload.count > 1
+      ) {
         const dp = region.payload;
         this._sortableDrag = {
           listId: dp.listId,
@@ -4205,8 +4272,12 @@
         if (!uv) {
           const planeEl = target === 'main' ? self._mainEl : self._kbEl;
           self._activeRaycasters[target].forEach(function (rcEl) {
-            if (!uv && rcEl.components && rcEl.components.raycaster &&
-                typeof rcEl.components.raycaster.getIntersection === 'function') {
+            if (
+              !uv &&
+              rcEl.components &&
+              rcEl.components.raycaster &&
+              typeof rcEl.components.raycaster.getIntersection === 'function'
+            ) {
               const inter = rcEl.components.raycaster.getIntersection(planeEl);
               if (inter && inter.uv) {
                 uv = inter.uv;
@@ -4229,14 +4300,19 @@
         return;
       }
       let foundUv = null;
-      const activeDragRc = target === 'main'
-        ? ((this._sliderDrag && this._sliderDrag.rcEl) ||
-          (this._sortableDrag && this._sortableDrag.rcEl) ||
-          (this._xrDrag && this._xrDrag.rcEl) ||
-          null)
-        : null;
-      if (activeDragRc && activeDragRc.components && activeDragRc.components.raycaster &&
-          typeof activeDragRc.components.raycaster.getIntersection === 'function') {
+      const activeDragRc =
+        target === 'main'
+          ? (this._sliderDrag && this._sliderDrag.rcEl) ||
+            (this._sortableDrag && this._sortableDrag.rcEl) ||
+            (this._xrDrag && this._xrDrag.rcEl) ||
+            null
+          : null;
+      if (
+        activeDragRc &&
+        activeDragRc.components &&
+        activeDragRc.components.raycaster &&
+        typeof activeDragRc.components.raycaster.getIntersection === 'function'
+      ) {
         const dragInter = activeDragRc.components.raycaster.getIntersection(planeEl);
         if (dragInter && dragInter.uv) {
           foundUv = dragInter.uv;
@@ -4452,9 +4528,8 @@
       if (isEditableDomElement(evt.target)) {
         return;
       }
-      const text = evt.clipboardData && typeof evt.clipboardData.getData === 'function'
-        ? evt.clipboardData.getData('text')
-        : '';
+      const text =
+        evt.clipboardData && typeof evt.clipboardData.getData === 'function' ? evt.clipboardData.getData('text') : '';
       if (!text) {
         return;
       }
@@ -4493,9 +4568,11 @@
         return false;
       }
       const now = Date.now();
-      if (this._lastActivation.regionId === region.id &&
-          this._lastActivation.source !== source &&
-          now - this._lastActivation.time < CLICK_DEDUPE_MS) {
+      if (
+        this._lastActivation.regionId === region.id &&
+        this._lastActivation.source !== source &&
+        now - this._lastActivation.time < CLICK_DEDUPE_MS
+      ) {
         return false;
       }
       this._lastActivation = { time: now, regionId: region.id, source };
@@ -4508,20 +4585,24 @@
         return;
       }
       const prevId = this._focusedInput ? this._focusedInput.id : null;
-      const value = typeof payload.value === 'string'
-        ? payload.value
-        : (payload.item && typeof payload.item.value === 'string' ? payload.item.value : '');
+      const value =
+        typeof payload.value === 'string'
+          ? payload.value
+          : payload.item && typeof payload.item.value === 'string'
+            ? payload.item.value
+            : '';
       this._focusedInput = {
         id: payload.id,
         scope: payload.scope || (this._modal ? 'modal' : 'panel'),
         item: payload.item || null,
         value,
-        maxLength: typeof payload.maxLength === 'number' && payload.maxLength > 0 ? payload.maxLength : DEFAULT_MAX_INPUT_LENGTH
+        maxLength:
+          typeof payload.maxLength === 'number' && payload.maxLength > 0 ? payload.maxLength : DEFAULT_MAX_INPUT_LENGTH
       };
       if (openKeyboard === true) {
         this._keyboardVisible = true;
       } else if (openKeyboard === 'toggle') {
-        this._keyboardVisible = (prevId === payload.id) ? !this._keyboardVisible : true;
+        this._keyboardVisible = prevId === payload.id ? !this._keyboardVisible : true;
       } else if (this._isInXr()) {
         this._keyboardVisible = true;
       }
@@ -4565,15 +4646,17 @@
     _handleRegionAction: function (region) {
       const action = region.action;
       const payload = region.payload;
-      if (action !== 'custom-input-focus' &&
-          action !== 'custom-input-kb' &&
-          action !== 'toggle-keyboard' &&
-          action !== 'kb-char' &&
-          action !== 'kb-backspace' &&
-          action !== 'kb-clear' &&
-          action !== 'kb-shift' &&
-          action !== 'kb-submit' &&
-          action !== 'modal-card-eat') {
+      if (
+        action !== 'custom-input-focus' &&
+        action !== 'custom-input-kb' &&
+        action !== 'toggle-keyboard' &&
+        action !== 'kb-char' &&
+        action !== 'kb-backspace' &&
+        action !== 'kb-clear' &&
+        action !== 'kb-shift' &&
+        action !== 'kb-submit' &&
+        action !== 'modal-card-eat'
+      ) {
         this._blurNonFormInput();
       }
 
@@ -4938,9 +5021,12 @@
       if (!text || !this._focusedInput) {
         return;
       }
-      const cur = this._focusedInput.scope === 'add-site'
-        ? this._formUrl
-        : (typeof this._focusedInput.value === 'string' ? this._focusedInput.value : '');
+      const cur =
+        this._focusedInput.scope === 'add-site'
+          ? this._formUrl
+          : typeof this._focusedInput.value === 'string'
+            ? this._focusedInput.value
+            : '';
       this._setActiveInputValue(cur + text);
       if (this._kbShift) {
         this._kbShift = false;
@@ -4955,9 +5041,12 @@
       if (!this._focusedInput) {
         return;
       }
-      const cur = this._focusedInput.scope === 'add-site'
-        ? this._formUrl
-        : (typeof this._focusedInput.value === 'string' ? this._focusedInput.value : '');
+      const cur =
+        this._focusedInput.scope === 'add-site'
+          ? this._formUrl
+          : typeof this._focusedInput.value === 'string'
+            ? this._focusedInput.value
+            : '';
       this._setActiveInputValue(cur.slice(0, -1));
     },
 
@@ -5214,9 +5303,8 @@
     },
 
     _addRegion: function (target, region) {
-      const clipped = target === 'main' && this._activeClipRect
-        ? clipRegionToRect(region, this._activeClipRect)
-        : region;
+      const clipped =
+        target === 'main' && this._activeClipRect ? clipRegionToRect(region, this._activeClipRect) : region;
       if (clipped) {
         this._regions[target].push(clipped);
       }
@@ -5266,14 +5354,24 @@
 
       if (opts.icon === 'close') {
         drawCloseIcon(ctx, opts.x + opts.w / 2, opts.y + opts.h / 2, opts.iconSize || 16, textColor);
-      } else if (opts.icon === 'chevron-left' || opts.icon === 'chevron-right' || opts.icon === 'chevron-up' || opts.icon === 'chevron-down') {
+      } else if (
+        opts.icon === 'chevron-left' ||
+        opts.icon === 'chevron-right' ||
+        opts.icon === 'chevron-up' ||
+        opts.icon === 'chevron-down'
+      ) {
         const dir = opts.icon.slice('chevron-'.length);
         drawChevronIcon(ctx, opts.x + opts.w / 2, opts.y + opts.h / 2, dir, opts.iconSize || 14, textColor);
       } else if (opts.icon === 'keyboard') {
         drawKeyboardIcon(ctx, opts.x + opts.w / 2, opts.y + opts.h / 2, textColor);
       } else {
         ctx.fillStyle = textColor;
-        ctx.font = (opts.fontWeight || '600') + ' ' + (opts.fontSize || 21) + 'px ' + (opts.fontFamily || this._theme.fonts.sans);
+        ctx.font =
+          (opts.fontWeight || '600') +
+          ' ' +
+          (opts.fontSize || 21) +
+          'px ' +
+          (opts.fontFamily || this._theme.fonts.sans);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const label = truncateText(ctx, opts.label, opts.w - 18);
@@ -5361,7 +5459,7 @@
       let tabX = overflow ? 80 : 26;
       const tabGap = overflow ? 8 : 10;
       const nextBtnX = showShortcutHint ? 830 : 882;
-      const stripRight = overflow ? (nextBtnX - 8) : (showShortcutHint ? 878 : 928);
+      const stripRight = overflow ? nextBtnX - 8 : showShortcutHint ? 878 : 928;
       const available = stripRight - tabX;
       const tabW = Math.min(200, Math.floor((available + tabGap) / Math.max(1, end - start)) - tabGap);
 
@@ -5493,7 +5591,11 @@
       ctx.textBaseline = 'middle';
       ctx.fillText('Extension required', sp.padX + contentW / 2, y + 48);
       ctx.font = '500 17px ' + this._theme.fonts.sans;
-      ctx.fillText('Saved sites follow you between worlds once the extension trusts this site.', sp.padX + contentW / 2, y + 80);
+      ctx.fillText(
+        'Saved sites follow you between worlds once the extension trusts this site.',
+        sp.padX + contentW / 2,
+        y + 80
+      );
       this._endContentClip(ctx);
     },
 
@@ -5507,7 +5609,7 @@
       const sp = this._theme.spacing;
       const topPad = sp.padY;
       const actionH = 52;
-      let bannerText = (this._statusTone === 'error' || this._statusTone === 'warn') ? this._statusMessage : '';
+      let bannerText = this._statusTone === 'error' || this._statusTone === 'warn' ? this._statusMessage : '';
       let bannerTone = this._statusTone;
       if (!bannerText && !this.storageAvailable) {
         bannerText = 'Session only — storage unavailable.';
@@ -5522,9 +5624,10 @@
       const cardH = 100;
       const cardGap = 12;
       const bottomPad = 16;
-      const totalContentH = this._sites.length === 0
-        ? (listOffset + 136)
-        : (listOffset + this._sites.length * cardH + Math.max(0, this._sites.length - 1) * cardGap + bottomPad);
+      const totalContentH =
+        this._sites.length === 0
+          ? listOffset + 136
+          : listOffset + this._sites.length * cardH + Math.max(0, this._sites.length - 1) * cardGap + bottomPad;
 
       this._maxScrollY = Math.max(0, totalContentH - CONTENT_HEIGHT);
       if (this._scrollY > this._maxScrollY) {
@@ -5580,7 +5683,17 @@
 
       if (this._sites.length === 0) {
         const emptyY = CONTENT_TOP + listOffset - this._scrollY;
-        fillRoundRect(ctx, sp.padX, emptyY, contentW, 120, r.card, c.surface, c.surfaceBorder, this._theme.borders.normal);
+        fillRoundRect(
+          ctx,
+          sp.padX,
+          emptyY,
+          contentW,
+          120,
+          r.card,
+          c.surface,
+          c.surfaceBorder,
+          this._theme.borders.normal
+        );
         ctx.fillStyle = c.muted;
         ctx.font = '600 22px ' + this._theme.fonts.sans;
         ctx.textAlign = 'center';
@@ -5596,8 +5709,8 @@
       const rightPad = 18;
       const btnGap = 12;
       const textMaxW = hasPortals
-        ? (contentW - 20 - placeW - forgetW - btnGap - rightPad - 18)
-        : (contentW - 20 - forgetW - rightPad - 18);
+        ? contentW - 20 - placeW - forgetW - btnGap - rightPad - 18
+        : contentW - 20 - forgetW - rightPad - 18;
 
       for (let i = 0; i < this._sites.length; i++) {
         const site = this._sites[i];
@@ -5650,7 +5763,14 @@
       }
 
       this._endContentClip(ctx);
-      this._drawScrollbar(ctx, MAIN_CANVAS_W - 16, CONTENT_TOP + 6, CONTENT_HEIGHT - 12, this._scrollY, this._maxScrollY);
+      this._drawScrollbar(
+        ctx,
+        MAIN_CANVAS_W - 16,
+        CONTENT_TOP + 6,
+        CONTENT_HEIGHT - 12,
+        this._scrollY,
+        this._maxScrollY
+      );
     },
 
     _renderSiteForm: function (ctx) {
@@ -5669,17 +5789,24 @@
 
       const inputY = 156;
       const inputH = this._theme.heights.input;
-      this._drawInputWidget(ctx, {
-        id: 'field-url',
-        scope: 'add-site',
-        label: 'Site address (https://)',
-        value: this._formUrl,
-        placeholder: 'https://greenhouse.a-worlds.org/',
-        mono: true,
-        error: this._formError,
-        maxLength: MAX_URL_LENGTH,
-        showKeyboardToggle: true
-      }, sp.padX, inputY, contentW, inputH);
+      this._drawInputWidget(
+        ctx,
+        {
+          id: 'field-url',
+          scope: 'add-site',
+          label: 'Site address (https://)',
+          value: this._formUrl,
+          placeholder: 'https://greenhouse.a-worlds.org/',
+          mono: true,
+          error: this._formError,
+          maxLength: MAX_URL_LENGTH,
+          showKeyboardToggle: true
+        },
+        sp.padX,
+        inputY,
+        contentW,
+        inputH
+      );
 
       let nextY = inputY + inputH + 18;
       if (this._formError) {
@@ -5750,7 +5877,8 @@
       ctx.font = '600 21px ' + this._theme.fonts.sans;
       const labelNeedW = Math.min(340, Math.max(170, Math.ceil(measureTextWidth(ctx, String(item.label))) + 32));
       const maxInlineTrackW = containerW - innerPad * 2 - labelNeedW - 18;
-      const stacked = Boolean(item.stacked) || maxInlineTrackW < Math.min(naturalTrackW, Math.max(220, options.length * 88));
+      const stacked =
+        Boolean(item.stacked) || maxInlineTrackW < Math.min(naturalTrackW, Math.max(220, options.length * 88));
 
       if (stacked) {
         return {
@@ -5760,7 +5888,10 @@
         };
       }
 
-      const trackW = Math.min(maxInlineTrackW, Math.max(Math.min(naturalTrackW, maxInlineTrackW), Math.min(maxInlineTrackW, 320)));
+      const trackW = Math.min(
+        maxInlineTrackW,
+        Math.max(Math.min(naturalTrackW, maxInlineTrackW), Math.min(maxInlineTrackW, 320))
+      );
       return {
         mode: 'inline',
         trackW,
@@ -5784,7 +5915,9 @@
         }
         const type = normalizeWidgetType(raw.type);
         if (rows.length === 0 && skipTitle && type === 'heading') {
-          const headingText = String(raw.text || raw.label || '').trim().toLowerCase();
+          const headingText = String(raw.text || raw.label || '')
+            .trim()
+            .toLowerCase();
           if (headingText && headingText === skipTitle) {
             continue;
           }
@@ -5805,15 +5938,16 @@
         } else if (type === 'button' || type === 'button-row') {
           rowH = h.button;
         } else if (type === 'toggle') {
-          rowH = (raw.description || raw.subtitle) ? h.toggleDesc : h.toggle;
+          rowH = raw.description || raw.subtitle ? h.toggleDesc : h.toggle;
         } else if (type === 'checkbox') {
-          rowH = (raw.subtitle || raw.description) ? h.checkboxSub : h.checkbox;
+          rowH = raw.subtitle || raw.description ? h.checkboxSub : h.checkbox;
         } else if (type === 'radio') {
           const options = Array.isArray(raw.options) ? raw.options : [];
-          let totalH = raw.label ? (h.radioHeader + 8) : 0;
+          let totalH = raw.label ? h.radioHeader + 8 : 0;
           const optHeights = [];
           for (let oi = 0; oi < options.length; oi++) {
-            const oh = options[oi] && (options[oi].subtitle || options[oi].description) ? h.radioOptionSub : h.radioOption;
+            const oh =
+              options[oi] && (options[oi].subtitle || options[oi].description) ? h.radioOptionSub : h.radioOption;
             optHeights.push(oh);
             totalH += oh;
           }
@@ -5829,7 +5963,7 @@
         } else if (type === 'slider') {
           rowH = h.slider;
         } else if (type === 'stepper') {
-          rowH = (raw.subtitle || raw.description) ? h.stepperSub : h.stepper;
+          rowH = raw.subtitle || raw.description ? h.stepperSub : h.stepper;
         } else if (type === 'input') {
           const hasLabel = Boolean(raw.label);
           const hasErr = Boolean(raw.error);
@@ -5853,7 +5987,7 @@
       }
 
       const bottomPad = typeof opts.bottomPad === 'number' ? opts.bottomPad : 14;
-      const totalHeight = rows.length > 0 ? (cursorY - sp.rowGap + bottomPad) : 0;
+      const totalHeight = rows.length > 0 ? cursorY - sp.rowGap + bottomPad : 0;
       return { rows, totalHeight };
     },
 
@@ -5865,7 +5999,7 @@
       const focused = Boolean(this._focusedInput && this._focusedInput.id === inputId);
       const disabled = Boolean(opts.disabled);
       const hasLabel = Boolean(opts.label);
-      const boxY = hasLabel ? (y + 26) : y;
+      const boxY = hasLabel ? y + 26 : y;
       const boxH = 62;
       const showKbBtn = opts.showKeyboardToggle !== false && !disabled;
       const kbBtnW = showKbBtn ? 54 : 0;
@@ -5888,9 +6022,7 @@
       }
 
       const hovered = this._hoveredRegion.main === inputId && !disabled;
-      const border = opts.error
-        ? c.dangerHover
-        : (focused ? c.inputFocus : (hovered ? c.inputHover : c.inputBorder));
+      const border = opts.error ? c.dangerHover : focused ? c.inputFocus : hovered ? c.inputHover : c.inputBorder;
       fillRoundRect(
         ctx,
         x,
@@ -5907,7 +6039,7 @@
       const hasValue = rawVal.length > 0;
       const placeholder = typeof opts.placeholder === 'string' ? opts.placeholder : '';
       const display = hasValue ? rawVal : placeholder;
-      ctx.fillStyle = disabled ? c.disabledText : (hasValue ? c.text : c.dim);
+      ctx.fillStyle = disabled ? c.disabledText : hasValue ? c.text : c.dim;
       ctx.font = '500 22px ' + (opts.mono ? this._theme.fonts.mono : this._theme.fonts.sans);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
@@ -5922,7 +6054,7 @@
         shown = '...' + shown.slice(shown.length - cut);
       }
       if (focused) {
-        shown = hasValue ? (shown + '|') : '|';
+        shown = hasValue ? shown + '|' : '|';
         if (!hasValue) {
           ctx.fillStyle = c.inputFocus;
         }
@@ -6025,7 +6157,11 @@
           ctx.font = '700 20px ' + this._theme.fonts.sans;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, item.text || item.label || '', containerW - 8), containerX + 2, rowY + rowH * 0.6);
+          ctx.fillText(
+            truncateText(ctx, item.text || item.label || '', containerW - 8),
+            containerX + 2,
+            rowY + rowH * 0.6
+          );
         } else if (type === 'text') {
           const tc = resolveToneColors(this._theme, item.tone);
           fillRoundRect(ctx, containerX, rowY, containerW, rowH, r.card, tc.bg, tc.border, b.normal);
@@ -6033,7 +6169,9 @@
           ctx.font = '400 20px ' + this._theme.fonts.sans;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          const lines = (entry.meta && entry.meta.lines) || [truncateText(ctx, item.text || item.label || '', containerW - 40)];
+          const lines = (entry.meta && entry.meta.lines) || [
+            truncateText(ctx, item.text || item.label || '', containerW - 40)
+          ];
           const lineH = 26;
           const startTextY = rowY + rowH / 2 - ((lines.length - 1) * lineH) / 2;
           for (let li = 0; li < lines.length; li++) {
@@ -6048,7 +6186,7 @@
             h: rowH,
             label: item.label || 'Action',
             fontSize: 21,
-            variant: item.primary ? 'primary' : (item.variant || 'secondary'),
+            variant: item.primary ? 'primary' : item.variant || 'secondary',
             disabled: Boolean(item.disabled),
             action: 'custom-button',
             payload: item
@@ -6059,23 +6197,24 @@
             const btnGap = sp.buttonGap;
             let totalWeight = 0;
             for (let bi = 0; bi < btns.length; bi++) {
-              totalWeight += (typeof btns[bi].weight === 'number' && btns[bi].weight > 0) ? btns[bi].weight : 1;
+              totalWeight += typeof btns[bi].weight === 'number' && btns[bi].weight > 0 ? btns[bi].weight : 1;
             }
             const availW = containerW - btnGap * (btns.length - 1);
             let bx = containerX;
             for (let bi = 0; bi < btns.length; bi++) {
               const btn = btns[bi];
-              const wgt = (typeof btn.weight === 'number' && btn.weight > 0) ? btn.weight : 1;
-              const bw = bi === btns.length - 1 ? (containerX + containerW - bx) : Math.floor(availW * (wgt / totalWeight));
+              const wgt = typeof btn.weight === 'number' && btn.weight > 0 ? btn.weight : 1;
+              const bw =
+                bi === btns.length - 1 ? containerX + containerW - bx : Math.floor(availW * (wgt / totalWeight));
               this._drawButton(ctx, 'main', {
-                id: idPrefix + '-btn-' + (btn.id || (j + '-' + bi)),
+                id: idPrefix + '-btn-' + (btn.id || j + '-' + bi),
                 x: bx,
                 y: rowY,
                 w: bw,
                 h: rowH,
                 label: btn.label || 'Action',
                 fontSize: 20,
-                variant: btn.primary ? 'primary' : (btn.variant || 'secondary'),
+                variant: btn.primary ? 'primary' : btn.variant || 'secondary',
                 disabled: Boolean(btn.disabled),
                 action: 'custom-button',
                 payload: btn
@@ -6097,8 +6236,8 @@
             containerW,
             rowH,
             r.card,
-            disabled ? c.disabledBg : (hovered ? c.surfaceHover : c.surface),
-            hovered ? c.focusRing : (disabled ? c.disabledBorder : c.surfaceBorder),
+            disabled ? c.disabledBg : hovered ? c.surfaceHover : c.surface,
+            hovered ? c.focusRing : disabled ? c.disabledBorder : c.surfaceBorder,
             hovered ? b.focus : b.normal
           );
 
@@ -6112,7 +6251,11 @@
           ctx.font = '600 21px ' + this._theme.fonts.sans;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, item.label || 'Setting', textMaxW), containerX + 20, desc ? (rowY + 29) : (rowY + rowH / 2 + 1));
+          ctx.fillText(
+            truncateText(ctx, item.label || 'Setting', textMaxW),
+            containerX + 20,
+            desc ? rowY + 29 : rowY + rowH / 2 + 1
+          );
 
           if (desc) {
             ctx.fillStyle = disabled ? c.disabledText : c.muted;
@@ -6121,14 +6264,18 @@
           }
 
           const onColor = item.variant === 'danger' ? c.switchTrackDanger : c.switchTrackOn;
-          const trackFill = disabled ? c.disabledBg : (isOn ? onColor : c.switchTrackOff);
+          const trackFill = disabled ? c.disabledBg : isOn ? onColor : c.switchTrackOff;
           const trackBorder = isOn
-            ? (item.variant === 'danger' ? c.dangerBorder : c.accentBorder)
-            : (hovered ? c.inputHover : c.segmentTrackBorder);
+            ? item.variant === 'danger'
+              ? c.dangerBorder
+              : c.accentBorder
+            : hovered
+              ? c.inputHover
+              : c.segmentTrackBorder;
           fillRoundRect(ctx, trackX, trackY, trackW, trackH, trackH / 2, trackFill, trackBorder, b.normal);
 
           const thumbR = 13.5;
-          const thumbCx = isOn ? (trackX + trackW - trackH / 2) : (trackX + trackH / 2);
+          const thumbCx = isOn ? trackX + trackW - trackH / 2 : trackX + trackH / 2;
           const thumbCy = trackY + trackH / 2;
           ctx.save();
           ctx.shadowColor = el.pillShadowColor;
@@ -6136,7 +6283,7 @@
           ctx.shadowOffsetY = 1;
           ctx.beginPath();
           ctx.arc(thumbCx, thumbCy, thumbR, 0, Math.PI * 2);
-          ctx.fillStyle = disabled ? c.dim : (isOn ? c.switchThumb : c.muted);
+          ctx.fillStyle = disabled ? c.dim : isOn ? c.switchThumb : c.muted;
           ctx.fill();
           ctx.restore();
 
@@ -6164,20 +6311,22 @@
             containerW,
             rowH,
             r.card,
-            disabled ? c.disabledBg : (hovered ? c.surfaceHover : c.surface),
-            hovered ? c.focusRing : (disabled ? c.disabledBorder : c.surfaceBorder),
+            disabled ? c.disabledBg : hovered ? c.surfaceHover : c.surface,
+            hovered ? c.focusRing : disabled ? c.disabledBorder : c.surfaceBorder,
             hovered ? b.focus : b.normal
           );
 
           const boxSize = 28;
           const boxX = containerX + 20;
           const boxY = rowY + (rowH - boxSize) / 2;
-          const boxFill = disabled
-            ? c.disabledBg
-            : (checked ? (hovered ? c.accentHover : c.accent) : c.inputBg);
+          const boxFill = disabled ? c.disabledBg : checked ? (hovered ? c.accentHover : c.accent) : c.inputBg;
           const boxStroke = disabled
             ? c.disabledBorder
-            : (checked ? c.accentBorder : (hovered ? c.focusRing : c.inputBorder));
+            : checked
+              ? c.accentBorder
+              : hovered
+                ? c.focusRing
+                : c.inputBorder;
           fillRoundRect(ctx, boxX, boxY, boxSize, boxSize, r.checkbox, boxFill, boxStroke, checked ? b.thin : b.normal);
           if (checked) {
             drawCheckmark(ctx, boxX, boxY, boxSize, disabled ? c.disabledText : c.text);
@@ -6189,7 +6338,11 @@
           ctx.font = '600 21px ' + this._theme.fonts.sans;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, item.label || 'Option', textMaxW), textX, subtitle ? (rowY + 27) : (rowY + rowH / 2 + 1));
+          ctx.fillText(
+            truncateText(ctx, item.label || 'Option', textMaxW),
+            textX,
+            subtitle ? rowY + 27 : rowY + rowH / 2 + 1
+          );
 
           if (subtitle) {
             ctx.fillStyle = disabled ? c.disabledText : c.muted;
@@ -6235,7 +6388,15 @@
 
             if (hovered) {
               const inset = 3;
-              fillRoundRect(ctx, containerX + inset, curOptY + inset, containerW - inset * 2, oh - inset * 2, r.small, c.surfaceHover);
+              fillRoundRect(
+                ctx,
+                containerX + inset,
+                curOptY + inset,
+                containerW - inset * 2,
+                oh - inset * 2,
+                r.small,
+                c.surfaceHover
+              );
             }
             if (oi > 0) {
               ctx.strokeStyle = c.divider;
@@ -6251,12 +6412,16 @@
             const ringR = 13;
             ctx.beginPath();
             ctx.arc(ringCx, ringCy, ringR, 0, Math.PI * 2);
-            ctx.fillStyle = optDisabled ? c.disabledBg : (selected ? c.accentSoft : c.inputBg);
+            ctx.fillStyle = optDisabled ? c.disabledBg : selected ? c.accentSoft : c.inputBg;
             ctx.fill();
             ctx.lineWidth = selected ? 2.5 : 2;
             ctx.strokeStyle = optDisabled
               ? c.disabledBorder
-              : (selected ? c.accentHover : (hovered ? c.focusRing : c.inputBorder));
+              : selected
+                ? c.accentHover
+                : hovered
+                  ? c.focusRing
+                  : c.inputBorder;
             ctx.stroke();
 
             if (selected) {
@@ -6268,11 +6433,15 @@
 
             const textX = containerX + 62;
             const textMaxW = Math.max(80, containerX + containerW - textX - 20);
-            ctx.fillStyle = optDisabled ? c.disabledText : (selected ? c.text : c.muted);
+            ctx.fillStyle = optDisabled ? c.disabledText : selected ? c.text : c.muted;
             ctx.font = (selected ? '600 ' : '500 ') + '20px ' + this._theme.fonts.sans;
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
-            ctx.fillText(truncateText(ctx, (opt && opt.label) || '', textMaxW), textX, optSub ? (curOptY + 24) : (curOptY + oh / 2 + 1));
+            ctx.fillText(
+              truncateText(ctx, (opt && opt.label) || '', textMaxW),
+              textX,
+              optSub ? curOptY + 24 : curOptY + oh / 2 + 1
+            );
 
             if (optSub) {
               ctx.fillStyle = optDisabled ? c.disabledText : c.dim;
@@ -6305,15 +6474,17 @@
 
           if (segLayout.mode === 'inline' || segLayout.mode === 'stacked') {
             fillRoundRect(ctx, containerX, rowY, containerW, rowH, r.card, c.surface, c.surfaceBorder, b.normal);
-            const labelMaxW = segLayout.mode === 'inline'
-              ? Math.max(100, containerW - trackW - 56)
-              : (containerW - 40);
+            const labelMaxW = segLayout.mode === 'inline' ? Math.max(100, containerW - trackW - 56) : containerW - 40;
             ctx.fillStyle = groupDisabled ? c.disabledText : c.text;
             ctx.font = '600 21px ' + this._theme.fonts.sans;
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
             if (segLayout.mode === 'inline') {
-              ctx.fillText(truncateText(ctx, item.label || '', labelMaxW), containerX + 20, subtitle ? (rowY + 28) : (rowY + rowH / 2 + 1));
+              ctx.fillText(
+                truncateText(ctx, item.label || '', labelMaxW),
+                containerX + 20,
+                subtitle ? rowY + 28 : rowY + rowH / 2 + 1
+              );
               if (subtitle) {
                 const subTone = item.subtitleTone ? resolveToneColors(this._theme, item.subtitleTone).text : c.muted;
                 ctx.fillStyle = groupDisabled ? c.disabledText : subTone;
@@ -6337,7 +6508,17 @@
           }
 
           const outerRadius = Math.min(23, trackH / 2);
-          fillRoundRect(ctx, trackX, trackY, trackW, trackH, outerRadius, c.segmentTrackBg, c.segmentTrackBorder, b.thin);
+          fillRoundRect(
+            ctx,
+            trackX,
+            trackY,
+            trackW,
+            trackH,
+            outerRadius,
+            c.segmentTrackBg,
+            c.segmentTrackBorder,
+            b.thin
+          );
 
           if (options.length > 0) {
             const pad = 4;
@@ -6351,7 +6532,7 @@
               const optDisabled = groupDisabled || Boolean(opt && opt.disabled);
               const segId = idPrefix + '-seg-' + (item.id || j) + '-' + si;
               const sx = trackX + pad + si * segW;
-              const sw = si === options.length - 1 ? (trackX + trackW - pad - sx) : segW;
+              const sw = si === options.length - 1 ? trackX + trackW - pad - sx : segW;
               const sy = trackY + pad;
               const isSelected = opt && item.value === opt.value;
               const isHovered = this._hoveredRegion.main === segId && !optDisabled;
@@ -6361,7 +6542,17 @@
                 ctx.shadowColor = el.pillShadowColor;
                 ctx.shadowBlur = el.pillShadowBlur;
                 ctx.shadowOffsetY = el.pillShadowOffsetY;
-                fillRoundRect(ctx, sx, sy, sw, segH, innerRadius, c.segmentActiveBg, isHovered ? c.focusRing : c.segmentActiveBorder, b.thin);
+                fillRoundRect(
+                  ctx,
+                  sx,
+                  sy,
+                  sw,
+                  segH,
+                  innerRadius,
+                  c.segmentActiveBg,
+                  isHovered ? c.focusRing : c.segmentActiveBorder,
+                  b.thin
+                );
                 ctx.restore();
 
                 ctx.save();
@@ -6380,7 +6571,11 @@
 
               ctx.fillStyle = optDisabled
                 ? c.disabledText
-                : (isSelected ? c.text : (isHovered ? c.muted : c.segmentInactiveText));
+                : isSelected
+                  ? c.text
+                  : isHovered
+                    ? c.muted
+                    : c.segmentInactiveText;
               ctx.font = (isSelected ? '600 ' : '500 ') + '18px ' + this._theme.fonts.sans;
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
@@ -6409,9 +6604,12 @@
             ? this._sliderDrag.value
             : clampSliderValue(typeof item.value === 'number' ? item.value : min, min, max, step);
           const frac = max > min ? Math.max(0, Math.min(1, (activeVal - min) / (max - min))) : 0;
-          const valLabel = typeof item.formatValue === 'function'
-            ? String(item.formatValue(activeVal))
-            : (isDraggingThis ? String(activeVal) : String(item.valueText !== undefined ? item.valueText : activeVal));
+          const valLabel =
+            typeof item.formatValue === 'function'
+              ? String(item.formatValue(activeVal))
+              : isDraggingThis
+                ? String(activeVal)
+                : String(item.valueText !== undefined ? item.valueText : activeVal);
           const showButtons = item.showButtons !== false;
 
           fillRoundRect(
@@ -6502,7 +6700,7 @@
               const tx = trackX + (trackW * ti) / stepCount;
               ctx.beginPath();
               ctx.arc(tx, trackCenterY, 2.8, 0, Math.PI * 2);
-              ctx.fillStyle = (ti / stepCount) <= frac + 1e-6 ? 'rgba(248, 250, 252, 0.72)' : 'rgba(148, 163, 184, 0.35)';
+              ctx.fillStyle = ti / stepCount <= frac + 1e-6 ? 'rgba(248, 250, 252, 0.72)' : 'rgba(148, 163, 184, 0.35)';
               ctx.fill();
             }
           }
@@ -6557,7 +6755,11 @@
           ctx.font = '600 21px ' + this._theme.fonts.sans;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, item.label || 'Value', labelMaxW), containerX + 20, subtitle ? (rowY + 28) : (rowY + rowH / 2 + 1));
+          ctx.fillText(
+            truncateText(ctx, item.label || 'Value', labelMaxW),
+            containerX + 20,
+            subtitle ? rowY + 28 : rowY + rowH / 2 + 1
+          );
 
           if (subtitle) {
             ctx.fillStyle = disabled ? c.disabledText : c.muted;
@@ -6586,7 +6788,11 @@
           ctx.font = '600 19px ' + this._theme.fonts.sans;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(truncateText(ctx, valText, readoutW - 8), groupX + 6 + btnW + readoutW / 2, groupY + groupH / 2 + 1);
+          ctx.fillText(
+            truncateText(ctx, valText, readoutW - 8),
+            groupX + 6 + btnW + readoutW / 2,
+            groupY + groupH / 2 + 1
+          );
 
           this._drawButton(ctx, 'main', {
             id: stepperId + '-inc',
@@ -6604,19 +6810,26 @@
           });
         } else if (type === 'input') {
           const inputId = idPrefix + '-input-' + (item.id || j);
-          this._drawInputWidget(ctx, {
-            id: inputId,
-            scope,
-            item,
-            label: item.label || '',
-            value: typeof item.value === 'string' ? item.value : '',
-            placeholder: item.placeholder || '',
-            mono: Boolean(item.mono),
-            disabled: Boolean(item.disabled),
-            error: item.error || '',
-            maxLength: item.maxLength,
-            showKeyboardToggle: item.showKeyboardToggle
-          }, containerX, rowY, containerW, rowH);
+          this._drawInputWidget(
+            ctx,
+            {
+              id: inputId,
+              scope,
+              item,
+              label: item.label || '',
+              value: typeof item.value === 'string' ? item.value : '',
+              placeholder: item.placeholder || '',
+              mono: Boolean(item.mono),
+              disabled: Boolean(item.disabled),
+              error: item.error || '',
+              maxLength: item.maxLength,
+              showKeyboardToggle: item.showKeyboardToggle
+            },
+            containerX,
+            rowY,
+            containerW,
+            rowH
+          );
         } else if (type === 'sortable') {
           const listId = item.listId || 'default';
           const itemIdx = typeof item.index === 'number' ? item.index : j;
@@ -6658,7 +6871,7 @@
             const upX = dnX - 8 - moveW;
             const dragZoneW = Math.max(120, upX - containerX - 10);
 
-            const badgeText = item.badge || ('#' + (itemIdx + 1));
+            const badgeText = item.badge || '#' + (itemIdx + 1);
             const isPrimary = itemIdx === 0;
             ctx.font = '700 15px ' + this._theme.fonts.sans;
             const bW = Math.min(128, Math.max(76, measureTextWidth(ctx, badgeText) + 20));
@@ -6764,7 +6977,15 @@
             });
           }
         } else if (type === 'banner') {
-          this._drawBannerCard(ctx, item, containerX, rowY, containerW, entry.meta, idPrefix + '-banner-' + (item.id || j));
+          this._drawBannerCard(
+            ctx,
+            item,
+            containerX,
+            rowY,
+            containerW,
+            entry.meta,
+            idPrefix + '-banner-' + (item.id || j)
+          );
         } else if (type === 'profile-card') {
           this._drawProfileCard(ctx, item, containerX, rowY, containerW, entry.meta);
         } else if (type === 'link') {
@@ -6821,11 +7042,13 @@
       if (this._sortableDrag && this._sortableDrag.active) {
         const dd = this._sortableDrag;
         const slots = this._sortableSlots[dd.listId] || [];
-        const sorted = slots.slice().sort(function (a, b2) { return a.index - b2.index; });
+        const sorted = slots.slice().sort(function (a, b2) {
+          return a.index - b2.index;
+        });
         let lineY = null;
         for (let si = 0; si < sorted.length; si++) {
           if (sorted[si].index === dd.toIndex) {
-            lineY = dd.toIndex > dd.fromIndex ? (sorted[si].y + sorted[si].h + 5) : (sorted[si].y - 5);
+            lineY = dd.toIndex > dd.fromIndex ? sorted[si].y + sorted[si].h + 5 : sorted[si].y - 5;
             break;
           }
         }
@@ -6837,8 +7060,21 @@
           ctx.fillStyle = c.inputFocus;
           ctx.fill();
         }
-        const floatY = Math.max(clipTop + 4, Math.min(clipBottom - dd.cardH - 4, dd.currentCanvasY - dd.pointerOffsetY));
-        fillRoundRect(ctx, containerX + 8, floatY, containerW - 16, dd.cardH, r.card, c.surfaceElevated, c.inputFocus, b.focus);
+        const floatY = Math.max(
+          clipTop + 4,
+          Math.min(clipBottom - dd.cardH - 4, dd.currentCanvasY - dd.pointerOffsetY)
+        );
+        fillRoundRect(
+          ctx,
+          containerX + 8,
+          floatY,
+          containerW - 16,
+          dd.cardH,
+          r.card,
+          c.surfaceElevated,
+          c.inputFocus,
+          b.focus
+        );
         for (let gy = 0; gy < 3; gy++) {
           fillRoundRect(ctx, containerX + 26, floatY + 29 + gy * 12, 22, 3.5, 2, c.accentText);
         }
@@ -6876,7 +7112,9 @@
 
       const sp = this._theme.spacing;
       const baseW = MAIN_CANVAS_W - sp.padX * 2;
-      const titleLower = String(panel.title || '').trim().toLowerCase();
+      const titleLower = String(panel.title || '')
+        .trim()
+        .toLowerCase();
       let measured = this._measureWidgetRows(ctx, rawItems, {
         containerW: baseW,
         skipTitleLower: titleLower,
@@ -6885,7 +7123,7 @@
       });
 
       const needsScroll = measured.totalHeight > CONTENT_HEIGHT;
-      const containerW = needsScroll ? (baseW - 12) : baseW;
+      const containerW = needsScroll ? baseW - 12 : baseW;
       if (needsScroll) {
         measured = this._measureWidgetRows(ctx, rawItems, {
           containerW,
@@ -6916,7 +7154,14 @@
       });
       this._endContentClip(ctx);
 
-      this._drawScrollbar(ctx, MAIN_CANVAS_W - 16, CONTENT_TOP + 6, CONTENT_HEIGHT - 12, this._scrollY, this._maxScrollY);
+      this._drawScrollbar(
+        ctx,
+        MAIN_CANVAS_W - 16,
+        CONTENT_TOP + 6,
+        CONTENT_HEIGHT - 12,
+        this._scrollY,
+        this._maxScrollY
+      );
     },
 
     _renderModalOverlay: function (ctx) {
@@ -6966,7 +7211,7 @@
         bottomPad: 14
       });
       const needsScroll = measured.totalHeight > maxBodyH;
-      const bodyWidgetW = needsScroll ? (innerW - 12) : innerW;
+      const bodyWidgetW = needsScroll ? innerW - 12 : innerW;
       if (needsScroll) {
         measured = this._measureWidgetRows(ctx, rawItems, {
           containerW: bodyWidgetW,
@@ -7072,7 +7317,7 @@
         const btnGap = sp.buttonGap;
         let totalWeight = 0;
         for (let ai = 0; ai < actions.length; ai++) {
-          totalWeight += (typeof actions[ai].weight === 'number' && actions[ai].weight > 0) ? actions[ai].weight : 1;
+          totalWeight += typeof actions[ai].weight === 'number' && actions[ai].weight > 0 ? actions[ai].weight : 1;
         }
         const availW = innerW - btnGap * (actions.length - 1);
         let ax = modalX + padX;
@@ -7081,8 +7326,8 @@
 
         for (let ai = 0; ai < actions.length; ai++) {
           const act = actions[ai];
-          const wgt = (typeof act.weight === 'number' && act.weight > 0) ? act.weight : 1;
-          const aw = ai === actions.length - 1 ? (modalX + padX + innerW - ax) : Math.floor(availW * (wgt / totalWeight));
+          const wgt = typeof act.weight === 'number' && act.weight > 0 ? act.weight : 1;
+          const aw = ai === actions.length - 1 ? modalX + padX + innerW - ax : Math.floor(availW * (wgt / totalWeight));
           this._drawButton(ctx, 'main', {
             id: 'modal-act-' + (act.id || ai),
             x: ax,
@@ -7091,7 +7336,7 @@
             h: btnH,
             label: act.label || 'OK',
             fontSize: 20,
-            variant: act.primary ? 'primary' : (act.variant || 'secondary'),
+            variant: act.primary ? 'primary' : act.variant || 'secondary',
             disabled: Boolean(act.disabled),
             action: 'modal-action',
             payload: act

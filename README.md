@@ -14,13 +14,13 @@ A-Worlds is a project to make that experience possible with [A-Frame](https://af
 
 ## Getting around
 
-| | Desktop | Headset | Phone |
-| --- | --- | --- | --- |
-| Move | WASD | Left stick | Joystick |
-| Look or turn | Drag | Look around, right stick to snap turn | Drag |
-| Jump | Space | Right A | — |
-| Menu | M | Left Y | Menu button |
-| Push-to-talk | Hold V | Hold left X | — |
+|              | Desktop | Headset                               | Phone       |
+| ------------ | ------- | ------------------------------------- | ----------- |
+| Move         | WASD    | Left stick                            | Joystick    |
+| Look or turn | Drag    | Look around, right stick to snap turn | Drag        |
+| Jump         | Space   | Right A                               | —           |
+| Menu         | M       | Left Y                                | Menu button |
+| Push-to-talk | Hold V  | Hold left X                           | —           |
 
 **People → Hear others** starts on. Click or tap the scene if the browser blocks audio. Your microphone starts off. Choose **On** for an open mic, **Push-to-talk** to speak only while holding the control, or **Off** to stop capture.
 
@@ -60,17 +60,17 @@ Try the [three-person walkthrough](docs/rooms.md) for voice, avatar sharing, mut
 
 ## Repository map
 
-| Path | What's here |
-| --- | --- |
-| [libraries/](libraries/) | One folder per library. Start with [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
-| [examples/full-world/](examples/full-world/) · [tools/create-site.mjs](tools/create-site.mjs) | Full World Starter wiring all 14 libraries locally plus a zero-dependency CLI to scaffold a new site and sync library updates. |
-| [examples/solo/](examples/solo/) · [tools/preview/](tools/preview/) | Try the mirror or run the two example sites locally without joining a room. See the [test plan](docs/phase-1.md). |
-| [examples/directory/](examples/directory/) · [live reader](https://directory.a-worlds.org/) | Browse sites from one or more independent lists. [Publish a manifest](docs/manifest.md). |
-| [extension/](extension/) | Optional Chrome client for a wardrobe, movement settings and individual saved sites, identity and friends. |
-| [server/](server/) · [Hosting guide](docs/guides/multiplayer.md) | Operate signalling and TURN. [Private invitations](docs/invitations.md) are a separate prototype. |
-| [tools/vrchat-to-vrm/](tools/vrchat-to-vrm/) · [live studio](https://converter.a-worlds.org/) · [tools/vrm/](tools/vrm/) | Browser-only VRChat-to-VRM 1.0 studio and CLI inspector to [port an authorized avatar](docs/guides/avatar-vrm.md) and check it before sharing. |
-| [docs/](docs/) | [Guides](docs/guides/), [browser research](docs/browsers.md) and device test plans. |
-| [hub](https://github.com/arteeh/hub) · [greenhouse](https://github.com/arteeh/greenhouse) | Independent example sites, linked here as Git submodules. |
+| Path                                                                                                                     | What's here                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [libraries/](libraries/)                                                                                                 | One folder per library. Start with [controls](libraries/controls/), [avatar](libraries/avatar/), [menu](libraries/menu/) and [portals](libraries/portals/). |
+| [examples/full-world/](examples/full-world/) · [tools/create-site.mjs](tools/create-site.mjs)                            | Full World Starter wiring all 14 libraries locally plus a zero-dependency CLI to scaffold a new site and sync library updates.                              |
+| [examples/solo/](examples/solo/) · [tools/preview/](tools/preview/)                                                      | Try the mirror or run the two example sites locally without joining a room. See the [test plan](docs/phase-1.md).                                           |
+| [examples/directory/](examples/directory/) · [live reader](https://directory.a-worlds.org/)                              | Browse sites from one or more independent lists. [Publish a manifest](docs/manifest.md).                                                                    |
+| [extension/](extension/)                                                                                                 | Optional Chrome client for a wardrobe, movement settings and individual saved sites, identity and friends.                                                  |
+| [server/](server/) · [Hosting guide](docs/guides/multiplayer.md)                                                         | Operate signalling and TURN. [Private invitations](docs/invitations.md) are a separate prototype.                                                           |
+| [tools/vrchat-to-vrm/](tools/vrchat-to-vrm/) · [live studio](https://converter.a-worlds.org/) · [tools/vrm/](tools/vrm/) | Browser-only VRChat-to-VRM 1.0 studio and CLI inspector to [port an authorized avatar](docs/guides/avatar-vrm.md) and check it before sharing.              |
+| [docs/](docs/)                                                                                                           | [Guides](docs/guides/), [browser research](docs/browsers.md) and device test plans.                                                                         |
+| [hub](https://github.com/arteeh/hub) · [greenhouse](https://github.com/arteeh/greenhouse)                                | Independent example sites, linked here as Git submodules.                                                                                                   |
 
 The menu belongs **in the site**, so it can work on a standalone headset without an extension. A personal client can make cross-site choices convenient where supported. Neither should be required to open a URL.
 
@@ -78,16 +78,16 @@ The menu belongs **in the site**, so it can work on a standalone headset without
 
 Phases 1–4 have working prototypes. [Private invitations](docs/invitations.md) run separately from the public sites. Phase 5 has [three external checks](https://github.com/arteeh/a-worlds/issues/5) remaining.
 
-| Phase | What you should be able to do |
-| --- | --- |
-| [1 · Standalone sites](https://github.com/arteeh/a-worlds/issues/1) | Walk around as Eris, see yourself in a mirror and place a personal portal without a multiplayer server or extension. |
-| [2 · Personal client](https://github.com/arteeh/a-worlds/issues/2) | Bring an avatar and preferences to another site with permission. |
-| [3 · Social presence](https://github.com/arteeh/a-worlds/issues/3) | Meet, talk and travel together through a shared portal. |
-| [4 · Identity and friends](https://github.com/arteeh/a-worlds/issues/4) | Recognize a friend elsewhere, invite them privately and place a friends-only portal. |
-| [5 · Independent ecosystem](https://github.com/arteeh/a-worlds/issues/5) | Publish a site, host multiplayer and run a directory without asking us for anything. |
+| Phase                                                                    | What you should be able to do                                                                                        |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| [1 · Standalone sites](https://github.com/arteeh/a-worlds/issues/1)      | Walk around as Eris, see yourself in a mirror and place a personal portal without a multiplayer server or extension. |
+| [2 · Personal client](https://github.com/arteeh/a-worlds/issues/2)       | Bring an avatar and preferences to another site with permission.                                                     |
+| [3 · Social presence](https://github.com/arteeh/a-worlds/issues/3)       | Meet, talk and travel together through a shared portal.                                                              |
+| [4 · Identity and friends](https://github.com/arteeh/a-worlds/issues/4)  | Recognize a friend elsewhere, invite them privately and place a friends-only portal.                                 |
+| [5 · Independent ecosystem](https://github.com/arteeh/a-worlds/issues/5) | Publish a site, host multiplayer and run a directory without asking us for anything.                                 |
 
 **The test of decentralization:** if A-Worlds disappeared tomorrow, your sites should still open, your links should still work and your friends should still be yours.
 
 ## Development
 
-Use vanilla JavaScript. No build step is needed to serve the examples. For development, run `npm ci --ignore-scripts` and `npm run lint` at the root on Node.js 24 LTS. CI rejects ESLint warnings, inline overrides and code comments. See [AGENTS.md](AGENTS.md) for the repository rules and [room checks](docs/rooms.md) for browser verification.
+Use vanilla JavaScript. No build step is needed to serve the examples. For development, run `bun fmt --check` and `bun lint` at the root on Bun 1.5+. CI rejects formatting drift, lint warnings, inline overrides and code comments. See [AGENTS.md](AGENTS.md) for the repository rules and [room checks](docs/rooms.md) for browser verification.

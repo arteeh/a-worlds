@@ -366,12 +366,7 @@ export async function verifyChallengeProof(
   try {
     const subtle = getSubtle(cryptoObj);
     const cryptoKey = await subtle.importKey('jwk', publicKey, ECDSA_KEY_PARAMS, false, ['verify']);
-    const valid = await subtle.verify(
-      ECDSA_SIGN_PARAMS,
-      cryptoKey,
-      sigBytes,
-      textEncoder.encode(payload)
-    );
+    const valid = await subtle.verify(ECDSA_SIGN_PARAMS, cryptoKey, sigBytes, textEncoder.encode(payload));
     if (!valid) {
       return { ok: false, reason: 'bad-signature' };
     }
@@ -510,12 +505,7 @@ export async function verifyFriendAttest(
   try {
     const subtle = getSubtle(cryptoObj);
     const cryptoKey = await subtle.importKey('jwk', cleanPub, ECDSA_KEY_PARAMS, false, ['verify']);
-    const valid = await subtle.verify(
-      ECDSA_SIGN_PARAMS,
-      cryptoKey,
-      sigBytes,
-      textEncoder.encode(payload)
-    );
+    const valid = await subtle.verify(ECDSA_SIGN_PARAMS, cryptoKey, sigBytes, textEncoder.encode(payload));
     if (!valid) return { ok: false, reason: 'bad-signature' };
   } catch {
     return { ok: false, reason: 'verify-error' };

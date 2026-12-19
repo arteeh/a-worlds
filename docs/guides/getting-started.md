@@ -6,7 +6,7 @@ Save this as `index.html` in an empty folder. It's plain [A-Frame](https://afram
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8">
+    <meta charset="utf-8" />
     <title>Night garden</title>
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
   </head>
@@ -43,7 +43,7 @@ For tracked hands, constrained movement and a local avatar, see the [fitting roo
 To start directly with all 14 A-Worlds libraries wired together (controls, local avatar, mirror, graphics, orbital sky, in-scene menu, static & personal portals, manifest discovery, and multiplayer-ready hooks), scaffold a copy of the official [Full World Starter](../../examples/full-world/) using the zero-dependency CLI:
 
 ```sh
-node tools/create-site.mjs my-world
+bun tools/create-site.mjs my-world
 cd my-world
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
@@ -51,7 +51,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 This copies the starter `index.html`, `world.js`, `style.css`, `world.json`, and `README.md` into `my-world/` and places all 14 classic library scripts in `my-world/js/aw/`. Later, whenever you pull newer A-Worlds library updates, refresh the scripts without touching your site files:
 
 ```sh
-node tools/create-site.mjs --sync-libs my-world
+bun tools/create-site.mjs --sync-libs my-world
 ```
 
 See [examples/full-world/README.md](../../examples/full-world/README.md) for enabling multiplayer presence and adding `aw-avatar-stand` exhibits.

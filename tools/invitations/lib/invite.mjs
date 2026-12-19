@@ -319,14 +319,7 @@ export function createNip17Invite({
     token
   };
   const recipientObj = relayHint ? { publicKey: recipient, relayUrl: relayHint } : { publicKey: recipient };
-  const giftWrap = nip17.wrapEvent(
-    issuerSecretKey,
-    recipientObj,
-    JSON.stringify(envelope),
-    subject,
-    undefined,
-    nowSec
-  );
+  const giftWrap = nip17.wrapEvent(issuerSecretKey, recipientObj, JSON.stringify(envelope), subject, undefined, nowSec);
   return { giftWrap, token, issuer, recipient, envelope };
 }
 
@@ -361,8 +354,7 @@ export function unwrapNip17Invite(
   }
   const recipientPubkey = getPublicKey(recipientSecretKey);
   const addressedToRecipient =
-    Array.isArray(rumor.tags) &&
-    rumor.tags.some((t) => Array.isArray(t) && t[0] === 'p' && t[1] === recipientPubkey);
+    Array.isArray(rumor.tags) && rumor.tags.some((t) => Array.isArray(t) && t[0] === 'p' && t[1] === recipientPubkey);
   if (!addressedToRecipient) {
     return { ok: false, code: 'recipient_tag_missing', message: 'NIP-17 message is not addressed to this recipient.' };
   }
@@ -424,12 +416,7 @@ export function unwrapNip17Invite(
   };
 }
 
-export function createAdmissionProof({
-  recipientSecretKey,
-  token,
-  challenge,
-  nowSec = Math.floor(Date.now() / 1000)
-}) {
+export function createAdmissionProof({ recipientSecretKey, token, challenge, nowSec = Math.floor(Date.now() / 1000) }) {
   if (!(recipientSecretKey instanceof Uint8Array) || recipientSecretKey.length !== 32) {
     throw new Error('recipientSecretKey must be a 32-byte Uint8Array.');
   }
@@ -440,8 +427,8 @@ export function createAdmissionProof({
     throw new Error('Valid server challenge is required.');
   }
   const parsedToken = JSON.parse(token.content);
-  if (!parsedToken || typeof parsedToken.inviteId !== "string" || !INVITE_ID_RE.test(parsedToken.inviteId)) {
-    throw new Error("Invite token payload is missing a valid inviteId.");
+  if (!parsedToken || typeof parsedToken.inviteId !== 'string' || !INVITE_ID_RE.test(parsedToken.inviteId)) {
+    throw new Error('Invite token payload is missing a valid inviteId.');
   }
   const payload = {
     v: 1,
@@ -473,13 +460,7 @@ export function createAdmissionProof({
 
 export function verifyAdmissionProof(
   proof,
-  {
-    expectedRecipient,
-    challenge,
-    inviteId,
-    tokenId,
-    clockSkewSec = DEFAULT_CLOCK_SKEW_SEC
-  }
+  { expectedRecipient, challenge, inviteId, tokenId, clockSkewSec = DEFAULT_CLOCK_SKEW_SEC }
 ) {
   const clean = cloneCleanEvent(proof);
   if (!clean || clean.kind !== ADMISSION_PROOF_KIND) {
@@ -527,11 +508,12 @@ export function verifyAdmissionProof(
   ) {
     return { ok: false, code: 'proof_tag_mismatch', message: 'Admission proof tags do not match signed payload.' };
   }
-  if (
-    clean.created_at < challenge.issuedAt - clockSkewSec ||
-    clean.created_at > challenge.expiresAt + clockSkewSec
-  ) {
-    return { ok: false, code: 'proof_timestamp_out_of_range', message: 'Admission proof timestamp outside challenge window.' };
+  if (clean.created_at < challenge.issuedAt - clockSkewSec || clean.created_at > challenge.expiresAt + clockSkewSec) {
+    return {
+      ok: false,
+      code: 'proof_timestamp_out_of_range',
+      message: 'Admission proof timestamp outside challenge window.'
+    };
   }
   return { ok: true, proofId: clean.id, recipient: clean.pubkey };
 }

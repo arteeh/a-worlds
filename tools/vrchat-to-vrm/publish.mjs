@@ -46,7 +46,4 @@ for (const script of appScripts) {
 }
 
 writeFileSync(resolve(output, 'index.html'), html);
-writeFileSync(
-  resolve(output, '_headers'),
-  '/*\n  Access-Control-Allow-Origin: *\n  X-AW-Site: converter\n'
-);
+writeFileSync(resolve(output, '_headers'), '/*\n  Access-Control-Allow-Origin: *\n  X-AW-Site: converter\n');

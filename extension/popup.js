@@ -1,8 +1,5 @@
 import { formatFingerprint } from './lib/identity.js';
-import {
-  originToHostPattern,
-  parseExactOrigin
-} from './lib/protocol.js';
+import { originToHostPattern, parseExactOrigin } from './lib/protocol.js';
 import { effectiveTrustForOrigin } from './lib/state.js';
 import { isListExpired } from './lib/trusted-lists.js';
 import { disambiguateDisplayNames } from './lib/nostr-profile.js';
@@ -90,9 +87,7 @@ function preparePendingPermission(intent) {
         storageWrite.catch(() => {});
       }
     }
-  } catch {
-
-  }
+  } catch {}
   try {
     const messageSend = chrome.runtime.sendMessage({
       type: 'aw-ext:prepare-origin-permission',
@@ -101,9 +96,7 @@ function preparePendingPermission(intent) {
     if (messageSend && typeof messageSend.catch === 'function') {
       messageSend.catch(() => {});
     }
-  } catch {
-
-  }
+  } catch {}
 }
 
 function cancelPendingPermission(intent) {
@@ -114,9 +107,7 @@ function cancelPendingPermission(intent) {
         storageRemove.catch(() => {});
       }
     }
-  } catch {
-
-  }
+  } catch {}
   try {
     const messageSend = chrome.runtime.sendMessage({
       type: 'aw-ext:cancel-origin-permission',
@@ -125,9 +116,7 @@ function cancelPendingPermission(intent) {
     if (messageSend && typeof messageSend.catch === 'function') {
       messageSend.catch(() => {});
     }
-  } catch {
-
-  }
+  } catch {}
 }
 
 async function sendCommand(payload) {
@@ -142,11 +131,7 @@ async function confirmDeletion(title, loss) {
   ui.deleteTitle.textContent = title;
   ui.deleteLoss.textContent = loss;
   return new Promise((resolve) => {
-    ui.deleteDialog.addEventListener(
-      'close',
-      () => resolve(ui.deleteDialog.returnValue === 'delete'),
-      { once: true }
-    );
+    ui.deleteDialog.addEventListener('close', () => resolve(ui.deleteDialog.returnValue === 'delete'), { once: true });
     ui.deleteDialog.showModal();
   });
 }
@@ -270,9 +255,7 @@ function renderCurrentSite() {
   ui.siteBadge.textContent = currentState.guestMode ? 'Guest mode' : 'Trusted';
   ui.siteBadge.className = currentState.guestMode ? 'badge badge-warn' : 'badge badge-ok';
   const sourceLabel =
-    trust.source === 'subscription'
-      ? `Trusted via ${trust.publisherNames.join(', ')}.`
-      : 'Trusted directly.';
+    trust.source === 'subscription' ? `Trusted via ${trust.publisherNames.join(', ')}.` : 'Trusted directly.';
   ui.siteDetail.textContent = currentState.guestMode
     ? `${sourceLabel} Guest mode is pausing sharing.`
     : `${sourceLabel} Account and settings sync automatically.`;
@@ -320,13 +303,12 @@ function renderPendingRequests() {
     main.className = 'item-main';
     const title = document.createElement('span');
     title.className = 'item-title';
-    const verifiedName = req.verifiedProfileName
-      ? resolvedNames.get(req.keyId) || req.verifiedProfileName
-      : '';
+    const verifiedName = req.verifiedProfileName ? resolvedNames.get(req.keyId) || req.verifiedProfileName : '';
     if (verifiedName) {
       title.textContent = req.direction === 'outgoing' ? `Add ${verifiedName}` : `${verifiedName} wants to be friends`;
     } else if (req.unverifiedLabel) {
-      title.textContent = req.direction === 'outgoing' ? `Add ${req.unverifiedLabel}` : `${req.unverifiedLabel} wants to be friends`;
+      title.textContent =
+        req.direction === 'outgoing' ? `Add ${req.unverifiedLabel}` : `${req.unverifiedLabel} wants to be friends`;
     } else {
       title.textContent = req.direction === 'outgoing' ? 'Confirm friend request' : 'Friend request';
     }
@@ -658,16 +640,8 @@ async function subscribePreviewedList() {
   ui.btnSubscribeList.disabled = true;
 
   try {
-    const missingOrigins = Array.isArray(preview.missingPermissionOrigins)
-      ? preview.missingPermissionOrigins
-      : [];
-    const patterns = Array.from(
-      new Set(
-        missingOrigins
-          .map((origin) => originToHostPattern(origin))
-          .filter(Boolean)
-      )
-    );
+    const missingOrigins = Array.isArray(preview.missingPermissionOrigins) ? preview.missingPermissionOrigins : [];
+    const patterns = Array.from(new Set(missingOrigins.map((origin) => originToHostPattern(origin)).filter(Boolean)));
 
     if (patterns.length > 0) {
       const intent = {
@@ -704,9 +678,7 @@ async function subscribePreviewedList() {
     await syncCurrentOriginPermission();
     render();
 
-    const pendingCount = Array.isArray(reply.pendingPermissionOrigins)
-      ? reply.pendingPermissionOrigins.length
-      : 0;
+    const pendingCount = Array.isArray(reply.pendingPermissionOrigins) ? reply.pendingPermissionOrigins.length : 0;
     if (pendingCount > 0) {
       showToast(
         `Subscribed to ${preview.publisherName}. Grant browser access on ${pendingCount} site${pendingCount === 1 ? '' : 's'} to activate.`

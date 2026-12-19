@@ -22,11 +22,11 @@ Without a trusted A-Worlds Helper connection the Avatars tab shows an **Install 
 
 ## Schema (`aw-sharing` on `<a-scene>`)
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `rig` | `string` | `#rig` | Selector for the local rig carrying `aw-avatar`. |
-| `chunkIntervalMs` | `int` | `10` | Minimum delay between outgoing chunk bursts to avoid interfering with voice. |
-| `allowLocalhost` | `boolean` | `false` | Allow **cross-origin** loopback avatar URLs (e.g. loading from another `http://127.0.0.1:<port>` origin) for local QA testing. Same-origin loopback URLs (including relative paths like `./avatars/sample.vrm`) are allowed automatically when the page itself is served on loopback. |
+| Property          | Type      | Default | Description                                                                                                                                                                                                                                                                           |
+| ----------------- | --------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rig`             | `string`  | `#rig`  | Selector for the local rig carrying `aw-avatar`.                                                                                                                                                                                                                                      |
+| `chunkIntervalMs` | `int`     | `10`    | Minimum delay between outgoing chunk bursts to avoid interfering with voice.                                                                                                                                                                                                          |
+| `allowLocalhost`  | `boolean` | `false` | Allow **cross-origin** loopback avatar URLs (e.g. loading from another `http://127.0.0.1:<port>` origin) for local QA testing. Same-origin loopback URLs (including relative paths like `./avatars/sample.vrm`) are allowed automatically when the page itself is served on loopback. |
 
 ## Wire Protocol (`v: 3`, `kind: 'avatar'`)
 
@@ -38,6 +38,7 @@ Without a trusted A-Worlds Helper connection the Avatars tab shows an **Install 
 ## API & Events
 
 **Component methods** (`sceneEl.components['aw-sharing']`):
+
 - `chooseFile()` — opens the native multi-file `.glb`/`.vrm` chooser.
 - `addLocalAvatarFile(file)` / `addLocalAvatarFiles(files)` / `addLocalAvatarBytes(bytes, name?)` — validates, strips, appends to the avatar list, persists, and announces.
 - `removeLocalAvatar(sha256)` — removes a single avatar from the list.
@@ -51,6 +52,7 @@ Without a trusted A-Worlds Helper connection the Avatars tab shows an **Install 
 - `getState()` — returns `{ localAvatar, localAvatars, siteOverride, canSave, maxPeerAvatarBytes, skippedByLimit, loaded, incomingCount, incomingQueued, outgoingCount, outgoingQueued, isProcessing, storageNotice, lastError }`.
 
 **Scene events:**
+
 - `aw-avatar-local-change` — `{ avatar, avatars }`
 - `aw-avatar-received` — `{ id, sha256, bytes, stats }`
 - `aw-avatar-rejected` — `{ id?, local?, code?, reason }`
@@ -58,6 +60,7 @@ Without a trusted A-Worlds Helper connection the Avatars tab shows an **Install 
 - `aw-avatar-limit-change` — `{ maxPeerAvatarBytes }`
 
 **Global helpers (`window.AWorldsSharing`):**
+
 - `WIRE_VERSION`, `PEER_LIMIT_STOPS`, `DEFAULT_MAX_PEER_AVATAR_BYTES`, `ALLOWED_EXTENSIONS`, `MAX_WIRE_JSON_BYTES`
 - `parseAndValidateGlb(bytes, options?)`
 - `validateGlb(bytes, options?)`

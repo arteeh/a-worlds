@@ -34,10 +34,7 @@ async function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   }
 }
 
-export function createHttpChallengeHandler(
-  gate,
-  { challengePath = '/private/challenge', admitPath = null } = {}
-) {
+export function createHttpChallengeHandler(gate, { challengePath = '/private/challenge', admitPath = null } = {}) {
   return async function handlePrivateHttp(req, res) {
     const pathname = new URL(req.url || '/', 'http://localhost').pathname;
     if (pathname !== challengePath && (!admitPath || pathname !== admitPath)) {
@@ -49,7 +46,7 @@ export function createHttpChallengeHandler(
       const headers = {
         'access-control-allow-methods': 'POST, OPTIONS',
         'access-control-allow-headers': 'content-type',
-        'vary': 'Origin',
+        vary: 'Origin',
         'cache-control': 'no-store'
       };
       if (origin && typeof gate.isAllowedOrigin === 'function' && gate.isAllowedOrigin(origin)) {
@@ -145,11 +142,12 @@ export function createSocketIoMiddleware(gate) {
   };
 }
 
-export function createEasyRtcHooks(
-  gate,
-  { publicAuthenticate, publicRoomJoin, privateRoomJoin } = {}
-) {
-  if (typeof publicAuthenticate !== 'function' || typeof publicRoomJoin !== 'function' || typeof privateRoomJoin !== 'function') {
+export function createEasyRtcHooks(gate, { publicAuthenticate, publicRoomJoin, privateRoomJoin } = {}) {
+  if (
+    typeof publicAuthenticate !== 'function' ||
+    typeof publicRoomJoin !== 'function' ||
+    typeof privateRoomJoin !== 'function'
+  ) {
     throw new Error('publicAuthenticate, publicRoomJoin and privateRoomJoin delegates are required.');
   }
 
@@ -247,7 +245,9 @@ export function createPrivateAdmissionServer({ gate, host = '127.0.0.1', port = 
       });
     },
     stop() {
-      return new Promise((resolve) => { server.close(() => resolve()); });
+      return new Promise((resolve) => {
+        server.close(() => resolve());
+      });
     }
   };
 }

@@ -79,26 +79,26 @@ The built-in **Place portal** button appears only with `aw-portals` on the same 
 
 ## Schema options (`aw-menu="..."` on `<a-scene>`)
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `distance` | `number` | `1.5` | Distance in meters in front of the camera when opened. |
-| `width` | `number` | `1.28` | Main panel width in meters. |
-| `height` | `number` | `0.88` | Main panel height in meters. |
-| `storageKey` | `string` | `'aw-menu:sites:v1'` | `localStorage` key used per origin. |
-| `toggleKey` | `string` | `'m'` | Desktop keyboard shortcut to toggle the menu (ignored while typing). |
-| `showButton` | `boolean` | `true` | Show a compact on-screen toggle button on desktop/touch (hidden in VR). |
-| `hitClass` | `string` | `'aw-hit'` | Shared clickable class added to menu planes only while open. |
-| `openOnStart` | `boolean` | `false` | Open the menu automatically after initialization. |
-| `extensionUrl` | `string` | `'https://github.com/arteeh/a-worlds/releases'` | Where **Get extension** buttons point (`https://` only). |
-| `requireExtension` | `boolean` | `true` | Locks **Saved sites** until the A-Worlds Helper extension trusts the site so bookmarks travel across worlds. Set `aw-menu="requireExtension: false"` for standalone or local-dev sites where guests should see creator-seeded `menu.addSite(...)` entries and per-origin `localStorage` Saved sites. |
+| Property           | Type      | Default                                         | Description                                                                                                                                                                                                                                                                                          |
+| ------------------ | --------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `distance`         | `number`  | `1.5`                                           | Distance in meters in front of the camera when opened.                                                                                                                                                                                                                                               |
+| `width`            | `number`  | `1.28`                                          | Main panel width in meters.                                                                                                                                                                                                                                                                          |
+| `height`           | `number`  | `0.88`                                          | Main panel height in meters.                                                                                                                                                                                                                                                                         |
+| `storageKey`       | `string`  | `'aw-menu:sites:v1'`                            | `localStorage` key used per origin.                                                                                                                                                                                                                                                                  |
+| `toggleKey`        | `string`  | `'m'`                                           | Desktop keyboard shortcut to toggle the menu (ignored while typing).                                                                                                                                                                                                                                 |
+| `showButton`       | `boolean` | `true`                                          | Show a compact on-screen toggle button on desktop/touch (hidden in VR).                                                                                                                                                                                                                              |
+| `hitClass`         | `string`  | `'aw-hit'`                                      | Shared clickable class added to menu planes only while open.                                                                                                                                                                                                                                         |
+| `openOnStart`      | `boolean` | `false`                                         | Open the menu automatically after initialization.                                                                                                                                                                                                                                                    |
+| `extensionUrl`     | `string`  | `'https://github.com/arteeh/a-worlds/releases'` | Where **Get extension** buttons point (`https://` only).                                                                                                                                                                                                                                             |
+| `requireExtension` | `boolean` | `true`                                          | Locks **Saved sites** until the A-Worlds Helper extension trusts the site so bookmarks travel across worlds. Set `aw-menu="requireExtension: false"` for standalone or local-dev sites where guests should see creator-seeded `menu.addSite(...)` entries and per-origin `localStorage` Saved sites. |
 
 ## Scene DOM events (bubbling)
 
-| Event | Direction | `detail` | Notes |
-| --- | --- | --- | --- |
-| `aw-menu-toggle` | Listened on `a-scene` | — | Toggles the menu open/closed (e.g. emitted by `aw-controls` on controller `Y`). |
-| `aw-menu-change` | Emitted on `a-scene` | `{ open: boolean }` | Emitted when menu opens, closes, or is removed while open. Controls suspend movement on `open: true`. |
-| `aw-portal-place` | Emitted on `a-scene` | `{ url: string, title: string }` | Menu closes first (emitting `aw-menu-change` `{ open: false }` and clearing `.aw-hit`), then emits `aw-portal-place`. |
+| Event             | Direction             | `detail`                         | Notes                                                                                                                 |
+| ----------------- | --------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `aw-menu-toggle`  | Listened on `a-scene` | —                                | Toggles the menu open/closed (e.g. emitted by `aw-controls` on controller `Y`).                                       |
+| `aw-menu-change`  | Emitted on `a-scene`  | `{ open: boolean }`              | Emitted when menu opens, closes, or is removed while open. Controls suspend movement on `open: true`.                 |
+| `aw-portal-place` | Emitted on `a-scene`  | `{ url: string, title: string }` | Menu closes first (emitting `aw-menu-change` `{ open: false }` and clearing `.aw-hit`), then emits `aw-portal-place`. |
 
 ## Public API (`scene.components['aw-menu']`)
 

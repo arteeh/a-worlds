@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -56,8 +56,12 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--live') opts.live = true;
     else if (a === '--quality' && argv[i + 1]) opts.quality = argv[++i];
-    else if (a === '--worlds' && argv[i + 1]) opts.worlds = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
-    else if (a === '--width' && argv[i + 1]) opts.width = Number(argv[++i]) || 1920;
+    else if (a === '--worlds' && argv[i + 1]) {
+      opts.worlds = argv[++i]
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    } else if (a === '--width' && argv[i + 1]) opts.width = Number(argv[++i]) || 1920;
     else if (a === '--height' && argv[i + 1]) opts.height = Number(argv[++i]) || 1080;
     else if (a === '--settle' && argv[i + 1]) opts.settleMs = Math.max(0, Number(argv[++i]) || 1200);
     else if (a === '--duration' && argv[i + 1]) opts.walkMs = Math.max(2000, Number(argv[++i]) || 7600);
@@ -72,11 +76,7 @@ function parseArgs(argv) {
 
 function loadPlaywright() {
   const req = createRequire(import.meta.url);
-  const candidates = [
-    process.env.PLAYWRIGHT_MODULE || '',
-    'playwright',
-    'playwright-core'
-  ].filter(Boolean);
+  const candidates = [process.env.PLAYWRIGHT_MODULE || '', 'playwright', 'playwright-core'].filter(Boolean);
   for (const mod of candidates) {
     try {
       const loaded = req(mod);
@@ -122,11 +122,7 @@ function percentile(sorted, p) {
 }
 
 function buildLaunchArgs() {
-  const args = [
-    '--headless=new',
-    '--ignore-gpu-blocklist',
-    '--enable-webgl'
-  ];
+  const args = ['--headless=new', '--ignore-gpu-blocklist', '--enable-webgl'];
   if (process.platform === 'linux') {
     args.push('--use-gl=angle', '--use-angle=vulkan', '--enable-features=Vulkan');
   }
@@ -220,10 +216,14 @@ async function profileWorld(ctx, world, opts) {
   });
 
   await page.goto(world.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.waitForFunction(() => {
-    const sc = globalThis.document.querySelector('a-scene');
-    return Boolean(sc && sc.hasLoaded && sc.renderer && sc.camera);
-  }, null, { timeout: 60000 });
+  await page.waitForFunction(
+    () => {
+      const sc = globalThis.document.querySelector('a-scene');
+      return Boolean(sc && sc.hasLoaded && sc.renderer && sc.camera);
+    },
+    null,
+    { timeout: 60000 }
+  );
   await page.waitForTimeout(opts.settleMs);
 
   await page.evaluate(() => {
@@ -272,13 +272,18 @@ async function profileWorld(ctx, world, opts) {
     const lc = camEl && camEl.components && camEl.components['look-controls'];
     const startPos = rigEl && rigEl.object3D ? rigEl.object3D.position.toArray() : [0, 0, 0];
 
-    const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+    const sleep = (ms) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      });
     const sendKey = (code, down) => {
-      g.dispatchEvent(new g.KeyboardEvent(down ? 'keydown' : 'keyup', {
-        code,
-        key: code.replace('Key', '').toLowerCase(),
-        bubbles: true
-      }));
+      g.dispatchEvent(
+        new g.KeyboardEvent(down ? 'keydown' : 'keyup', {
+          code,
+          key: code.replace('Key', '').toLowerCase(),
+          bubbles: true
+        })
+      );
     };
 
     const ctrl = { stop: false };
@@ -351,17 +356,20 @@ async function profileWorld(ctx, world, opts) {
 
   const dts = collected.frames.map((f) => f.dt).sort((a, b) => a - b);
   const avg = dts.length ? dts.reduce((a, b) => a + b, 0) / dts.length : 0;
-  const totals = collected.frames.reduce((acc, f) => {
-    acc.comp += f.comp;
-    acc.link += f.link;
-    acc.tex2D += f.tex2D;
-    acc.texSub += f.texSub;
-    acc.rtSz += f.rtSz;
-    acc.mir += f.mir;
-    acc.maxCalls = Math.max(acc.maxCalls, f.calls);
-    acc.maxTris = Math.max(acc.maxTris, f.tris);
-    return acc;
-  }, { comp: 0, link: 0, tex2D: 0, texSub: 0, rtSz: 0, mir: 0, maxCalls: 0, maxTris: 0 });
+  const totals = collected.frames.reduce(
+    (acc, f) => {
+      acc.comp += f.comp;
+      acc.link += f.link;
+      acc.tex2D += f.tex2D;
+      acc.texSub += f.texSub;
+      acc.rtSz += f.rtSz;
+      acc.mir += f.mir;
+      acc.maxCalls = Math.max(acc.maxCalls, f.calls);
+      acc.maxTris = Math.max(acc.maxTris, f.tris);
+      return acc;
+    },
+    { comp: 0, link: 0, tex2D: 0, texSub: 0, rtSz: 0, mir: 0, maxCalls: 0, maxTris: 0 }
+  );
 
   const spikes = [...collected.frames].sort((a, b) => b.dt - a.dt).slice(0, 3);
 
@@ -411,9 +419,7 @@ async function main() {
         { name: 'greenhouse', url: appendQuality(ghSrv.url + '/', opts.quality) }
       ];
 
-  const selected = opts.worlds
-    ? allWorlds.filter((w) => opts.worlds.includes(w.name))
-    : allWorlds;
+  const selected = opts.worlds ? allWorlds.filter((w) => opts.worlds.includes(w.name)) : allWorlds;
 
   const launchOpts = { headless: true, args: buildLaunchArgs() };
   if (opts.executable) launchOpts.executablePath = opts.executable;
@@ -441,13 +447,15 @@ async function main() {
       const badDrops = r.over33 > opts.maxDrops33;
       const badShaders = r.shaderErrors.length > 0 || r.pageErrors.length > 0;
       if (badP95 || badDrops || badShaders) failed = true;
-      const badge = (badP95 || badDrops || badShaders) ? 'FAIL' : 'PASS';
+      const badge = badP95 || badDrops || badShaders ? 'FAIL' : 'PASS';
       console.log(
         `${badge} ${r.name.padEnd(11)} | fps=${String(r.fps).padStart(4)} p50=${String(r.p50).padStart(4)} p95=${String(r.p95).padStart(4)} p99=${String(r.p99).padStart(5)} max=${String(r.max).padStart(5)} | >20:${String(r.over20).padStart(3)} >33:${String(r.over33).padStart(3)} >50:${String(r.over50).padStart(2)} LT:${r.longTasks} | comp=${r.totals.comp}/${r.totals.link} rtSz=${r.totals.rtSz} calls=${r.totals.maxCalls} shErr=${r.shaderErrors.length}`
       );
       for (const s of r.spikes) {
         if (s.dt > 25) {
-          console.log(`     spike dt=${s.dt}ms main=${s.mainMs}ms rt=${s.rtMs}ms mir=${s.mir} rtSz=${s.rtSz} comp=${s.comp}/${s.link} tex=${s.tex2D}/${s.texSub}`);
+          console.log(
+            `     spike dt=${s.dt}ms main=${s.mainMs}ms rt=${s.rtMs}ms mir=${s.mir} rtSz=${s.rtSz} comp=${s.comp}/${s.link} tex=${s.tex2D}/${s.texSub}`
+          );
         }
       }
       if (r.shaderErrors.length) console.log('     shaderErrors:', r.shaderErrors.slice(0, 3));
@@ -460,7 +468,10 @@ async function main() {
   }
 
   if (opts.jsonOut) {
-    fs.writeFileSync(opts.jsonOut, JSON.stringify({ quality: opts.quality, live: opts.live, results: report }, null, 2));
+    fs.writeFileSync(
+      opts.jsonOut,
+      JSON.stringify({ quality: opts.quality, live: opts.live, results: report }, null, 2)
+    );
   }
 
   if (failed) {

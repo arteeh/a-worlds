@@ -83,57 +83,36 @@
       opacity: 0.9
     });
 
-    const deck = new THREE.Mesh(
-      new THREE.CylinderGeometry(DECK_RADIUS, DECK_RADIUS + 0.45, 0.52, 64),
-      stoneMat
-    );
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(DECK_RADIUS, DECK_RADIUS + 0.45, 0.52, 64), stoneMat);
     deck.position.y = -0.26;
     worldRoot.add(deck);
 
-    const innerRing = new THREE.Mesh(
-      new THREE.RingGeometry(4.6, 5.15, 64),
-      inlayMat
-    );
+    const innerRing = new THREE.Mesh(new THREE.RingGeometry(4.6, 5.15, 64), inlayMat);
     innerRing.rotation.x = -Math.PI / 2;
     innerRing.position.y = 0.006;
     innerRing.userData.awSkipShadow = true;
     worldRoot.add(innerRing);
 
-    const outerCurb = new THREE.Mesh(
-      new THREE.TorusGeometry(DECK_RADIUS - 0.12, 0.12, 12, 72),
-      bronzeMat
-    );
+    const outerCurb = new THREE.Mesh(new THREE.TorusGeometry(DECK_RADIUS - 0.12, 0.12, 12, 72), bronzeMat);
     outerCurb.rotation.x = Math.PI / 2;
     outerCurb.position.y = 0.06;
     worldRoot.add(outerCurb);
 
-    const poolFloor = new THREE.Mesh(
-      new THREE.CylinderGeometry(POOL_RADIUS, POOL_RADIUS, 0.08, 48),
-      inlayMat
-    );
+    const poolFloor = new THREE.Mesh(new THREE.CylinderGeometry(POOL_RADIUS, POOL_RADIUS, 0.08, 48), inlayMat);
     poolFloor.position.set(0, -0.02, POOL_CENTER_Z);
     worldRoot.add(poolFloor);
 
-    const poolRim = new THREE.Mesh(
-      new THREE.TorusGeometry(POOL_RADIUS + 0.18, 0.18, 16, 64),
-      stoneMat
-    );
+    const poolRim = new THREE.Mesh(new THREE.TorusGeometry(POOL_RADIUS + 0.18, 0.18, 16, 64), stoneMat);
     poolRim.rotation.x = Math.PI / 2;
     poolRim.position.set(0, 0.14, POOL_CENTER_Z);
     worldRoot.add(poolRim);
 
-    const poolAccent = new THREE.Mesh(
-      new THREE.TorusGeometry(POOL_RADIUS + 0.18, 0.035, 10, 64),
-      bronzeMat
-    );
+    const poolAccent = new THREE.Mesh(new THREE.TorusGeometry(POOL_RADIUS + 0.18, 0.035, 10, 64), bronzeMat);
     poolAccent.rotation.x = Math.PI / 2;
     poolAccent.position.set(0, 0.31, POOL_CENTER_Z);
     worldRoot.add(poolAccent);
 
-    const water = new THREE.Mesh(
-      new THREE.CircleGeometry(POOL_RADIUS, 56),
-      waterMat
-    );
+    const water = new THREE.Mesh(new THREE.CircleGeometry(POOL_RADIUS, 56), waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.set(0, 0.12, POOL_CENTER_Z);
     water.userData.awSkipShadow = true;

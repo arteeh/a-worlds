@@ -105,9 +105,7 @@ export function createController(env) {
   const avatarStore = env.avatarStore || createMemoryAvatarStore();
   const nostrStore = env.nostrStore || createMemoryNostrStore();
   const sessionStorage =
-    env.sessionStorage &&
-    typeof env.sessionStorage.get === 'function' &&
-    typeof env.sessionStorage.set === 'function'
+    env.sessionStorage && typeof env.sessionStorage.get === 'function' && typeof env.sessionStorage.set === 'function'
       ? env.sessionStorage
       : null;
 
@@ -152,9 +150,8 @@ export function createController(env) {
       cached.cachedAt = now;
       return cached.record;
     }
-    const rec = typeof avatarStore.getByHash === 'function'
-      ? await avatarStore.getByHash(sha256)
-      : await avatarStore.get();
+    const rec =
+      typeof avatarStore.getByHash === 'function' ? await avatarStore.getByHash(sha256) : await avatarStore.get();
     if (!rec || rec.sha256 !== sha256) return null;
     if (avatarReadCache.size >= 2) {
       const oldestKey = avatarReadCache.keys().next().value;
@@ -236,11 +233,7 @@ export function createController(env) {
 
   function parseRelayInput(rawRelays) {
     const allowLocalWs = Boolean(env.allowLocalWs);
-    const lines = Array.isArray(rawRelays)
-      ? rawRelays
-      : typeof rawRelays === 'string'
-        ? rawRelays.split(/\r?\n/)
-        : [];
+    const lines = Array.isArray(rawRelays) ? rawRelays : typeof rawRelays === 'string' ? rawRelays.split(/\r?\n/) : [];
     const cleaned = [];
     const seen = new Set();
     for (const line of lines) {
@@ -499,9 +492,7 @@ export function createController(env) {
       const urlCheck = validateHttpsUrl(raw.url);
       if (!urlCheck.ok) return null;
       const rawOrigins = Array.isArray(raw.origins) ? raw.origins : [];
-      const origins = Array.from(
-        new Set(rawOrigins.map((item) => parseExactOrigin(item)).filter(Boolean))
-      );
+      const origins = Array.from(new Set(rawOrigins.map((item) => parseExactOrigin(item)).filter(Boolean)));
       if (origins.length === 0) return null;
       const signedList = raw.signedList && typeof raw.signedList === 'object' ? raw.signedList : null;
       return {
@@ -544,9 +535,7 @@ export function createController(env) {
       return doesOriginMatchGranted(intent.origin, grantedExactOrigins, grantedHostPatterns);
     }
     if (intent.action === 'subscribe-list') {
-      return intent.origins.some((origin) =>
-        doesOriginMatchGranted(origin, grantedExactOrigins, grantedHostPatterns)
-      );
+      return intent.origins.some((origin) => doesOriginMatchGranted(origin, grantedExactOrigins, grantedHostPatterns));
     }
     return false;
   }
@@ -619,9 +608,7 @@ export function createController(env) {
             popupExpired = true;
           }
         }
-      } catch {
-
-      }
+      } catch {}
     }
 
     return { intents: merged, popupIntent, hadExpired, popupExpired };
@@ -651,9 +638,7 @@ export function createController(env) {
             await sessionStorage.set({ [PENDING_PERMISSION_POPUP_KEY]: null });
           }
         }
-      } catch {
-
-      }
+      } catch {}
     }
   }
 
@@ -752,18 +737,14 @@ export function createController(env) {
       if (Array.isArray(existing) && existing.length > 0) {
         await env.scripting.unregisterContentScripts({ ids: [id] });
       }
-    } catch {
-
-    }
+    } catch {}
     const pattern = `https://${hostname}/*`;
     try {
       const hasPerm = await env.permissions.contains({ origins: [pattern] });
       if (hasPerm) {
         await env.permissions.remove({ origins: [pattern] });
       }
-    } catch {
-
-    }
+    } catch {}
     return true;
   }
 
@@ -778,9 +759,7 @@ export function createController(env) {
             seen.set(tab.id, tab);
           }
         }
-      } catch {
-
-      }
+      } catch {}
     }
 
     for (const [tabId, info] of tabRequests.entries()) {
@@ -925,8 +904,7 @@ export function createController(env) {
       }
 
       const known = tabRequests.get(tab.id);
-      const requestedCaps =
-        known && known.origin === exactOrigin ? known.capabilities : CAPABILITIES;
+      const requestedCaps = known && known.origin === exactOrigin ? known.capabilities : CAPABILITIES;
       const resolved = resolveSelectionForOrigin(state, exactOrigin, requestedCaps, avatarPayload, nowMs());
       const res = await safeSendToTab(tab.id, {
         type: 'aw-ext:push-response',
@@ -968,9 +946,7 @@ export function createController(env) {
           if (activeTab && parseExactOrigin(activeTab.url) === exactOrigin) {
             targetTabIds.add(activeTab.id);
           }
-        } catch {
-
-        }
+        } catch {}
       }
 
       for (const tabId of targetTabIds) {
@@ -1083,9 +1059,12 @@ export function createController(env) {
         const keyRecord = await loadKeyRecord();
         if (!keyRecord) return { ok: false, error: 'Create an account first.' };
         const stored = await loadNostrRecord(keyRecord);
-        const relays = Array.isArray(msg.relays) || typeof msg.relays === 'string'
-          ? msg.relays
-          : stored && Array.isArray(stored.relays) ? stored.relays : [];
+        const relays =
+          Array.isArray(msg.relays) || typeof msg.relays === 'string'
+            ? msg.relays
+            : stored && Array.isArray(stored.relays)
+              ? stored.relays
+              : [];
         return runPopupCommand({
           type: 'aw-ext:nostr-publish',
           profile: msg.profile,
@@ -1104,9 +1083,10 @@ export function createController(env) {
         return runPopupCommand({
           type: 'aw-ext:accept-contact',
           requestId: req.id,
-          nickname: typeof msg.nickname === 'string' && msg.nickname
-            ? msg.nickname
-            : req.verifiedProfileName || req.unverifiedLabel || ''
+          nickname:
+            typeof msg.nickname === 'string' && msg.nickname
+              ? msg.nickname
+              : req.verifiedProfileName || req.unverifiedLabel || ''
         });
       }
       case 'aw-ext:account-decline-friend': {
@@ -1239,13 +1219,7 @@ export function createController(env) {
             }
           };
         }
-        const reason = !isApproved
-          ? 'revoked'
-          : state.guestMode
-            ? 'guest'
-            : !keyRecord
-              ? 'no-key'
-              : 'disabled';
+        const reason = !isApproved ? 'revoked' : state.guestMode ? 'guest' : !keyRecord ? 'no-key' : 'disabled';
         return {
           reply: {
             requestId: msg.requestId,
@@ -1282,7 +1256,12 @@ export function createController(env) {
         }
 
         const challenge = msg.challenge;
-        if (!challenge || typeof challenge !== 'object' || !isValidNonce(challenge.nonce) || !isValidPeerId(challenge.challengerPeerId)) {
+        if (
+          !challenge ||
+          typeof challenge !== 'object' ||
+          !isValidNonce(challenge.nonce) ||
+          !isValidPeerId(challenge.challengerPeerId)
+        ) {
           return {
             reply: { requestId: msg.requestId, status: 'invalid', reason: 'invalid-challenge' }
           };
@@ -1545,13 +1524,16 @@ export function createController(env) {
         if (!isValidSha256(sha256)) {
           return { reply: { nonce: msg.nonce, ok: false, error: 'Invalid avatar checksum.' } };
         }
-        const list = Array.isArray(state.avatars) ? state.avatars : (state.avatar ? [state.avatar] : []);
+        const list = Array.isArray(state.avatars) ? state.avatars : state.avatar ? [state.avatar] : [];
         const listed = list.find((item) => item.sha256 === sha256);
         if (!listed) {
           return { reply: { nonce: msg.nonce, ok: false, error: 'Avatar not found in active list.' } };
         }
         const offset = Number.isInteger(msg.offset) && msg.offset >= 0 ? msg.offset : 0;
-        const reqLen = Number.isInteger(msg.length) && msg.length > 0 ? Math.min(msg.length, AVATAR_IPC_CHUNK_BYTES) : AVATAR_IPC_CHUNK_BYTES;
+        const reqLen =
+          Number.isInteger(msg.length) && msg.length > 0
+            ? Math.min(msg.length, AVATAR_IPC_CHUNK_BYTES)
+            : AVATAR_IPC_CHUNK_BYTES;
         let rec;
         try {
           rec = await readAvatarRecordCached(sha256);
@@ -1599,12 +1581,21 @@ export function createController(env) {
 
         if (parsed.action === 'upload-avatar-chunk') {
           prunePendingUploads();
-          const uploadId = typeof parsed.payload.uploadId === 'string' && /^[a-f0-9]{16,64}$/.test(parsed.payload.uploadId)
-            ? parsed.payload.uploadId
-            : null;
+          const uploadId =
+            typeof parsed.payload.uploadId === 'string' && /^[a-f0-9]{16,64}$/.test(parsed.payload.uploadId)
+              ? parsed.payload.uploadId
+              : null;
           const idx = parsed.payload.index;
           const total = parsed.payload.totalChunks;
-          if (!uploadId || !Number.isInteger(idx) || !Number.isInteger(total) || total < 1 || total > 1024 || idx < 0 || idx >= total) {
+          if (
+            !uploadId ||
+            !Number.isInteger(idx) ||
+            !Number.isInteger(total) ||
+            total < 1 ||
+            total > 1024 ||
+            idx < 0 ||
+            idx >= total
+          ) {
             return { reply: { nonce: parsed.nonce, ok: false, error: 'Invalid avatar upload chunk metadata.' } };
           }
           const chunkBytes = base64ToBytes(parsed.payload.b64, AVATAR_IPC_CHUNK_BYTES);
@@ -1754,9 +1745,7 @@ export function createController(env) {
             const keepSet = new Set(res.avatars.filter((item) => !item.url).map((item) => item.sha256));
             try {
               await avatarStore.pruneExcept(keepSet);
-            } catch {
-
-            }
+            } catch {}
             invalidateAvatarReadCache();
           }
         } else if (parsed.action === 'remove-avatar') {
@@ -1768,9 +1757,7 @@ export function createController(env) {
               if (typeof avatarStore.deleteByHash === 'function') {
                 await avatarStore.deleteByHash(targetSha);
               }
-            } catch {
-
-            }
+            } catch {}
           }
         } else if (parsed.action === 'reorder-avatars') {
           res = reorderAvatarEntries(state, parsed.payload.order);
@@ -1778,9 +1765,7 @@ export function createController(env) {
           invalidateAvatarReadCache();
           try {
             await avatarStore.delete();
-          } catch {
-
-          }
+          } catch {}
           res = clearActiveAvatar(state);
         } else {
           return { reply: { nonce: parsed.nonce, ok: false, error: 'Unsupported setting action.' } };
@@ -2046,9 +2031,7 @@ export function createController(env) {
           }
         }
         const exactOrigin = parseExactOrigin(msg.origin);
-        const currentOriginTrust = exactOrigin
-          ? effectiveTrustForOrigin(state, exactOrigin, nowMs())
-          : null;
+        const currentOriginTrust = exactOrigin ? effectiveTrustForOrigin(state, exactOrigin, nowMs()) : null;
         const currentOriginHasPermission = exactOrigin ? await hasHostPermission(exactOrigin) : false;
         const keyRecord = await loadKeyRecord();
         const nostrRecord = await loadNostrRecord(keyRecord);
@@ -2654,9 +2637,10 @@ export function createController(env) {
           binding: null,
           signedEvent: created.event,
           publishedRelays: [],
-          linkedAt: storedRecord && storedRecord.pubkey === created.profile.pubkey && storedRecord.linkedAt
-            ? storedRecord.linkedAt
-            : nowIso(),
+          linkedAt:
+            storedRecord && storedRecord.pubkey === created.profile.pubkey && storedRecord.linkedAt
+              ? storedRecord.linkedAt
+              : nowIso(),
           publishedAt: null
         };
 
@@ -2926,9 +2910,7 @@ export function createController(env) {
     const toRemove = [];
     for (const script of registered || []) {
       if (typeof script.id === 'string' && script.id.startsWith('aw-host-')) {
-        const stillNeeded = Array.from(activeHostnames).some(
-          (host) => hostnameToScriptId(host) === script.id
-        );
+        const stillNeeded = Array.from(activeHostnames).some((host) => hostnameToScriptId(host) === script.id);
         if (!stillNeeded) toRemove.push(script.id);
       }
     }

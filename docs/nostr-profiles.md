@@ -13,9 +13,11 @@ A-Worlds accounts remain local-first, anonymous by default, and completely usabl
 A Nostr profile is trusted **only** when a mutual cryptographic binding proves both keys authorized the link:
 
 1. **A-Worlds → Nostr (`bindingSig`):** The local A-Worlds ECDSA P-256 account key signs the UTF-8 domain-separated string:
+
    ```text
    a-worlds-nostr-bind-v1|<64-hex-a-worlds-keyId>|<64-hex-nostr-pubkey>
    ```
+
    The raw 64-byte IEEE P1363 ECDSA-SHA256 signature is base64url-encoded without padding.
 
 2. **Nostr → A-Worlds (NIP-01 kind-0 event):** The Nostr secp256k1 key signs a standard NIP-01 metadata event (`kind: 0`) whose `content` JSON includes the `a_worlds` binding object:

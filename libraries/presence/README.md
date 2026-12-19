@@ -5,7 +5,7 @@ Classic browser script for A-Frame 1.8.0 (zero build step or npm dependencies). 
 ## Quick start
 
 ```html
-<meta name="presence-server" content="https://multiplayer.arteeh.com:8443">
+<meta name="presence-server" content="https://multiplayer.arteeh.com:8443" />
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
 <script src="libraries/avatar/avatar.js"></script>
 <script src="libraries/presence/presence.js" data-room="hub"></script>
@@ -15,13 +15,13 @@ Classic browser script for A-Frame 1.8.0 (zero build step or npm dependencies). 
 
 Read from `<script>` `data-*` attributes (with `<meta>` fallbacks):
 
-| Setting | Attribute / Meta | Notes |
-| --- | --- | --- |
-| Signalling relay | `data-server` or `<meta name="presence-server">` | Requires `https:` (or loopback `http://localhost`). |
-| Room & app scope | `data-room` | Isolated per site (e.g. `hub`, `greenhouse`). Defaults to `default`. |
-| Custom ICE / TURN | `data-ice` or `<meta name="presence-ice">` | JSON `RTCIceServer[]`, `{iceServers}`, or comma/space STUN/TURN URLs. |
-| Relay-only TURN | `data-relay-only="true"` or `<meta name="presence-relay-only" content="true">` | Sets `iceTransportPolicy: 'relay'` on EasyRTC peer connections. |
-| Manual start | `data-auto-connect="false"` | Skips auto-connect so site scripts can call `AWorldsRoom.connect(...)`. |
+| Setting           | Attribute / Meta                                                               | Notes                                                                   |
+| ----------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Signalling relay  | `data-server` or `<meta name="presence-server">`                               | Requires `https:` (or loopback `http://localhost`).                     |
+| Room & app scope  | `data-room`                                                                    | Isolated per site (e.g. `hub`, `greenhouse`). Defaults to `default`.    |
+| Custom ICE / TURN | `data-ice` or `<meta name="presence-ice">`                                     | JSON `RTCIceServer[]`, `{iceServers}`, or comma/space STUN/TURN URLs.   |
+| Relay-only TURN   | `data-relay-only="true"` or `<meta name="presence-relay-only" content="true">` | Sets `iceTransportPolicy: 'relay'` on EasyRTC peer connections.         |
+| Manual start      | `data-auto-connect="false"`                                                    | Skips auto-connect so site scripts can call `AWorldsRoom.connect(...)`. |
 
 ### Local development without a room server (`data-auto-connect="false"`)
 
@@ -58,17 +58,17 @@ If you need an offline or fully self-hosted deployment without `cdn.jsdelivr.net
 
 ### Scene events
 
-| Event | Detail | When |
-| --- | --- | --- |
-| `aw-room-ready` | `{}` | Connected to signalling room and `localId()` assigned. |
-| `aw-room-disconnect` | `{reason}` | Unplanned server disconnect or explicit `disconnect()` (e.g. voice stops mic capture). |
-| `aw-peer-join` | `{id, rig}` | Peer channel 64 opened (or after legacy fallback timeout for older clients). |
-| `aw-peer-channel-open` | `{id, rig}` | Channel 64 opened after the legacy fallback had already emitted `aw-peer-join`. |
-| `aw-peer-leave` | `{id}` | Peer departed; remote rig removed and channel closed. |
-| `aw-peer-message` | `{id, kind, data}` | Valid non-`pose` message arrived from a non-blocked peer. |
-| `aw-peer-block` | `{id, blocked}` | Local block state changed for `id`. |
-| `aw-room-portals-snapshot` | `{room, portals, incremental?}` | Relay delivered active `anyone-here` portals on room join or update. |
-| `aw-room-portal-remove` | `{portalKey, ownerId, id}` | Relay broadcast an explicit `anyone-here` portal removal. |
+| Event                      | Detail                          | When                                                                                   |
+| -------------------------- | ------------------------------- | -------------------------------------------------------------------------------------- |
+| `aw-room-ready`            | `{}`                            | Connected to signalling room and `localId()` assigned.                                 |
+| `aw-room-disconnect`       | `{reason}`                      | Unplanned server disconnect or explicit `disconnect()` (e.g. voice stops mic capture). |
+| `aw-peer-join`             | `{id, rig}`                     | Peer channel 64 opened (or after legacy fallback timeout for older clients).           |
+| `aw-peer-channel-open`     | `{id, rig}`                     | Channel 64 opened after the legacy fallback had already emitted `aw-peer-join`.        |
+| `aw-peer-leave`            | `{id}`                          | Peer departed; remote rig removed and channel closed.                                  |
+| `aw-peer-message`          | `{id, kind, data}`              | Valid non-`pose` message arrived from a non-blocked peer.                              |
+| `aw-peer-block`            | `{id, blocked}`                 | Local block state changed for `id`.                                                    |
+| `aw-room-portals-snapshot` | `{room, portals, incremental?}` | Relay delivered active `anyone-here` portals on room join or update.                   |
+| `aw-room-portal-remove`    | `{portalKey, ownerId, id}`      | Relay broadcast an explicit `anyone-here` portal removal.                              |
 
 ## Protocol, compatibility & safety
 

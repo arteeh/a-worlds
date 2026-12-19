@@ -25,7 +25,10 @@
 
   function sanitizeShortString(raw, maxLen) {
     if (typeof raw !== 'string') return '';
-    let cleaned = raw.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    let cleaned = raw
+      .replace(/[\p{Cc}]+/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
     if (cleaned.length > maxLen) {
       cleaned = cleaned.slice(0, maxLen).trim();
     }
@@ -51,14 +54,22 @@
 
   function hasIdentity() {
     try {
-      return !!window.AWorldsIdentity && typeof window.AWorldsIdentity.isFriend === 'function' &&
-        window.AWorldsIdentity.getLocal().active === true;
-    } catch (_) { return false; }
+      return (
+        !!window.AWorldsIdentity &&
+        typeof window.AWorldsIdentity.isFriend === 'function' &&
+        window.AWorldsIdentity.getLocal().active === true
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   function verifiedFriend(id) {
-    try { return !!hasIdentity() && window.AWorldsIdentity.isFriend(id) === true; }
-    catch (_) { return false; }
+    try {
+      return !!hasIdentity() && window.AWorldsIdentity.isFriend(id) === true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function normalizeNextAudience(raw) {
@@ -70,7 +81,13 @@
     if (norm === 'only-me' || norm === 'only_me' || norm === 'only me' || norm === 'private') {
       return { ok: true, audience: 'only-me' };
     }
-    if (norm === 'anyone-here' || norm === 'anyone_here' || norm === 'anyone here' || norm === 'anyone' || norm === 'room') {
+    if (
+      norm === 'anyone-here' ||
+      norm === 'anyone_here' ||
+      norm === 'anyone here' ||
+      norm === 'anyone' ||
+      norm === 'room'
+    ) {
       return { ok: true, audience: 'anyone-here' };
     }
     return {
@@ -165,23 +182,52 @@
       this._retryTimer = null;
       this._portalsAttached = false;
 
-      this._onFriendsChange = function () { self._updateFriends(); };
-      this._onClientChange = function (evt) { self._handleClientChange(evt && evt.detail); };
-      this._onRoomReady = function () { self._handleRoomReady(); };
-      this._onRelaySnapshot = function (evt) { self._handleRelaySnapshot(evt && evt.detail); };
-      this._onRelayRemove = function (evt) { self._handleRelayRemove(evt && evt.detail); };
-      this._onPeerJoin = function (evt) { self._handlePeerJoin(evt && evt.detail); };
-      this._onPeerChannelOpen = function (evt) { self._handlePeerChannelOpen(evt && evt.detail); };
-      this._onPeerLeave = function (evt) { self._handlePeerLeave(evt && evt.detail); };
-      this._onPeerBlock = function (evt) { self._handlePeerBlock(evt && evt.detail); };
-      this._onPeerMessage = function (evt) { self._handlePeerMessage(evt && evt.detail); };
-      this._onPortalPlaced = function (evt) { self._handlePortalPlaced(evt && evt.detail); };
-      this._onPortalUpdated = function (evt) { self._handlePortalUpdated(evt && evt.detail); };
-      this._onPortalCancel = function () { self._rememberOnConfirm = false; self._resetNextAudience(); };
+      this._onFriendsChange = function () {
+        self._updateFriends();
+      };
+      this._onClientChange = function (evt) {
+        self._handleClientChange(evt && evt.detail);
+      };
+      this._onRoomReady = function () {
+        self._handleRoomReady();
+      };
+      this._onRelaySnapshot = function (evt) {
+        self._handleRelaySnapshot(evt && evt.detail);
+      };
+      this._onRelayRemove = function (evt) {
+        self._handleRelayRemove(evt && evt.detail);
+      };
+      this._onPeerJoin = function (evt) {
+        self._handlePeerJoin(evt && evt.detail);
+      };
+      this._onPeerChannelOpen = function (evt) {
+        self._handlePeerChannelOpen(evt && evt.detail);
+      };
+      this._onPeerLeave = function (evt) {
+        self._handlePeerLeave(evt && evt.detail);
+      };
+      this._onPeerBlock = function (evt) {
+        self._handlePeerBlock(evt && evt.detail);
+      };
+      this._onPeerMessage = function (evt) {
+        self._handlePeerMessage(evt && evt.detail);
+      };
+      this._onPortalPlaced = function (evt) {
+        self._handlePortalPlaced(evt && evt.detail);
+      };
+      this._onPortalUpdated = function (evt) {
+        self._handlePortalUpdated(evt && evt.detail);
+      };
+      this._onPortalCancel = function () {
+        self._rememberOnConfirm = false;
+        self._resetNextAudience();
+      };
       this._onMenuClosed = function (evt) {
         if (!evt.detail?.open) self._destination = null;
       };
-      this._onPortalDismissed = function (evt) { self._handlePortalDismissed(evt && evt.detail); };
+      this._onPortalDismissed = function (evt) {
+        self._handlePortalDismissed(evt && evt.detail);
+      };
       this._onComponentInitialized = function (evt) {
         const name = evt && evt.detail && evt.detail.name;
         if (name === 'aw-portals') self._attachPortals();
@@ -279,9 +325,10 @@
     },
 
     _handleClientChange: function (detail) {
-      const prefs = detail && detail.trusted && detail.selection && detail.selection.preferences
-        ? detail.selection.preferences
-        : readClientPreferences();
+      const prefs =
+        detail && detail.trusted && detail.selection && detail.selection.preferences
+          ? detail.selection.preferences
+          : readClientPreferences();
       if (!prefs) return;
       if (typeof prefs.showPortals === 'boolean' && prefs.showPortals !== this._showPortals) {
         this._applyShowPortals(prefs.showPortals, false);
@@ -499,19 +546,13 @@
     },
 
     _getMenu: function () {
-      return this.el && this.el.components && this.el.components['aw-menu']
-        ? this.el.components['aw-menu']
-        : null;
+      return this.el && this.el.components && this.el.components['aw-menu'] ? this.el.components['aw-menu'] : null;
     },
 
     _getRoom: function () {
       if (typeof window === 'undefined' || !window.AWorldsRoom) return null;
       const room = window.AWorldsRoom;
-      if (
-        typeof room.peers !== 'function' ||
-        typeof room.localId !== 'function' ||
-        typeof room.send !== 'function'
-      ) {
+      if (typeof room.peers !== 'function' || typeof room.localId !== 'function' || typeof room.send !== 'function') {
         return null;
       }
       return room;
@@ -569,7 +610,9 @@
       const self = this;
       portals.setAudienceAdapter({
         allowAnyoneHere: true,
-        canConfirm: function (audience) { return !self._rememberOnConfirm || self._available(audience); },
+        canConfirm: function (audience) {
+          return !self._rememberOnConfirm || self._available(audience);
+        },
         allowFriends: !!hasIdentity(),
         resolveDefaultAudience: function () {
           return self._nextAudience;
@@ -598,7 +641,9 @@
       if (prefs && typeof prefs.portalAudience === 'string') {
         last = prefs.portalAudience;
       } else {
-        try { last = window.localStorage.getItem(LAST_AUDIENCE_STORAGE_KEY) || last; } catch (_) {}
+        try {
+          last = window.localStorage.getItem(LAST_AUDIENCE_STORAGE_KEY) || last;
+        } catch (_) {}
       }
       if (!this._available(last)) last = 'only-me';
       return last;
@@ -608,7 +653,9 @@
       if (audience !== 'only-me' && audience !== 'friends' && audience !== 'anyone-here') return;
       this._lastAudience = audience;
       persistClientPreference({ portalAudience: audience });
-      try { window.localStorage.setItem(LAST_AUDIENCE_STORAGE_KEY, audience); } catch (_) {}
+      try {
+        window.localStorage.setItem(LAST_AUDIENCE_STORAGE_KEY, audience);
+      } catch (_) {}
     },
 
     chooseAudience: function (destination) {
@@ -646,23 +693,25 @@
         title: 'Place portal',
         subtitle,
         getItems: function () {
-          return [{
-            type: 'radio',
-            id: 'portal-audience-radio',
-            label: 'Who can see this portal?',
-            value: selectedAudience,
-            options: [
-              { value: 'only-me', label: 'Only me' },
-              { value: 'friends', label: 'Friends', disabled: !self._available('friends') },
-              { value: 'anyone-here', label: 'Anyone here', disabled: !self._available('anyone-here') }
-            ],
-            onChange: function (val) {
-              if (self._available(val)) {
-                selectedAudience = val;
-                menu.refresh();
+          return [
+            {
+              type: 'radio',
+              id: 'portal-audience-radio',
+              label: 'Who can see this portal?',
+              value: selectedAudience,
+              options: [
+                { value: 'only-me', label: 'Only me' },
+                { value: 'friends', label: 'Friends', disabled: !self._available('friends') },
+                { value: 'anyone-here', label: 'Anyone here', disabled: !self._available('anyone-here') }
+              ],
+              onChange: function (val) {
+                if (self._available(val)) {
+                  selectedAudience = val;
+                  menu.refresh();
+                }
               }
             }
-          }];
+          ];
         },
         getActions: function () {
           return [
@@ -705,8 +754,9 @@
 
     _available: function (audience) {
       if (audience === 'only-me') return true;
-      return Boolean(this._getRoom()?.localId()) &&
-        (audience === 'anyone-here' || (audience === 'friends' && hasIdentity()));
+      return (
+        Boolean(this._getRoom()?.localId()) && (audience === 'anyone-here' || (audience === 'friends' && hasIdentity()))
+      );
     },
 
     _refreshMenu: function () {
@@ -718,10 +768,12 @@
 
     _emitChange: function () {
       if (!this.el || typeof this.el.dispatchEvent !== 'function') return;
-      this.el.dispatchEvent(new CustomEvent('aw-shared-portals-change', {
-        bubbles: true,
-        detail: this.getState()
-      }));
+      this.el.dispatchEvent(
+        new CustomEvent('aw-shared-portals-change', {
+          bubbles: true,
+          detail: this.getState()
+        })
+      );
     },
 
     _resetNextAudience: function () {
@@ -756,9 +808,7 @@
       if (typeof portalKey !== 'string' || !portalKey) return;
       const now = Date.now();
       const maxExpiry = now + Math.max(1000, this.data.maxRemoteTtl * 1000);
-      const target = Number.isFinite(expiresAt) && expiresAt > now
-        ? Math.min(maxExpiry, expiresAt)
-        : maxExpiry;
+      const target = Number.isFinite(expiresAt) && expiresAt > now ? Math.min(maxExpiry, expiresAt) : maxExpiry;
       this._removedKeys.set(portalKey, target);
     },
 
@@ -883,7 +933,8 @@
       if (!detail || typeof detail !== 'object') return;
       const ownerId = sanitizeShortString(detail.ownerId, MAX_PORTAL_ID_LENGTH);
       const remoteId = sanitizeShortString(detail.id, MAX_PORTAL_ID_LENGTH);
-      const key = sanitizeShortString(detail.portalKey, MAX_PORTAL_ID_LENGTH * 2 + 1) ||
+      const key =
+        sanitizeShortString(detail.portalKey, MAX_PORTAL_ID_LENGTH * 2 + 1) ||
         (ownerId && remoteId ? ownerId + ':' + remoteId : '');
       if (!key) return;
       this._recordTombstone(key, Date.now() + this.data.maxRemoteTtl * 1000);
@@ -1085,17 +1136,21 @@
         } else {
           self._localShared.forEach(function (snap) {
             if (snap.audience === 'friends' && snap.recipients && snap.recipients.delete(id)) {
-              self._sendToPeer(id, {
-                v: PROTOCOL_VERSION,
-                t: 'remove',
-                id: snap.id,
-                ownerId: snap.ownerId || self._getLocalId(room),
-                portalKey: self._localPortalKey(snap, room)
-              }, {
-                queueKey: id + ':portal:' + snap.id,
-                type: 'remove',
-                portalId: snap.id
-              });
+              self._sendToPeer(
+                id,
+                {
+                  v: PROTOCOL_VERSION,
+                  t: 'remove',
+                  id: snap.id,
+                  ownerId: snap.ownerId || self._getLocalId(room),
+                  portalKey: self._localPortalKey(snap, room)
+                },
+                {
+                  queueKey: id + ':portal:' + snap.id,
+                  type: 'remove',
+                  portalId: snap.id
+                }
+              );
             }
           });
         }
@@ -1136,7 +1191,7 @@
       const ttlMs = Math.floor(c.expiresAt - now);
       if (!Number.isFinite(ttlMs) || ttlMs <= 1000) return null;
       const ownerId = entry.originPeerId || c.ownerId;
-      const portalKey = entry.portalKey || (ownerId + ':' + c.remoteId);
+      const portalKey = entry.portalKey || ownerId + ':' + c.remoteId;
       return {
         id: c.remoteId,
         ownerId,
@@ -1317,10 +1372,13 @@
     _scheduleRetries: function () {
       if (this._retryTimer || this._retryQueue.size === 0) return;
       const self = this;
-      this._retryTimer = setTimeout(function () {
-        self._retryTimer = null;
-        self._processRetries(false);
-      }, Math.max(20, this.data.retryDelayMs));
+      this._retryTimer = setTimeout(
+        function () {
+          self._retryTimer = null;
+          self._processRetries(false);
+        },
+        Math.max(20, this.data.retryDelayMs)
+      );
     },
 
     _processRetries: function (forceAll) {
@@ -1554,7 +1612,8 @@
       }
 
       const rawOwner = sanitizeShortString(rawPortal.owner, MAX_OWNER_LABEL_LENGTH);
-      const ownerLabel = rawOwner && rawOwner !== originPeerId && rawOwner !== originPeerId.slice(0, 12) ? rawOwner : '';
+      const ownerLabel =
+        rawOwner && rawOwner !== originPeerId && rawOwner !== originPeerId.slice(0, 12) ? rawOwner : '';
       const createdAt = Number.isFinite(Number(rawPortal.createdAt)) ? Number(rawPortal.createdAt) : now;
 
       const res = portals.upsertRemotePortal({

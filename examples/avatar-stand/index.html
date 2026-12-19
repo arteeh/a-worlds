@@ -1,171 +1,213 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Avatar Gallery Stands — A-Worlds</title>
-  <link rel="icon" href="data:,">
-  <style>
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #0f172a;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    }
-    #hud {
-      position: fixed;
-      top: 16px;
-      left: 16px;
-      z-index: 10;
-      padding: 10px 14px;
-      border-radius: 12px;
-      background: rgba(15, 23, 42, 0.78);
-      border: 1px solid rgba(94, 234, 212, 0.32);
-      color: #f8fafc;
-      font-size: 13px;
-      line-height: 1.45;
-      pointer-events: none;
-      backdrop-filter: blur(8px);
-    }
-    #hud strong {
-      color: #5eead4;
-      font-weight: 700;
-    }
-    #hud-status {
-      color: #cbd5e1;
-      margin-top: 2px;
-    }
-  </style>
-  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-  <script src="../../libraries/avatar/avatar.js"></script>
-  <script src="../../libraries/avatar-stand/avatar-stand.js"></script>
-</head>
-<body>
-  <div id="hud">
-    <div><strong>Avatar Gallery Stands</strong> · Walk in front of a mirror to try it on</div>
-    <div id="hud-status">Currently wearing: Guest robot</div>
-  </div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Avatar Gallery Stands — A-Worlds</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0f172a;
+        font-family:
+          system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          sans-serif;
+      }
+      #hud {
+        position: fixed;
+        top: 16px;
+        left: 16px;
+        z-index: 10;
+        padding: 10px 14px;
+        border-radius: 12px;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(94, 234, 212, 0.32);
+        color: #f8fafc;
+        font-size: 13px;
+        line-height: 1.45;
+        pointer-events: none;
+        backdrop-filter: blur(8px);
+      }
+      #hud strong {
+        color: #5eead4;
+        font-weight: 700;
+      }
+      #hud-status {
+        color: #cbd5e1;
+        margin-top: 2px;
+      }
+    </style>
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <script src="../../libraries/avatar/avatar.js"></script>
+    <script src="../../libraries/avatar-stand/avatar-stand.js"></script>
+  </head>
+  <body>
+    <div id="hud">
+      <div><strong>Avatar Gallery Stands</strong> · Walk in front of a mirror to try it on</div>
+      <div id="hud-status">Currently wearing: Guest robot</div>
+    </div>
 
-  <a-scene renderer="antialias: true; colorManagement: true" background="color: #131c31">
-    <a-entity light="type: hemisphere; color: #e2efff; groundColor: #475569; intensity: 1.35"></a-entity>
-    <a-entity light="type: directional; color: #fff8ee; intensity: 1.25" position="1.5 4.8 -4.0"></a-entity>
-    <a-entity light="type: directional; color: #bae6fd; intensity: 0.75" position="-2.5 3.6 4.5"></a-entity>
+    <a-scene renderer="antialias: true; colorManagement: true" background="color: #131c31">
+      <a-entity light="type: hemisphere; color: #e2efff; groundColor: #475569; intensity: 1.35"></a-entity>
+      <a-entity light="type: directional; color: #fff8ee; intensity: 1.25" position="1.5 4.8 -4.0"></a-entity>
+      <a-entity light="type: directional; color: #bae6fd; intensity: 0.75" position="-2.5 3.6 4.5"></a-entity>
 
-    <a-plane rotation="-90 0 0" width="24" height="24" color="#1e2a42" material="roughness: 0.82; metalness: 0.12"></a-plane>
-    <a-box position="0 0.004 -2.2" width="11.5" height="0.008" depth="2.4" color="#263654" material="roughness: 0.75"></a-box>
-    <a-box position="0 0.008 -0.98" width="11.5" height="0.008" depth="0.04" color="#5eead4" material="emissive: #5eead4; emissiveIntensity: 0.45"></a-box>
+      <a-plane
+        rotation="-90 0 0"
+        width="24"
+        height="24"
+        color="#1e2a42"
+        material="roughness: 0.82; metalness: 0.12"
+      ></a-plane>
+      <a-box
+        position="0 0.004 -2.2"
+        width="11.5"
+        height="0.008"
+        depth="2.4"
+        color="#263654"
+        material="roughness: 0.75"
+      ></a-box>
+      <a-box
+        position="0 0.008 -0.98"
+        width="11.5"
+        height="0.008"
+        depth="0.04"
+        color="#5eead4"
+        material="emissive: #5eead4; emissiveIntensity: 0.45"
+      ></a-box>
 
-    <a-box position="0 2.6 -3.8" width="14" height="5.2" depth="0.2" color="#182338"></a-box>
-    <a-box position="-6.2 2.6 0.8" width="0.2" height="5.2" depth="9.4" color="#1a263e"></a-box>
-    <a-box position="6.2 2.6 0.8" width="0.2" height="5.2" depth="9.4" color="#1a263e"></a-box>
-    <a-box position="0 2.6 5.4" width="12.6" height="5.2" depth="0.2" color="#22314f"></a-box>
-    <a-box position="-3.0 2.2 5.24" width="2.4" height="2.8" depth="0.06" color="#2d4166"></a-box>
-    <a-box position="0 2.2 5.24" width="2.4" height="2.8" depth="0.06" color="#354b75"></a-box>
-    <a-box position="3.0 2.2 5.24" width="2.4" height="2.8" depth="0.06" color="#2d4166"></a-box>
-    <a-cylinder position="-4.8 2.6 4.4" radius="0.22" height="5.2" color="#2b3d5c"></a-cylinder>
-    <a-cylinder position="4.8 2.6 4.4" radius="0.22" height="5.2" color="#2b3d5c"></a-cylinder>
+      <a-box position="0 2.6 -3.8" width="14" height="5.2" depth="0.2" color="#182338"></a-box>
+      <a-box position="-6.2 2.6 0.8" width="0.2" height="5.2" depth="9.4" color="#1a263e"></a-box>
+      <a-box position="6.2 2.6 0.8" width="0.2" height="5.2" depth="9.4" color="#1a263e"></a-box>
+      <a-box position="0 2.6 5.4" width="12.6" height="5.2" depth="0.2" color="#22314f"></a-box>
+      <a-box position="-3.0 2.2 5.24" width="2.4" height="2.8" depth="0.06" color="#2d4166"></a-box>
+      <a-box position="0 2.2 5.24" width="2.4" height="2.8" depth="0.06" color="#354b75"></a-box>
+      <a-box position="3.0 2.2 5.24" width="2.4" height="2.8" depth="0.06" color="#2d4166"></a-box>
+      <a-cylinder position="-4.8 2.6 4.4" radius="0.22" height="5.2" color="#2b3d5c"></a-cylinder>
+      <a-cylinder position="4.8 2.6 4.4" radius="0.22" height="5.2" color="#2b3d5c"></a-cylinder>
 
-    <a-entity
-      id="stand-anna"
-      position="-3.0 0 -2.4"
-      aw-avatar-stand="src: ./avatars/anna.vrm; name: Anna; author: 100avatars; license: CC0; accentColor: #5eead4; resolution: 768">
-    </a-entity>
-
-    <a-entity
-      id="stand-seedsan"
-      position="-1.0 0 -2.4"
-      aw-avatar-stand="src: ./avatars/seed-san.vrm; name: Seed-san; author: VRM Consortium; license: CC0; accentColor: #38bdf8; resolution: 768">
-    </a-entity>
-
-    <a-entity
-      id="stand-robot"
-      position="1.0 0 -2.4"
-      aw-avatar-stand="src: ./avatars/robot-expressive.glb; name: Robot Expressive; author: Quaternius; license: CC0; accentColor: #fbbf24; resolution: 768">
-    </a-entity>
-
-    <a-entity id="real-mirror-wrap" position="3.15 0 -2.4">
       <a-entity
-        id="real-mirror"
-        position="0 1.215 0"
-        aw-mirror="width: 1.45; height: 2.15; resolution: 768; frameColor: #2a3347; tint: #eef4fa">
+        id="stand-anna"
+        position="-3.0 0 -2.4"
+        aw-avatar-stand="src: ./avatars/anna.vrm; name: Anna; author: 100avatars; license: CC0; accentColor: #5eead4; resolution: 768"
+      >
       </a-entity>
-      <a-box position="0 0.07 0.02" width="1.71" height="0.14" depth="0.28" color="#1e2536"></a-box>
-      <a-plane id="real-mirror-plaque" position="0 0.145 0.175" rotation="-24 0 0" width="0.96" height="0.22" material="shader: flat; transparent: true"></a-plane>
-    </a-entity>
 
-    <a-entity id="rig" position="0 0 1.8" aw-avatar="">
-      <a-camera id="camera" position="0 1.6 0" wasd-controls="acceleration: 20" look-controls="pointerLockEnabled: false"></a-camera>
-      <a-entity id="left" laser-controls="hand: left" raycaster="objects: .aw-hit"></a-entity>
-      <a-entity id="right" laser-controls="hand: right" raycaster="objects: .aw-hit"></a-entity>
-    </a-entity>
-  </a-scene>
+      <a-entity
+        id="stand-seedsan"
+        position="-1.0 0 -2.4"
+        aw-avatar-stand="src: ./avatars/seed-san.vrm; name: Seed-san; author: VRM Consortium; license: CC0; accentColor: #38bdf8; resolution: 768"
+      >
+      </a-entity>
 
-  <script>
-    (function () {
-      'use strict';
-      const params = new URLSearchParams(window.location.search);
-      const overrides = [
-        ['stand-anna', params.get('anna')],
-        ['stand-seedsan', params.get('seedsan')],
-        ['stand-robot', params.get('robot')]
-      ];
-      for (let i = 0; i < overrides.length; i++) {
-        const id = overrides[i][0];
-        const url = overrides[i][1];
-        if (!url) continue;
-        const el = document.getElementById(id);
-        if (el) el.setAttribute('aw-avatar-stand', 'src', url);
-      }
+      <a-entity
+        id="stand-robot"
+        position="1.0 0 -2.4"
+        aw-avatar-stand="src: ./avatars/robot-expressive.glb; name: Robot Expressive; author: Quaternius; license: CC0; accentColor: #fbbf24; resolution: 768"
+      >
+      </a-entity>
 
-      const statusEl = document.getElementById('hud-status');
-      const sceneEl = document.querySelector('a-scene');
-      if (sceneEl && statusEl) {
-        sceneEl.addEventListener('aw-avatar-stand-wear', function (evt) {
-          const d = (evt && evt.detail) || {};
-          if (d.ok) {
-            statusEl.textContent = 'Currently wearing: ' + (d.name || d.src);
-          }
-        });
-      }
+      <a-entity id="real-mirror-wrap" position="3.15 0 -2.4">
+        <a-entity
+          id="real-mirror"
+          position="0 1.215 0"
+          aw-mirror="width: 1.45; height: 2.15; resolution: 768; frameColor: #2a3347; tint: #eef4fa"
+        >
+        </a-entity>
+        <a-box position="0 0.07 0.02" width="1.71" height="0.14" depth="0.28" color="#1e2536"></a-box>
+        <a-plane
+          id="real-mirror-plaque"
+          position="0 0.145 0.175"
+          rotation="-24 0 0"
+          width="0.96"
+          height="0.22"
+          material="shader: flat; transparent: true"
+        ></a-plane>
+      </a-entity>
 
-      const plaqueEl = document.getElementById('real-mirror-plaque');
-      if (plaqueEl && typeof AFRAME !== 'undefined') {
-        const paint = function () {
-          const THREE = AFRAME.THREE;
-          const canvas = document.createElement('canvas');
-          canvas.width = 512;
-          canvas.height = 128;
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#0f172a';
-          ctx.fillRect(0, 0, 512, 128);
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
-          ctx.lineWidth = 4;
-          ctx.strokeRect(4, 4, 504, 120);
-          ctx.fillStyle = '#f8fafc';
-          ctx.font = '700 42px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('Your Real Mirror', 256, 48);
-          ctx.fillStyle = '#94a3b8';
-          ctx.font = '500 26px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-          ctx.fillText('Standard aw-mirror comparison', 256, 94);
-          const tex = new THREE.CanvasTexture(canvas);
-          if ('colorSpace' in tex && THREE.SRGBColorSpace) {
-            tex.colorSpace = THREE.SRGBColorSpace;
-          }
-          const mesh = plaqueEl.getObject3D('mesh');
-          if (mesh && mesh.material) {
-            mesh.material.map = tex;
-            mesh.material.needsUpdate = true;
-          }
-        };
-        if (plaqueEl.hasLoaded) paint();
-        else plaqueEl.addEventListener('loaded', paint);
-      }
-    })();
-  </script>
-</body>
+      <a-entity id="rig" position="0 0 1.8" aw-avatar="">
+        <a-camera
+          id="camera"
+          position="0 1.6 0"
+          wasd-controls="acceleration: 20"
+          look-controls="pointerLockEnabled: false"
+        ></a-camera>
+        <a-entity id="left" laser-controls="hand: left" raycaster="objects: .aw-hit"></a-entity>
+        <a-entity id="right" laser-controls="hand: right" raycaster="objects: .aw-hit"></a-entity>
+      </a-entity>
+    </a-scene>
+
+    <script>
+      (function () {
+        'use strict';
+        const params = new URLSearchParams(window.location.search);
+        const overrides = [
+          ['stand-anna', params.get('anna')],
+          ['stand-seedsan', params.get('seedsan')],
+          ['stand-robot', params.get('robot')]
+        ];
+        for (let i = 0; i < overrides.length; i++) {
+          const id = overrides[i][0];
+          const url = overrides[i][1];
+          if (!url) continue;
+          const el = document.getElementById(id);
+          if (el) el.setAttribute('aw-avatar-stand', 'src', url);
+        }
+
+        const statusEl = document.getElementById('hud-status');
+        const sceneEl = document.querySelector('a-scene');
+        if (sceneEl && statusEl) {
+          sceneEl.addEventListener('aw-avatar-stand-wear', function (evt) {
+            const d = (evt && evt.detail) || {};
+            if (d.ok) {
+              statusEl.textContent = 'Currently wearing: ' + (d.name || d.src);
+            }
+          });
+        }
+
+        const plaqueEl = document.getElementById('real-mirror-plaque');
+        if (plaqueEl && typeof AFRAME !== 'undefined') {
+          const paint = function () {
+            const THREE = AFRAME.THREE;
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, 512, 128);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(4, 4, 504, 120);
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = '700 42px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('Your Real Mirror', 256, 48);
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '500 26px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+            ctx.fillText('Standard aw-mirror comparison', 256, 94);
+            const tex = new THREE.CanvasTexture(canvas);
+            if ('colorSpace' in tex && THREE.SRGBColorSpace) {
+              tex.colorSpace = THREE.SRGBColorSpace;
+            }
+            const mesh = plaqueEl.getObject3D('mesh');
+            if (mesh && mesh.material) {
+              mesh.material.map = tex;
+              mesh.material.needsUpdate = true;
+            }
+          };
+          if (plaqueEl.hasLoaded) paint();
+          else plaqueEl.addEventListener('loaded', paint);
+        }
+      })();
+    </script>
+  </body>
 </html>

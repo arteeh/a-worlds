@@ -1,77 +1,93 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Orbital Courtyard — A-Worlds Starter</title>
-  <meta name="description" content="Full A-Worlds starter site wiring controls, avatar, graphics, orbit, menu, portals, directory, client, presence, sharing, voice, and identity.">
-  <meta name="theme-color" content="#050914">
-  <link rel="a-worlds" href="./world.json">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23050914'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%237cffd5' stroke-width='2'/%3E%3Ccircle cx='14' cy='16' r='6' fill='%2310203a'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css">
-  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-  <script src="./js/aw/controls.js"></script>
-  <script src="./js/aw/avatar.js"></script>
-  <script src="./js/aw/avatar-stand.js"></script>
-  <script src="./js/aw/graphics.js"></script>
-  <script src="./js/aw/orbit.js"></script>
-  <script src="./js/aw/menu.js"></script>
-  <script src="./js/aw/portals.js"></script>
-  <script src="./js/aw/directory.js"></script>
-  <script src="./js/aw/client.js"></script>
-  <script src="./js/aw/presence.js" data-auto-connect="false"></script>
-  <script src="./js/aw/sharing.js"></script>
-  <script src="./js/aw/shared-portals.js"></script>
-  <script src="./js/aw/voice.js"></script>
-  <script src="./js/aw/identity.js"></script>
-  <script src="./world.js"></script>
-</head>
-<body>
-  <a-scene
-    id="scene"
-    aw-graphics="quality: auto"
-    aw-menu="requireExtension: false"
-    aw-portals="groundY: 0; defaultTtl: 300"
-    aw-sharing
-    aw-shared-portals
-    aw-voice
-    aw-identity
-    renderer="antialias: true; colorManagement: true; highRefreshRate: true; foveationLevel: 1"
-    background="color: #050914"
-    loading-screen="dotsColor: #7cffd5; backgroundColor: #050914"
-    vr-mode-ui="enabled: true">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Orbital Courtyard — A-Worlds Starter</title>
+    <meta
+      name="description"
+      content="Full A-Worlds starter site wiring controls, avatar, graphics, orbit, menu, portals, directory, client, presence, sharing, voice, and identity."
+    />
+    <meta name="theme-color" content="#050914" />
+    <link rel="a-worlds" href="./world.json" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23050914'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%237cffd5' stroke-width='2'/%3E%3Ccircle cx='14' cy='16' r='6' fill='%2310203a'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./style.css" />
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <script src="./js/aw/controls.js"></script>
+    <script src="./js/aw/avatar.js"></script>
+    <script src="./js/aw/avatar-stand.js"></script>
+    <script src="./js/aw/graphics.js"></script>
+    <script src="./js/aw/orbit.js"></script>
+    <script src="./js/aw/menu.js"></script>
+    <script src="./js/aw/portals.js"></script>
+    <script src="./js/aw/directory.js"></script>
+    <script src="./js/aw/client.js"></script>
+    <script src="./js/aw/presence.js" data-auto-connect="false"></script>
+    <script src="./js/aw/sharing.js"></script>
+    <script src="./js/aw/shared-portals.js"></script>
+    <script src="./js/aw/voice.js"></script>
+    <script src="./js/aw/identity.js"></script>
+    <script src="./world.js"></script>
+  </head>
+  <body>
+    <a-scene
+      id="scene"
+      aw-graphics="quality: auto"
+      aw-menu="requireExtension: false"
+      aw-portals="groundY: 0; defaultTtl: 300"
+      aw-sharing
+      aw-shared-portals
+      aw-voice
+      aw-identity
+      renderer="antialias: true; colorManagement: true; highRefreshRate: true; foveationLevel: 1"
+      background="color: #050914"
+      loading-screen="dotsColor: #7cffd5; backgroundColor: #050914"
+      vr-mode-ui="enabled: true"
+    >
+      <a-entity light="type: hemisphere; color: #95b8f0; groundColor: #1d1a28; intensity: 0.75"></a-entity>
+      <a-entity light="type: directional; color: #9ec0f5; intensity: 0.55" position="12 10 -14"></a-entity>
 
-    <a-entity light="type: hemisphere; color: #95b8f0; groundColor: #1d1a28; intensity: 0.75"></a-entity>
-    <a-entity light="type: directional; color: #9ec0f5; intensity: 0.55" position="12 10 -14"></a-entity>
+      <a-entity aw-orbit-sky></a-entity>
+      <a-entity aw-orbit-planet="center: -42 10 -128; radius: 38"></a-entity>
 
-    <a-entity aw-orbit-sky></a-entity>
-    <a-entity aw-orbit-planet="center: -42 10 -128; radius: 38"></a-entity>
+      <a-entity id="world-root"></a-entity>
 
-    <a-entity id="world-root"></a-entity>
+      <a-entity
+        id="mirror"
+        position="-3.2 1.24 -3.2"
+        rotation="0 28 0"
+        aw-mirror="width: 1.6; height: 2.2; frame: true; frameColor: #1b2436; frameWidth: 0.06"
+      >
+      </a-entity>
 
-    <a-entity
-      id="mirror"
-      position="-3.2 1.24 -3.2"
-      rotation="0 28 0"
-      aw-mirror="width: 1.6; height: 2.2; frame: true; frameColor: #1b2436; frameWidth: 0.06">
-    </a-entity>
+      <a-entity
+        id="portal-square"
+        position="3.2 0 -3.2"
+        rotation="0 -28 0"
+        aw-portal="url: https://square.a-worlds.org/; title: Town Square; color: #7cffd5; vr: true; name: square"
+      >
+      </a-entity>
 
-    <a-entity
-      id="portal-square"
-      position="3.2 0 -3.2"
-      rotation="0 -28 0"
-      aw-portal="url: https://square.a-worlds.org/; title: Town Square; color: #7cffd5; vr: true; name: square">
-    </a-entity>
+      <a-entity id="spawn" aw-spawn position="0 0 6.8"></a-entity>
 
-    <a-entity id="spawn" aw-spawn position="0 0 6.8"></a-entity>
+      <a-entity id="rig" position="0 0 6.8" aw-person aw-controls="bounds: circle; boundsRadius: 11.2" aw-avatar>
+        <a-entity id="camera" camera look-controls="pointerLockEnabled: true" position="0 1.6 0"></a-entity>
+        <a-entity
+          id="left"
+          laser-controls="hand: left"
+          raycaster="objects: .aw-hit; lineColor: #7cffd5; lineOpacity: 0.65"
+        ></a-entity>
+        <a-entity
+          id="right"
+          laser-controls="hand: right"
+          raycaster="objects: .aw-hit; lineColor: #7cffd5; lineOpacity: 0.65"
+        ></a-entity>
+      </a-entity>
+    </a-scene>
 
-    <a-entity id="rig" position="0 0 6.8" aw-person aw-controls="bounds: circle; boundsRadius: 11.2" aw-avatar>
-      <a-entity id="camera" camera look-controls="pointerLockEnabled: true" position="0 1.6 0"></a-entity>
-      <a-entity id="left" laser-controls="hand: left" raycaster="objects: .aw-hit; lineColor: #7cffd5; lineOpacity: 0.65"></a-entity>
-      <a-entity id="right" laser-controls="hand: right" raycaster="objects: .aw-hit; lineColor: #7cffd5; lineOpacity: 0.65"></a-entity>
-    </a-entity>
-  </a-scene>
-
-  <div id="joy" aria-hidden="true"><div id="knob"></div></div>
-</body>
+    <div id="joy" aria-hidden="true"><div id="knob"></div></div>
+  </body>
 </html>

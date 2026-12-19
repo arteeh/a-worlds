@@ -30,11 +30,7 @@ import {
   validateHttpsUrl,
   validatePublicAvatarUrl
 } from './protocol.js';
-import {
-  formatFingerprint,
-  isValidKeyId,
-  sanitizePublicJwk
-} from './identity.js';
+import { formatFingerprint, isValidKeyId, sanitizePublicJwk } from './identity.js';
 import {
   isListExpired,
   isStrictExactOrigin,
@@ -131,9 +127,10 @@ function sanitizeAvatarMeta(raw, clock) {
     return null;
   }
   const name = sanitizeAvatarName(raw.name) || 'Custom avatar';
-  const updatedAt = typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 && raw.updatedAt.length <= 64
-    ? raw.updatedAt
-    : nowIso(clock);
+  const updatedAt =
+    typeof raw.updatedAt === 'string' && raw.updatedAt.length > 0 && raw.updatedAt.length <= 64
+      ? raw.updatedAt
+      : nowIso(clock);
   const out = {
     sha256: raw.sha256,
     bytes: raw.bytes,
@@ -232,9 +229,12 @@ export function normalizeState(raw) {
     if (snapAngle !== null) base.preferences.snapAngle = snapAngle;
     if (listenEnabled !== null) base.preferences.listenEnabled = listenEnabled;
     if (portalAudience !== null) base.preferences.portalAudience = portalAudience;
-    const keepsLegacyDefaultLimit = maxPeerAvatarBytes === LEGACY_DEFAULT_MAX_PEER_AVATAR_BYTES &&
+    const keepsLegacyDefaultLimit =
+      maxPeerAvatarBytes === LEGACY_DEFAULT_MAX_PEER_AVATAR_BYTES &&
       (typeof raw.schemaVersion !== 'number' || raw.schemaVersion < 7);
-    if (maxPeerAvatarBytes !== null && !keepsLegacyDefaultLimit) base.preferences.maxPeerAvatarBytes = maxPeerAvatarBytes;
+    if (maxPeerAvatarBytes !== null && !keepsLegacyDefaultLimit) {
+      base.preferences.maxPeerAvatarBytes = maxPeerAvatarBytes;
+    }
     if (showPortals !== null) base.preferences.showPortals = showPortals;
     if (personalSpaceEnabled !== null) base.preferences.personalSpaceEnabled = personalSpaceEnabled;
     if (avatarFilter !== null) base.preferences.avatarFilter = avatarFilter;
@@ -961,20 +961,27 @@ export function setGuestMode(state, enabled) {
   };
 }
 
-export function resolveSelectionForOrigin(state, rawOrigin, requestedCapabilities, avatarPayload = null, nowMs = Date.now()) {
+export function resolveSelectionForOrigin(
+  state,
+  rawOrigin,
+  requestedCapabilities,
+  avatarPayload = null,
+  nowMs = Date.now()
+) {
   const exactOrigin = parseExactOrigin(rawOrigin);
   if (!exactOrigin || state.guestMode || !isOriginTrusted(state, exactOrigin, nowMs)) {
     return { status: 'denied', revision: sanitizeRevision(state && state.revision), selection: {} };
   }
 
-  const req = Array.isArray(requestedCapabilities) && requestedCapabilities.length > 0
-    ? requestedCapabilities
-    : ['avatar', 'preferences', 'savedSites'];
+  const req =
+    Array.isArray(requestedCapabilities) && requestedCapabilities.length > 0
+      ? requestedCapabilities
+      : ['avatar', 'preferences', 'savedSites'];
 
   const rawSelection = {};
 
   if (req.includes('avatar')) {
-    const list = Array.isArray(state.avatars) ? state.avatars : (state.avatar ? [state.avatar] : []);
+    const list = Array.isArray(state.avatars) ? state.avatars : state.avatar ? [state.avatar] : [];
     rawSelection.avatars = list.map((item) => {
       const entry = {
         sha256: item.sha256,

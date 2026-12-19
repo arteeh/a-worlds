@@ -17,14 +17,14 @@ If a custom `/portal.glb` succeeds, `aw-portals` aligns its lowest bounding-box 
 
 Because `aw-portals` does not force-scale or clip your model, following these shared proportions keeps portals harmonious across sites and ensures walk-through triggers and floating nameplates align naturally:
 
-| Guideline | Recommended value |
-| --- | --- |
-| **Silhouette** | Vertical oval |
-| **Height** | `2.5` meters (`Y = 0` to `Y = 2.5`) |
-| **Width** | `1.85` meters (`X = -0.925` to `X = +0.925`) |
-| **Pivot / origin** | Bottom center at `(0, 0, 0)`, resting cleanly on `Y = 0` (`aw-portals` automatically lifts `min.y` to `Y = 0.08` so it floats 8 cm above the floor) |
-| **Forward direction** | Front facing `+Z` (toward the person placing the portal) |
-| **Nameplate clearance** | Leave space above `Y = 2.72` where the destination pill floats (`Y = 2.84`) |
+| Guideline               | Recommended value                                                                                                                                   |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Silhouette**          | Vertical oval                                                                                                                                       |
+| **Height**              | `2.5` meters (`Y = 0` to `Y = 2.5`)                                                                                                                 |
+| **Width**               | `1.85` meters (`X = -0.925` to `X = +0.925`)                                                                                                        |
+| **Pivot / origin**      | Bottom center at `(0, 0, 0)`, resting cleanly on `Y = 0` (`aw-portals` automatically lifts `min.y` to `Y = 0.08` so it floats 8 cm above the floor) |
+| **Forward direction**   | Front facing `+Z` (toward the person placing the portal)                                                                                            |
+| **Nameplate clearance** | Leave space above `Y = 2.72` where the destination pill floats (`Y = 2.84`)                                                                         |
 
 ### Show your spawn view inside the oval
 
@@ -42,7 +42,7 @@ Inside the `1.85 m × 2.5 m` oval opening, display a crisp screenshot of **what 
 
 ## Enabling CORS on `/portal.glb`
 
-Portals are usually placed from *other* websites, so your server must send a CORS header on `/portal.glb`:
+Portals are usually placed from _other_ websites, so your server must send a CORS header on `/portal.glb`:
 
 ```http
 Access-Control-Allow-Origin: *
@@ -68,7 +68,8 @@ Use the `aw-portal` component on any `<a-entity>` to author fixed site portals a
 <a-entity
   position="0 0 -9"
   rotation="0 0 0"
-  aw-portal="url: https://greenhouse.a-worlds.org/; color: #3dffa8; preview: assets/portals/greenhouse.jpg; vr: true">
+  aw-portal="url: https://greenhouse.a-worlds.org/; color: #3dffa8; preview: assets/portals/greenhouse.jpg; vr: true"
+>
 </a-entity>
 ```
 

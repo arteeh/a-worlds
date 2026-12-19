@@ -1,255 +1,302 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>VRChat to VRM 1.0 Studio — A-Worlds</title>
-  <meta name="description" content="100% client-side browser studio for converting VRChat .unitypackage, .zip, and .fbx avatars into VRM 1.0 files with live A-Worlds preview.">
-  <meta name="theme-color" content="#070b14">
-  <link rel="a-worlds" href="./world.json">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070b14'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2338bdf8' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23818cf8'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>VRChat to VRM 1.0 Studio — A-Worlds</title>
+    <meta
+      name="description"
+      content="100% client-side browser studio for converting VRChat .unitypackage, .zip, and .fbx avatars into VRM 1.0 files with live A-Worlds preview."
+    />
+    <meta name="theme-color" content="#070b14" />
+    <link rel="a-worlds" href="./world.json" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070b14'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2338bdf8' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23818cf8'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="style.css" />
 
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.184.0/examples/jsm/"
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.184.0/examples/jsm/"
+        }
       }
-    }
-  </script>
+    </script>
 
-  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-  <script src="../../libraries/graphics/graphics.js"></script>
-  <script src="../../libraries/controls/controls.js"></script>
-  <script src="../../libraries/avatar/avatar.js"></script>
-  <script src="../../libraries/portals/portals.js"></script>
-  <script src="../../libraries/orbit/orbit.js"></script>
-  <script src="js/unpack.js"></script>
-  <script src="js/unity-parser.js"></script>
-  <script src="js/tga-and-textures.js"></script>
-  <script src="js/rig-and-vrm.js"></script>
-  <script src="js/studio.js"></script>
-</head>
-<body>
-  <a-scene
-    id="studio-scene"
-    aw-graphics="quality: auto"
-    aw-portals="groundY: 0"
-    aw-forge-studio
-    renderer="antialias: true; colorManagement: true; highRefreshRate: true"
-    background="color: #070b14"
-    loading-screen="dotsColor: #38bdf8; backgroundColor: #070b14"
-    vr-mode-ui="enabled: true">
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <script src="../../libraries/graphics/graphics.js"></script>
+    <script src="../../libraries/controls/controls.js"></script>
+    <script src="../../libraries/avatar/avatar.js"></script>
+    <script src="../../libraries/portals/portals.js"></script>
+    <script src="../../libraries/orbit/orbit.js"></script>
+    <script src="js/unpack.js"></script>
+    <script src="js/unity-parser.js"></script>
+    <script src="js/tga-and-textures.js"></script>
+    <script src="js/rig-and-vrm.js"></script>
+    <script src="js/studio.js"></script>
+  </head>
+  <body>
+    <a-scene
+      id="studio-scene"
+      aw-graphics="quality: auto"
+      aw-portals="groundY: 0"
+      aw-forge-studio
+      renderer="antialias: true; colorManagement: true; highRefreshRate: true"
+      background="color: #070b14"
+      loading-screen="dotsColor: #38bdf8; backgroundColor: #070b14"
+      vr-mode-ui="enabled: true"
+    >
+      <a-entity light="type: hemisphere; color: #b7d2f8; groundColor: #1f2438; intensity: 0.9"></a-entity>
+      <a-entity light="type: directional; color: #e2eeff; intensity: 0.85" position="-2.8 3.2 2.4"></a-entity>
+      <a-entity light="type: directional; color: #a8d4ff; intensity: 0.7" position="0 2.6 -4.2"></a-entity>
 
-    <a-entity light="type: hemisphere; color: #b7d2f8; groundColor: #1f2438; intensity: 0.9"></a-entity>
-    <a-entity light="type: directional; color: #e2eeff; intensity: 0.85" position="-2.8 3.2 2.4"></a-entity>
-    <a-entity light="type: directional; color: #a8d4ff; intensity: 0.7" position="0 2.6 -4.2"></a-entity>
+      <a-entity aw-orbit-sky></a-entity>
+      <a-entity id="studio-architecture" class="aw-hit"></a-entity>
 
-    <a-entity aw-orbit-sky></a-entity>
-    <a-entity id="studio-architecture" class="aw-hit"></a-entity>
-
-    <a-entity id="preview-turntable" position="0 0.12 -1.65" rotation="0 180 0" aw-turntable-driver>
-      <a-entity id="preview-avatar" aw-avatar="autoScale: false; firstPersonHide: false; camera: #preview-head; idleAnimation: true; walkCycle: true; springBone: true">
-        <a-entity id="preview-head" position="0 1.55 0"></a-entity>
+      <a-entity id="preview-turntable" position="0 0.12 -1.65" rotation="0 180 0" aw-turntable-driver>
+        <a-entity
+          id="preview-avatar"
+          aw-avatar="autoScale: false; firstPersonHide: false; camera: #preview-head; idleAnimation: true; walkCycle: true; springBone: true"
+        >
+          <a-entity id="preview-head" position="0 1.55 0"></a-entity>
+        </a-entity>
       </a-entity>
-    </a-entity>
 
-    <a-entity
-      id="studio-mirror"
-      position="2.25 1.18 -1.45"
-      rotation="0 -28 0"
-      aw-mirror="width: 1.55; height: 2.2; frameColor: #1d293e; tint: #eef6ff">
-    </a-entity>
+      <a-entity
+        id="studio-mirror"
+        position="2.25 1.18 -1.45"
+        rotation="0 -28 0"
+        aw-mirror="width: 1.55; height: 2.2; frameColor: #1d293e; tint: #eef6ff"
+      >
+      </a-entity>
 
-    <a-entity
-      id="studio-portal"
-      position="-2.55 0 -1.65"
-      rotation="0 28 0"
-      aw-portal="url: https://square.a-worlds.org/; title: A-Worlds Square; subtitle: square.a-worlds.org; color: #38bdf8; model: procedural">
-    </a-entity>
+      <a-entity
+        id="studio-portal"
+        position="-2.55 0 -1.65"
+        rotation="0 28 0"
+        aw-portal="url: https://square.a-worlds.org/; title: A-Worlds Square; subtitle: square.a-worlds.org; color: #38bdf8; model: procedural"
+      >
+      </a-entity>
 
-    <a-entity aw-spawn position="0 0 1.35"></a-entity>
+      <a-entity aw-spawn position="0 0 1.35"></a-entity>
 
-    <a-entity id="rig" position="0 0 1.35" aw-controls="bounds: circle; boundsRadius: 5.8" aw-avatar>
-      <a-camera
-        id="camera"
-        position="0 1.55 0"
-        wasd-controls="enabled: false"
-        look-controls="pointerLockEnabled: false; reverseTouchDrag: true; magicWindowTrackingEnabled: false">
-      </a-camera>
-      <a-entity id="left" laser-controls="hand: left" raycaster="objects: .aw-hit; lineColor: #38bdf8; lineOpacity: 0.65"></a-entity>
-      <a-entity id="right" laser-controls="hand: right" raycaster="objects: .aw-hit; lineColor: #38bdf8; lineOpacity: 0.65"></a-entity>
-    </a-entity>
-  </a-scene>
+      <a-entity id="rig" position="0 0 1.35" aw-controls="bounds: circle; boundsRadius: 5.8" aw-avatar>
+        <a-camera
+          id="camera"
+          position="0 1.55 0"
+          wasd-controls="enabled: false"
+          look-controls="pointerLockEnabled: false; reverseTouchDrag: true; magicWindowTrackingEnabled: false"
+        >
+        </a-camera>
+        <a-entity
+          id="left"
+          laser-controls="hand: left"
+          raycaster="objects: .aw-hit; lineColor: #38bdf8; lineOpacity: 0.65"
+        ></a-entity>
+        <a-entity
+          id="right"
+          laser-controls="hand: right"
+          raycaster="objects: .aw-hit; lineColor: #38bdf8; lineOpacity: 0.65"
+        ></a-entity>
+      </a-entity>
+    </a-scene>
 
-  <header class="studio-topbar">
-    <span class="brand-dot" aria-hidden="true"></span>
-    <span class="brand-title">VRChat &rarr; VRM 1.0 Studio</span>
-    <span class="brand-sub">100% Browser · Local Only</span>
-  </header>
+    <header class="studio-topbar">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-title">VRChat &rarr; VRM 1.0 Studio</span>
+      <span class="brand-sub">100% Browser · Local Only</span>
+    </header>
 
-  <button id="btn-expand-drawer" class="expand-pill" type="button" hidden>Open Converter</button>
+    <button id="btn-expand-drawer" class="expand-pill" type="button" hidden>Open Converter</button>
 
-  <aside id="studio-drawer" class="studio-drawer" aria-label="VRChat to VRM converter controls">
-    <div class="drawer-header">
-      <h1>Avatar Forge</h1>
-      <button id="btn-toggle-drawer" class="icon-btn" type="button">Hide</button>
-    </div>
-
-    <div class="drawer-scroll">
-      <div id="status-banner" class="status-banner" role="status">
-        Drop a VRChat .unitypackage, .zip, .fbx + textures, .glb, or .vrm anywhere to begin.
+    <aside id="studio-drawer" class="studio-drawer" aria-label="VRChat to VRM converter controls">
+      <div class="drawer-header">
+        <h1>Avatar Forge</h1>
+        <button id="btn-toggle-drawer" class="icon-btn" type="button">Hide</button>
       </div>
 
-      <input id="file-input" type="file" multiple accept=".unitypackage,.zip,.fbx,.glb,.vrm,.png,.jpg,.jpeg,.tga,.webp,.mat,.meta" hidden>
-      <div id="drop-zone" class="drop-zone" role="button" tabindex="0">
-        <div class="drop-zone-title">Drop VRChat Avatar or Click to Browse</div>
-        <div class="drop-zone-sub">.unitypackage · .zip (PC/Quest bundles) · .fbx + textures · .glb/.vrm</div>
-      </div>
-
-      <section class="panel-card">
-        <div class="card-title">Source &amp; Metadata</div>
-
-        <div id="source-select-wrap" class="field-row" hidden>
-          <label for="source-select">Embedded Package</label>
-          <select id="source-select"></select>
+      <div class="drawer-scroll">
+        <div id="status-banner" class="status-banner" role="status">
+          Drop a VRChat .unitypackage, .zip, .fbx + textures, .glb, or .vrm anywhere to begin.
         </div>
 
-        <div id="fbx-select-wrap" class="field-row" hidden>
-          <label for="fbx-select">Model Mesh (.fbx)</label>
-          <select id="fbx-select"></select>
+        <input
+          id="file-input"
+          type="file"
+          multiple
+          accept=".unitypackage,.zip,.fbx,.glb,.vrm,.png,.jpg,.jpeg,.tga,.webp,.mat,.meta"
+          hidden
+        />
+        <div id="drop-zone" class="drop-zone" role="button" tabindex="0">
+          <div class="drop-zone-title">Drop VRChat Avatar or Click to Browse</div>
+          <div class="drop-zone-sub">.unitypackage · .zip (PC/Quest bundles) · .fbx + textures · .glb/.vrm</div>
         </div>
 
-        <div class="field-grid">
-          <div class="field-row">
-            <label for="opt-title">Avatar Title</label>
-            <input id="opt-title" type="text" placeholder="Auto from package">
+        <section class="panel-card">
+          <div class="card-title">Source &amp; Metadata</div>
+
+          <div id="source-select-wrap" class="field-row" hidden>
+            <label for="source-select">Embedded Package</label>
+            <select id="source-select"></select>
           </div>
-          <div class="field-row">
-            <label for="opt-author">Author</label>
-            <input id="opt-author" type="text" value="VRChat Creator">
+
+          <div id="fbx-select-wrap" class="field-row" hidden>
+            <label for="fbx-select">Model Mesh (.fbx)</label>
+            <select id="fbx-select"></select>
           </div>
-        </div>
-      </section>
 
-      <section class="panel-card">
-        <div class="card-title">Conversion Settings</div>
+          <div class="field-grid">
+            <div class="field-row">
+              <label for="opt-title">Avatar Title</label>
+              <input id="opt-title" type="text" placeholder="Auto from package" />
+            </div>
+            <div class="field-row">
+              <label for="opt-author">Author</label>
+              <input id="opt-author" type="text" value="VRChat Creator" />
+            </div>
+          </div>
+        </section>
 
-        <div class="field-grid">
+        <section class="panel-card">
+          <div class="card-title">Conversion Settings</div>
+
+          <div class="field-grid">
+            <div class="field-row">
+              <label for="opt-max-tex">Max Texture Size</label>
+              <select id="opt-max-tex">
+                <option value="512">512 px (Tiny)</option>
+                <option value="1024" selected>1024 px (Balanced)</option>
+                <option value="2048">2048 px (Sharp)</option>
+                <option value="4096">4096 px (Source)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label for="opt-tex-format">Texture Format</label>
+              <select id="opt-tex-format">
+                <option value="auto" selected>Auto (JPEG + PNG)</option>
+                <option value="png">PNG (Lossless)</option>
+                <option value="webp">WebP (Compact)</option>
+              </select>
+            </div>
+          </div>
+
           <div class="field-row">
-            <label for="opt-max-tex">Max Texture Size</label>
-            <select id="opt-max-tex">
-              <option value="512">512 px (Tiny)</option>
-              <option value="1024" selected>1024 px (Balanced)</option>
-              <option value="2048">2048 px (Sharp)</option>
-              <option value="4096">4096 px (Source)</option>
+            <label for="opt-shader">Material Shader</label>
+            <select id="opt-shader">
+              <option value="auto" selected>Auto (Toon &rarr; MToon / Standard &rarr; PBR)</option>
+              <option value="mtoon">Force MToon 1.0</option>
+              <option value="pbr">Force Standard PBR</option>
             </select>
           </div>
-          <div class="field-row">
-            <label for="opt-tex-format">Texture Format</label>
-            <select id="opt-tex-format">
-              <option value="auto" selected>Auto (JPEG + PNG)</option>
-              <option value="png">PNG (Lossless)</option>
-              <option value="webp">WebP (Compact)</option>
-            </select>
+
+          <div class="toggle-list">
+            <label class="toggle-item"><input id="opt-tpose" type="checkbox" checked /> Enforce VRM 1.0 T-Pose</label>
+            <label class="toggle-item"
+              ><input id="opt-physics" type="checkbox" checked /> Convert PhysBones / DynamicBones &rarr;
+              SpringBones</label
+            >
+            <label class="toggle-item"
+              ><input id="opt-expressions" type="checkbox" checked /> Convert Expressions, Blink &amp; Lip-Sync</label
+            >
+            <label class="toggle-item"
+              ><input id="opt-strip-morphs" type="checkbox" checked /> Remove Unused Morph Targets</label
+            >
           </div>
-        </div>
 
-        <div class="field-row">
-          <label for="opt-shader">Material Shader</label>
-          <select id="opt-shader">
-            <option value="auto" selected>Auto (Toon &rarr; MToon / Standard &rarr; PBR)</option>
-            <option value="mtoon">Force MToon 1.0</option>
-            <option value="pbr">Force Standard PBR</option>
-          </select>
-        </div>
+          <div class="btn-row">
+            <button id="btn-rebuild" class="secondary-btn" type="button" disabled>Rebuild VRM</button>
+            <button id="btn-open-bones" class="secondary-btn" type="button" disabled>Bone Mapping</button>
+          </div>
 
-        <div class="toggle-list">
-          <label class="toggle-item"><input id="opt-tpose" type="checkbox" checked> Enforce VRM 1.0 T-Pose</label>
-          <label class="toggle-item"><input id="opt-physics" type="checkbox" checked> Convert PhysBones / DynamicBones &rarr; SpringBones</label>
-          <label class="toggle-item"><input id="opt-expressions" type="checkbox" checked> Convert Expressions, Blink &amp; Lip-Sync</label>
-          <label class="toggle-item"><input id="opt-strip-morphs" type="checkbox" checked> Remove Unused Morph Targets</label>
-        </div>
+          <div class="btn-row">
+            <button id="btn-wear" class="secondary-btn" type="button" disabled>Wear in Studio</button>
+            <button id="btn-download" class="primary-btn" type="button" disabled>Download .vrm</button>
+          </div>
+        </section>
 
-        <div class="btn-row">
-          <button id="btn-rebuild" class="secondary-btn" type="button" disabled>Rebuild VRM</button>
-          <button id="btn-open-bones" class="secondary-btn" type="button" disabled>Bone Mapping</button>
-        </div>
+        <section id="report-card" class="panel-card" hidden>
+          <div class="card-title-row">
+            <span class="card-title">A-Worlds Compatibility</span>
+            <span id="report-verdict" class="verdict-pill ok">VRM 1.0 Valid</span>
+          </div>
+          <div id="report-metrics" class="report-metrics"></div>
+          <ul id="report-notes" class="report-notes" hidden></ul>
+        </section>
 
-        <div class="btn-row">
-          <button id="btn-wear" class="secondary-btn" type="button" disabled>Wear in Studio</button>
-          <button id="btn-download" class="primary-btn" type="button" disabled>Download .vrm</button>
-        </div>
-      </section>
-
-      <section id="report-card" class="panel-card" hidden>
-        <div class="card-title-row">
-          <span class="card-title">A-Worlds Compatibility</span>
-          <span id="report-verdict" class="verdict-pill ok">VRM 1.0 Valid</span>
-        </div>
-        <div id="report-metrics" class="report-metrics"></div>
-        <ul id="report-notes" class="report-notes" hidden></ul>
-      </section>
-
-      <details class="panel-card blend-tip">
-        <summary>Creator Tip: Exporting from Blender or Unity</summary>
-        <div>
-          <span id="blend-tip-badge" class="blend-badge" hidden>Detected .blend source file inside archive</span>
-          <p>
-            If you have the original <strong>.blend</strong> file, you can also export VRM 1.0 straight from Blender using the official
-            <strong>VRM Add-on for Blender</strong> (by <code>saturday06</code>, via <em>Edit &rarr; Preferences &rarr; Get Extensions &rarr; "VRM"</em>).
-          </p>
-          <p>
-            For Unity / UniVRM workflows, see the <a href="https://github.com/arteeh/a-worlds/blob/master/docs/guides/avatar-vrm.md" target="_blank" rel="noopener">A-Worlds VRM Avatar Guide</a>.
-          </p>
-        </div>
-      </details>
-    </div>
-  </aside>
-
-  <section id="studio-test-dock" class="studio-test-dock" hidden aria-label="Live avatar preview controls">
-    <div class="dock-row">
-      <span class="dock-label">Motion</span>
-      <button class="pill-btn active" type="button" data-motion="idle">Idle</button>
-      <button class="pill-btn" type="button" data-motion="walk">Walk</button>
-      <button class="pill-btn" type="button" data-motion="jog">Jog</button>
-      <button class="pill-btn" type="button" data-motion="jiggle">Jiggle</button>
-      <button class="pill-btn" type="button" data-motion="tpose">T-Pose</button>
-      <button id="btn-spin" class="pill-btn" type="button">Spin</button>
-    </div>
-    <div id="expression-bar-wrap" class="dock-row" hidden>
-      <span class="dock-label">Expr</span>
-      <div id="expression-buttons" class="dock-row"></div>
-    </div>
-    <div class="dock-row">
-      <button id="btn-dock-wear" class="pill-btn accent" type="button">Wear in Studio</button>
-      <button id="btn-view-mirror" class="pill-btn" type="button">View Mirror</button>
-      <button id="btn-reset-wear" class="pill-btn" type="button" hidden>Reset Avatar</button>
-      <button id="btn-dock-download" class="pill-btn" type="button">Download .vrm</button>
-    </div>
-  </section>
-
-  <div id="drag-overlay" class="drag-overlay" aria-hidden="true">
-    <div class="drag-overlay-box">
-      <h2>Drop VRChat Avatar Archive</h2>
-      <p>.unitypackage · .zip · .fbx + textures · .glb · .vrm</p>
-    </div>
-  </div>
-
-  <div id="bone-modal" class="bone-modal" hidden role="dialog" aria-modal="true" aria-label="VRM 1.0 Humanoid Bone Mapping Inspector">
-    <div class="bone-modal-card">
-      <div class="bone-modal-head">
-        <h2>Humanoid Bone Mapping (* Required)</h2>
-        <button id="btn-close-bones" class="icon-btn" type="button">Close</button>
+        <details class="panel-card blend-tip">
+          <summary>Creator Tip: Exporting from Blender or Unity</summary>
+          <div>
+            <span id="blend-tip-badge" class="blend-badge" hidden>Detected .blend source file inside archive</span>
+            <p>
+              If you have the original <strong>.blend</strong> file, you can also export VRM 1.0 straight from Blender
+              using the official <strong>VRM Add-on for Blender</strong> (by <code>saturday06</code>, via
+              <em>Edit &rarr; Preferences &rarr; Get Extensions &rarr; "VRM"</em>).
+            </p>
+            <p>
+              For Unity / UniVRM workflows, see the
+              <a
+                href="https://github.com/arteeh/a-worlds/blob/master/docs/guides/avatar-vrm.md"
+                target="_blank"
+                rel="noopener"
+                >A-Worlds VRM Avatar Guide</a
+              >.
+            </p>
+          </div>
+        </details>
       </div>
-      <div id="bone-inspector-body" class="bone-modal-body"></div>
-      <div class="bone-modal-foot">
-        <button id="btn-bones-rebuild" class="primary-btn" type="button">Apply &amp; Rebuild VRM</button>
+    </aside>
+
+    <section id="studio-test-dock" class="studio-test-dock" hidden aria-label="Live avatar preview controls">
+      <div class="dock-row">
+        <span class="dock-label">Motion</span>
+        <button class="pill-btn active" type="button" data-motion="idle">Idle</button>
+        <button class="pill-btn" type="button" data-motion="walk">Walk</button>
+        <button class="pill-btn" type="button" data-motion="jog">Jog</button>
+        <button class="pill-btn" type="button" data-motion="jiggle">Jiggle</button>
+        <button class="pill-btn" type="button" data-motion="tpose">T-Pose</button>
+        <button id="btn-spin" class="pill-btn" type="button">Spin</button>
+      </div>
+      <div id="expression-bar-wrap" class="dock-row" hidden>
+        <span class="dock-label">Expr</span>
+        <div id="expression-buttons" class="dock-row"></div>
+      </div>
+      <div class="dock-row">
+        <button id="btn-dock-wear" class="pill-btn accent" type="button">Wear in Studio</button>
+        <button id="btn-view-mirror" class="pill-btn" type="button">View Mirror</button>
+        <button id="btn-reset-wear" class="pill-btn" type="button" hidden>Reset Avatar</button>
+        <button id="btn-dock-download" class="pill-btn" type="button">Download .vrm</button>
+      </div>
+    </section>
+
+    <div id="drag-overlay" class="drag-overlay" aria-hidden="true">
+      <div class="drag-overlay-box">
+        <h2>Drop VRChat Avatar Archive</h2>
+        <p>.unitypackage · .zip · .fbx + textures · .glb · .vrm</p>
       </div>
     </div>
-  </div>
 
-  <div id="joy" aria-hidden="true"><div id="knob"></div></div>
-</body>
+    <div
+      id="bone-modal"
+      class="bone-modal"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-label="VRM 1.0 Humanoid Bone Mapping Inspector"
+    >
+      <div class="bone-modal-card">
+        <div class="bone-modal-head">
+          <h2>Humanoid Bone Mapping (* Required)</h2>
+          <button id="btn-close-bones" class="icon-btn" type="button">Close</button>
+        </div>
+        <div id="bone-inspector-body" class="bone-modal-body"></div>
+        <div class="bone-modal-foot">
+          <button id="btn-bones-rebuild" class="primary-btn" type="button">Apply &amp; Rebuild VRM</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="joy" aria-hidden="true"><div id="knob"></div></div>
+  </body>
 </html>

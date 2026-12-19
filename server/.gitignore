@@ -3,3 +3,4 @@ secrets/
 certs/
 data/
 signalling/node_modules/
+signalling/relay

@@ -3,7 +3,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 const CLIENT_ID_RE = /[^a-zA-Z0-9._-]/g;
 
 export function sanitizeClientId(clientId) {
-  const clean = String(clientId || 'guest').replace(CLIENT_ID_RE, '').slice(0, 64);
+  const clean = String(clientId || 'guest')
+    .replace(CLIENT_ID_RE, '')
+    .slice(0, 64);
   return clean || 'guest';
 }
 
@@ -22,12 +24,7 @@ export function buildTurnCredentials({
   return { username, credential, expiresAt };
 }
 
-export function verifyTurnCredential({
-  secret,
-  username,
-  credential,
-  nowSeconds = Math.floor(Date.now() / 1000)
-}) {
+export function verifyTurnCredential({ secret, username, credential, nowSeconds = Math.floor(Date.now() / 1000) }) {
   if (typeof secret !== 'string' || secret.length < 32) {
     return { valid: false, reason: 'invalid-secret' };
   }
@@ -72,16 +69,10 @@ export function buildIceServers({
     nowSeconds
   });
 
-  const turnUrls = [
-    `turn:${host}:${port}?transport=udp`,
-    `turn:${host}:${port}?transport=tcp`
-  ];
+  const turnUrls = [`turn:${host}:${port}?transport=udp`, `turn:${host}:${port}?transport=tcp`];
   if (tlsEnabled) {
     turnUrls.push(`turns:${host}:${tlsPort}?transport=tcp`);
   }
 
-  return [
-    { urls: [`stun:${host}:${port}`] },
-    { urls: turnUrls, username, credential }
-  ];
+  return [{ urls: [`stun:${host}:${port}`] }, { urls: turnUrls, username, credential }];
 }

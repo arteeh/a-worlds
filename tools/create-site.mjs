@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,18 +28,20 @@ const LIBRARY_NAMES = [
 ];
 
 function printHelp() {
-  process.stdout.write([
-    'Usage:',
-    '  node tools/create-site.mjs <target-dir> [--force]',
-    '  node tools/create-site.mjs --sync-libs <target-dir>',
-    '  node tools/create-site.mjs --help',
-    '',
-    'Commands:',
-    '  <target-dir>            Scaffold a full A-Worlds starter site and copy all 14 libraries into js/aw/.',
-    '  --sync-libs <dir>       Refresh <dir>/js/aw/*.js from libraries/*/*.js without touching site files.',
-    '  --force                 Allow scaffolding into a non-empty target directory.',
-    '  -h, --help              Show this help message.'
-  ].join('\n') + '\n');
+  process.stdout.write(
+    [
+      'Usage:',
+      '  bun tools/create-site.mjs <target-dir> [--force]',
+      '  bun tools/create-site.mjs --sync-libs <target-dir>',
+      '  bun tools/create-site.mjs --help',
+      '',
+      'Commands:',
+      '  <target-dir>            Scaffold a full A-Worlds starter site and copy all 14 libraries into js/aw/.',
+      '  --sync-libs <dir>       Refresh <dir>/js/aw/*.js from libraries/*/*.js without touching site files.',
+      '  --force                 Allow scaffolding into a non-empty target directory.',
+      '  -h, --help              Show this help message.'
+    ].join('\n') + '\n'
+  );
 }
 
 function parseArgs(argv) {
@@ -112,15 +114,23 @@ function runScaffold(targetDir, force) {
   }
   const libCount = copyLibraries(targetDir);
   const displayDir = relative(process.cwd(), targetDir) || targetDir;
-  process.stdout.write([
-    'Created A-Worlds site in ' + targetDir + ' (' + STARTER_FILES.length + ' starter files, ' + libCount + ' libraries in js/aw/).',
-    '',
-    'Next steps:',
-    '  cd ' + displayDir,
-    '  python3 -m http.server 8000 --bind 127.0.0.1',
-    '',
-    'Then open http://127.0.0.1:8000/ in your browser.'
-  ].join('\n') + '\n');
+  process.stdout.write(
+    [
+      'Created A-Worlds site in ' +
+        targetDir +
+        ' (' +
+        STARTER_FILES.length +
+        ' starter files, ' +
+        libCount +
+        ' libraries in js/aw/).',
+      '',
+      'Next steps:',
+      '  cd ' + displayDir,
+      '  python3 -m http.server 8000 --bind 127.0.0.1',
+      '',
+      'Then open http://127.0.0.1:8000/ in your browser.'
+    ].join('\n') + '\n'
+  );
 }
 
 function main() {

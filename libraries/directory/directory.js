@@ -124,7 +124,14 @@
         compatible: true,
         warning: true,
         parsed,
-        message: 'Declared ' + label + ' ' + parsed.raw + ' is newer than reader ' + supported.raw + '; unknown fields may be ignored.'
+        message:
+          'Declared ' +
+          label +
+          ' ' +
+          parsed.raw +
+          ' is newer than reader ' +
+          supported.raw +
+          '; unknown fields may be ignored.'
       };
     }
 
@@ -150,10 +157,24 @@
       return { ok: false, url: null, origin: '', host: '', code: 'empty-url', message: 'URL cannot be empty.' };
     }
     if (trimmed.length > MAX_URL_LENGTH) {
-      return { ok: false, url: null, origin: '', host: '', code: 'url-too-long', message: 'URL exceeds maximum length.' };
+      return {
+        ok: false,
+        url: null,
+        origin: '',
+        host: '',
+        code: 'url-too-long',
+        message: 'URL exceeds maximum length.'
+      };
     }
     if (CONTROL_CHARS_RE.test(trimmed) || WHITESPACE_RE.test(trimmed)) {
-      return { ok: false, url: null, origin: '', host: '', code: 'invalid-url', message: 'URL contains whitespace or control characters.' };
+      return {
+        ok: false,
+        url: null,
+        origin: '',
+        host: '',
+        code: 'invalid-url',
+        message: 'URL contains whitespace or control characters.'
+      };
     }
 
     let parsed;
@@ -200,7 +221,14 @@
     }
 
     if (!host) {
-      return { ok: false, url: null, origin: '', host: '', code: 'invalid-url', message: 'URL must include a hostname.' };
+      return {
+        ok: false,
+        url: null,
+        origin: '',
+        host: '',
+        code: 'invalid-url',
+        message: 'URL must include a hostname.'
+      };
     }
 
     return {
@@ -226,7 +254,11 @@
 
   function normalizeSlugList(input, maxItems, fieldName, warnings, errors) {
     if (!Array.isArray(input)) {
-      errors.push({ code: 'invalid-' + fieldName, field: fieldName, message: fieldName + ' must be an array of lowercase slugs.' });
+      errors.push({
+        code: 'invalid-' + fieldName,
+        field: fieldName,
+        message: fieldName + ' must be an array of lowercase slugs.'
+      });
       return [];
     }
     const out = [];
@@ -262,8 +294,10 @@
   function validateManifest(input, options) {
     const opts = options || {};
     const allowLocalhost = opts.allowLocalhost === true;
-    const supportedManifest = typeof opts.supportedManifestVersion === 'string' ? opts.supportedManifestVersion : MANIFEST_VERSION;
-    const supportedMenu = typeof opts.supportedMenuVersion === 'string' ? opts.supportedMenuVersion : DEFAULT_MENU_VERSION;
+    const supportedManifest =
+      typeof opts.supportedManifestVersion === 'string' ? opts.supportedManifestVersion : MANIFEST_VERSION;
+    const supportedMenu =
+      typeof opts.supportedMenuVersion === 'string' ? opts.supportedMenuVersion : DEFAULT_MENU_VERSION;
     const minMenu = typeof opts.minMenuVersion === 'string' ? opts.minMenuVersion : null;
 
     const errors = [];
@@ -279,8 +313,20 @@
         origin: '',
         manifest: null,
         compatibility: {
-          manifest: { status: 'invalid', compatible: false, warning: false, parsed: null, message: 'Missing manifest.' },
-          menu: { status: 'invalid', compatible: false, warning: false, parsed: null, message: 'Missing compatibility.' }
+          manifest: {
+            status: 'invalid',
+            compatible: false,
+            warning: false,
+            parsed: null,
+            message: 'Missing manifest.'
+          },
+          menu: {
+            status: 'invalid',
+            compatible: false,
+            warning: false,
+            parsed: null,
+            message: 'Missing compatibility.'
+          }
         },
         errors,
         warnings
@@ -309,18 +355,30 @@
     const rawName = cleanText(input.name, MAX_NAME_LENGTH);
     let name;
     if (rawName === null || rawName === '') {
-      errors.push({ code: 'invalid-name', field: 'name', message: 'Manifest requires a non-empty name without control characters.' });
+      errors.push({
+        code: 'invalid-name',
+        field: 'name',
+        message: 'Manifest requires a non-empty name without control characters.'
+      });
       name = urlCheck.ok ? urlCheck.host : 'Untitled site';
     } else {
       if (typeof input.name === 'string' && input.name.trim().length > MAX_NAME_LENGTH) {
-        warnings.push({ code: 'name-truncated', field: 'name', message: 'Site name truncated to ' + MAX_NAME_LENGTH + ' characters.' });
+        warnings.push({
+          code: 'name-truncated',
+          field: 'name',
+          message: 'Site name truncated to ' + MAX_NAME_LENGTH + ' characters.'
+        });
       }
       name = rawName;
     }
 
     let capabilities = [];
     if (input.capabilities === undefined) {
-      errors.push({ code: 'missing-capabilities', field: 'capabilities', message: 'Manifest requires a capabilities array.' });
+      errors.push({
+        code: 'missing-capabilities',
+        field: 'capabilities',
+        message: 'Manifest requires a capabilities array.'
+      });
     } else {
       capabilities = normalizeSlugList(input.capabilities, MAX_CAPABILITIES, 'capabilities', warnings, errors);
     }
@@ -328,8 +386,18 @@
     const compatOut = {};
     let menuCompat;
     if (!isPlainObject(input.compatibility)) {
-      errors.push({ code: 'missing-compatibility', field: 'compatibility', message: 'Manifest requires a compatibility object with a menu version.' });
-      menuCompat = { status: 'invalid', compatible: false, warning: false, parsed: null, message: 'Missing compatibility.menu version.' };
+      errors.push({
+        code: 'missing-compatibility',
+        field: 'compatibility',
+        message: 'Manifest requires a compatibility object with a menu version.'
+      });
+      menuCompat = {
+        status: 'invalid',
+        compatible: false,
+        warning: false,
+        parsed: null,
+        message: 'Missing compatibility.menu version.'
+      };
     } else {
       menuCompat = checkCompatibility(input.compatibility.menu, {
         supported: supportedMenu,
@@ -386,7 +454,11 @@
       if (iconCheck.ok) {
         icon = iconCheck.url;
       } else {
-        warnings.push({ code: 'invalid-icon', field: 'icon', message: 'Ignored unsafe icon URL: ' + iconCheck.message });
+        warnings.push({
+          code: 'invalid-icon',
+          field: 'icon',
+          message: 'Ignored unsafe icon URL: ' + iconCheck.message
+        });
       }
     }
 
@@ -396,7 +468,11 @@
       if (thumbCheck.ok) {
         thumbnail = thumbCheck.url;
       } else {
-        warnings.push({ code: 'invalid-thumbnail', field: 'thumbnail', message: 'Ignored unsafe thumbnail URL: ' + thumbCheck.message });
+        warnings.push({
+          code: 'invalid-thumbnail',
+          field: 'thumbnail',
+          message: 'Ignored unsafe thumbnail URL: ' + thumbCheck.message
+        });
       }
     }
 
@@ -409,7 +485,11 @@
       if (mUrlCheck.ok) {
         manifestUrl = mUrlCheck.url;
       } else {
-        warnings.push({ code: 'invalid-manifest-url', field: 'manifestUrl', message: 'Ignored unsafe manifestUrl: ' + mUrlCheck.message });
+        warnings.push({
+          code: 'invalid-manifest-url',
+          field: 'manifestUrl',
+          message: 'Ignored unsafe manifestUrl: ' + mUrlCheck.message
+        });
       }
     }
 
@@ -430,7 +510,11 @@
       if (!isNaN(ts)) {
         updatedAt = input.updatedAt.trim();
       } else {
-        warnings.push({ code: 'invalid-updated-at', field: 'updatedAt', message: 'Ignored invalid updatedAt timestamp.' });
+        warnings.push({
+          code: 'invalid-updated-at',
+          field: 'updatedAt',
+          message: 'Ignored invalid updatedAt timestamp.'
+        });
       }
     }
 
@@ -478,8 +562,10 @@
   function validateDirectory(input, options) {
     const opts = options || {};
     const allowLocalhost = opts.allowLocalhost === true;
-    const supportedDirectory = typeof opts.supportedDirectoryVersion === 'string' ? opts.supportedDirectoryVersion : DIRECTORY_VERSION;
-    const maxSites = typeof opts.maxSites === 'number' && opts.maxSites > 0 ? Math.min(opts.maxSites, 2000) : MAX_DIRECTORY_SITES;
+    const supportedDirectory =
+      typeof opts.supportedDirectoryVersion === 'string' ? opts.supportedDirectoryVersion : DIRECTORY_VERSION;
+    const maxSites =
+      typeof opts.maxSites === 'number' && opts.maxSites > 0 ? Math.min(opts.maxSites, 2000) : MAX_DIRECTORY_SITES;
     const sourceUrl = typeof opts.sourceUrl === 'string' ? opts.sourceUrl : '';
     let sourceOrigin = '';
     if (sourceUrl) {
@@ -530,7 +616,11 @@
     if (input.description !== undefined && input.description !== null) {
       const cleanDesc = cleanText(input.description, MAX_DESCRIPTION_LENGTH);
       if (cleanDesc === null) {
-        warnings.push({ code: 'invalid-description', field: 'description', message: 'Ignored invalid directory description.' });
+        warnings.push({
+          code: 'invalid-description',
+          field: 'description',
+          message: 'Ignored invalid directory description.'
+        });
       } else {
         description = cleanDesc;
       }
@@ -552,7 +642,11 @@
       if (hpCheck.ok) {
         homepage = hpCheck.url;
       } else {
-        warnings.push({ code: 'invalid-homepage', field: 'homepage', message: 'Ignored unsafe homepage URL: ' + hpCheck.message });
+        warnings.push({
+          code: 'invalid-homepage',
+          field: 'homepage',
+          message: 'Ignored unsafe homepage URL: ' + hpCheck.message
+        });
       }
     }
 
@@ -561,7 +655,11 @@
       if (!isNaN(Date.parse(input.updatedAt.trim()))) {
         updatedAt = input.updatedAt.trim();
       } else {
-        warnings.push({ code: 'invalid-updated-at', field: 'updatedAt', message: 'Ignored invalid updatedAt timestamp.' });
+        warnings.push({
+          code: 'invalid-updated-at',
+          field: 'updatedAt',
+          message: 'Ignored invalid updatedAt timestamp.'
+        });
       }
     }
 
@@ -726,9 +824,8 @@
             };
           }
 
-          const byteLen = typeof root.TextEncoder === 'function'
-            ? new root.TextEncoder().encode(text).length
-            : text.length * 2;
+          const byteLen =
+            typeof root.TextEncoder === 'function' ? new root.TextEncoder().encode(text).length : text.length * 2;
           if (byteLen > maxBytes) {
             return {
               ok: false,
@@ -759,7 +856,11 @@
           data: null,
           error: {
             code: isAbort ? 'timeout' : 'network-error',
-            message: isAbort ? 'Request timed out after ' + timeoutMs + ' ms.' : (err && err.message ? err.message : 'Network request failed.')
+            message: isAbort
+              ? 'Request timed out after ' + timeoutMs + ' ms.'
+              : err && err.message
+                ? err.message
+                : 'Network request failed.'
           }
         };
       })
@@ -771,7 +872,9 @@
 
   function fetchManifest(rawUrl, options) {
     const opts = options || {};
-    const fetchOpts = Object.assign({}, opts, { allowLocalhost: opts.allowLocalhost === true || opts.allowLocalhostSource === true });
+    const fetchOpts = Object.assign({}, opts, {
+      allowLocalhost: opts.allowLocalhost === true || opts.allowLocalhostSource === true
+    });
     return fetchJson(rawUrl, fetchOpts).then(function (res) {
       if (!res.ok) {
         return {
@@ -792,7 +895,9 @@
 
   function fetchDirectory(rawUrl, options) {
     const opts = options || {};
-    const fetchOpts = Object.assign({}, opts, { allowLocalhost: opts.allowLocalhost === true || opts.allowLocalhostSource === true });
+    const fetchOpts = Object.assign({}, opts, {
+      allowLocalhost: opts.allowLocalhost === true || opts.allowLocalhostSource === true
+    });
     return fetchJson(rawUrl, fetchOpts).then(function (res) {
       if (!res.ok) {
         return {
@@ -826,9 +931,7 @@
         return fetchDirectory(src, opts);
       }
       if (isPlainObject(src) && src.data !== undefined) {
-        return Promise.resolve(
-          validateDirectory(src.data, Object.assign({}, opts, { sourceUrl: src.url || '' }))
-        );
+        return Promise.resolve(validateDirectory(src.data, Object.assign({}, opts, { sourceUrl: src.url || '' })));
       }
       if (isPlainObject(src) && typeof src.url === 'string') {
         return fetchDirectory(src.url, opts);
@@ -841,7 +944,13 @@
         directory: null,
         entries: [],
         stats: { total: 0, valid: 0, versionMismatch: 0, malformed: 0, openable: 0 },
-        errors: [{ code: 'invalid-source', field: '', message: 'Directory source must be a URL string or { url, data } object.' }],
+        errors: [
+          {
+            code: 'invalid-source',
+            field: '',
+            message: 'Directory source must be a URL string or { url, data } object.'
+          }
+        ],
         warnings: []
       });
     });

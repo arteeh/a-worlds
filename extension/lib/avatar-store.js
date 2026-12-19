@@ -61,9 +61,9 @@ export function bytesToBase64(input) {
 }
 
 export function base64ToBytes(b64, maxBytes) {
-  if (typeof b64 !== 'string' || b64.length === 0 || (b64.length % 4) !== 0) return null;
+  if (typeof b64 !== 'string' || b64.length === 0 || b64.length % 4 !== 0) return null;
   if (!BASE64_RE.test(b64)) return null;
-  const pad = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
+  const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
   const est = (b64.length / 4) * 3 - pad;
   const hasCap = typeof maxBytes === 'number' && Number.isFinite(maxBytes);
   if (est <= 0 || (hasCap && est > maxBytes)) return null;
@@ -96,7 +96,7 @@ export function validateGlbHeader(input, maxBytes) {
     return { ok: false, error: 'Only glTF 2.0 GLB/VRM avatars are supported.' };
   }
   const hdrLen = dv.getUint32(8, true);
-  if (hdrLen < 20 || hdrLen > bytes.byteLength || (bytes.byteLength - hdrLen) > 3) {
+  if (hdrLen < 20 || hdrLen > bytes.byteLength || bytes.byteLength - hdrLen > 3) {
     return { ok: false, error: 'Avatar GLB header length does not match file size.' };
   }
   const jsonLen = dv.getUint32(12, true);
@@ -112,7 +112,7 @@ export function validateGlbHeader(input, maxBytes) {
     const binLen = dv.getUint32(binOffset, true);
     const binType = dv.getUint32(binOffset + 4, true);
     const binEnd = binOffset + 8 + binLen;
-    if (binType !== CHUNK_BIN || binEnd > bytes.byteLength || binEnd > hdrLen || (bytes.byteLength - binEnd) > 3) {
+    if (binType !== CHUNK_BIN || binEnd > bytes.byteLength || binEnd > hdrLen || bytes.byteLength - binEnd > 3) {
       return { ok: false, error: 'Avatar GLB BIN chunk header is malformed.' };
     }
   }
@@ -150,9 +150,7 @@ function normalizeStoredRecord(record) {
     sha256: record.sha256,
     bytes: copy.byteLength,
     name: sanitizeAvatarName(record.name) || 'Custom avatar',
-    updatedAt: typeof record.updatedAt === 'string' && record.updatedAt
-      ? record.updatedAt
-      : new Date().toISOString()
+    updatedAt: typeof record.updatedAt === 'string' && record.updatedAt ? record.updatedAt : new Date().toISOString()
   };
   const stats = sanitizeAvatarStats(record.stats);
   if (stats) out.stats = stats;

@@ -12,13 +12,13 @@ Use a fresh browser profile with extensions off. Record the browser, runtime, de
 
 ## Integration gates
 
-| Task | What to exercise | What counts as a pass |
-| --- | --- | --- |
-| [Movement](https://github.com/arteeh/a-worlds/issues/7) | Walk to the edge of Hub and across Greenhouse. Hold a movement key, open the menu, release the key and close it. | Spawn and bounds come from each site. No drift during or after menu input. Touch cancellation and tab switching don't leave movement stuck. |
-| [Avatar](https://github.com/arteeh/a-worlds/issues/8) | Load Eris v6, a permitted VRM fixture, then an invalid asset. Turn, look down, raise each hand and step sideways. | Upright at floor level; no face blocking the view. Reflection follows the correct hand. An invalid file falls back to the robot rather than breaking movement. |
-| [Menu](https://github.com/arteeh/a-worlds/issues/9) | Save, check the site name, reload, forget. Deny storage. Test another origin. | Private to the current origin; memory-only use still works. No multiplayer controls. Placing sends just the selected destination. |
-| [Portals](https://github.com/arteeh/a-worlds/issues/10) | Try a spawn point, a person, the edge and clear ground. Rotate, cancel, confirm, dismiss and let one expire. | Invalid previews cannot be confirmed. The real origin is legible, regardless of saved title. No arrival or placement triggers a trip. |
-| [Travel](https://github.com/arteeh/a-worlds/issues/10) | Create a temporary link from Greenhouse to Hub. Enter deliberately. Try Back, blocked navigation and a second trip. | No permanent return portal. No redirect loop or stuck overlay. An ordinary link still works. Record whether immersion continues or requires re-entry. |
+| Task                                                    | What to exercise                                                                                                    | What counts as a pass                                                                                                                                          |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Movement](https://github.com/arteeh/a-worlds/issues/7) | Walk to the edge of Hub and across Greenhouse. Hold a movement key, open the menu, release the key and close it.    | Spawn and bounds come from each site. No drift during or after menu input. Touch cancellation and tab switching don't leave movement stuck.                    |
+| [Avatar](https://github.com/arteeh/a-worlds/issues/8)   | Load Eris v6, a permitted VRM fixture, then an invalid asset. Turn, look down, raise each hand and step sideways.   | Upright at floor level; no face blocking the view. Reflection follows the correct hand. An invalid file falls back to the robot rather than breaking movement. |
+| [Menu](https://github.com/arteeh/a-worlds/issues/9)     | Save, check the site name, reload, forget. Deny storage. Test another origin.                                       | Private to the current origin; memory-only use still works. No multiplayer controls. Placing sends just the selected destination.                              |
+| [Portals](https://github.com/arteeh/a-worlds/issues/10) | Try a spawn point, a person, the edge and clear ground. Rotate, cancel, confirm, dismiss and let one expire.        | Invalid previews cannot be confirmed. The real origin is legible, regardless of saved title. No arrival or placement triggers a trip.                          |
+| [Travel](https://github.com/arteeh/a-worlds/issues/10)  | Create a temporary link from Greenhouse to Hub. Enter deliberately. Try Back, blocked navigation and a second trip. | No permanent return portal. No redirect loop or stuck overlay. An ordinary link still works. Record whether immersion continues or requires re-entry.          |
 
 ## Physical headset pass
 
@@ -41,7 +41,6 @@ Still to verify on physical hardware: controller targeting and wrist angles, mir
 Using production site files on two isolated HTTPS test origins with presence disabled, entered immersive VR in Greenhouse, rotated and confirmed an Only me portal to Hub, entered VR there, used Back, then entered VR in Greenhouse again. The saved target remained and the navigation lock cleared. These were explicit re-entries, not a continuous WebXR session.
 
 The fitting room also loaded a private VRM 1.0 probe of Eris v6: 52 bones, 1.60 m calibrated eye height, both emulated controllers tracking and reflected, no face in the camera. Requests went to the fixture and A-Frame hosts only. Separate two-client tests rendered that VRM via both consented transfer methods. Touch emulation on both sites exercised the joystick and a menu tap. These checks do not replace the physical headset pass above.
-
 
 ## Refinement checks
 

@@ -29,7 +29,7 @@ Custom `/portal.glb` portals keep the exact `1.85 m × 2.5 m` walk-through doorw
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8">
+    <meta charset="utf-8" />
     <title>Portals example</title>
     <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
     <script src="./portals.js"></script>
@@ -56,10 +56,12 @@ Custom `/portal.glb` portals keep the exact `1.85 m × 2.5 m` walk-through doorw
 
         portals.validate = (point) => Math.hypot(point.x, point.z) <= 10;
 
-        scene.dispatchEvent(new CustomEvent('aw-portal-place', {
-          bubbles: true,
-          detail: { url: 'https://arteeh.com/', title: 'Hub' }
-        }));
+        scene.dispatchEvent(
+          new CustomEvent('aw-portal-place', {
+            bubbles: true,
+            detail: { url: 'https://arteeh.com/', title: 'Hub' }
+          })
+        );
       });
     </script>
   </body>
@@ -74,22 +76,23 @@ Site authors can place permanent, unremovable portals directly in HTML or via DO
 <a-entity
   position="0 0 -9"
   rotation="0 0 0"
-  aw-portal="url: https://greenhouse.a-worlds.org/; title: Greenhouse; subtitle: greenhouse.a-worlds.org; color: #3dffa8; preview: assets/portals/greenhouse.jpg; size: 1.3; vr: true; name: greenhouse">
+  aw-portal="url: https://greenhouse.a-worlds.org/; title: Greenhouse; subtitle: greenhouse.a-worlds.org; color: #3dffa8; preview: assets/portals/greenhouse.jpg; size: 1.3; vr: true; name: greenhouse"
+>
 </a-entity>
 ```
 
-| Attribute | Type | Default | Description |
-| --- | --- | --- | --- |
-| `url` | `string` | `''` | Required validated destination URL. |
-| `title` | `string` | `''` | Headline shown on the nameplate and confirmation UI (defaults to hostname). |
-| `subtitle` | `string` | `''` | Optional secondary line shown on the nameplate (defaults to `origin`). |
-| `color` | `string` | `''` | Optional hex accent color for the rim, sparks, and glow. |
-| `preview` | `string` | `''` | Optional image URL (JPG/PNG/WebP) rendered inside the glowing oval with viewpoint parallax and swirling rim. |
-| `size` | `number` | `1` | Uniform scale multiplier (also scales walk-through trigger bounds proportionally). |
-| `vr` | `string` | `'auto'` | `'auto' \| 'true' \| 'false'`. Controls non-VR destination warnings. |
-| `model` | `string` | `'auto'` | `'auto' \| 'procedural' \| '<glb-url>'`. Controls custom 3D model resolution. |
-| `walkEntry` | `string` | `''` | Optional per-portal walk-through override (`'auto' \| 'confirm' \| 'direct' \| 'off'`). |
-| `name` | `string` | `''` | Optional identifier forwarded in `aw-portal-enter` detail and `navigate(url, portal)`. |
+| Attribute   | Type     | Default  | Description                                                                                                  |
+| ----------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `url`       | `string` | `''`     | Required validated destination URL.                                                                          |
+| `title`     | `string` | `''`     | Headline shown on the nameplate and confirmation UI (defaults to hostname).                                  |
+| `subtitle`  | `string` | `''`     | Optional secondary line shown on the nameplate (defaults to `origin`).                                       |
+| `color`     | `string` | `''`     | Optional hex accent color for the rim, sparks, and glow.                                                     |
+| `preview`   | `string` | `''`     | Optional image URL (JPG/PNG/WebP) rendered inside the glowing oval with viewpoint parallax and swirling rim. |
+| `size`      | `number` | `1`      | Uniform scale multiplier (also scales walk-through trigger bounds proportionally).                           |
+| `vr`        | `string` | `'auto'` | `'auto' \| 'true' \| 'false'`. Controls non-VR destination warnings.                                         |
+| `model`     | `string` | `'auto'` | `'auto' \| 'procedural' \| '<glb-url>'`. Controls custom 3D model resolution.                                |
+| `walkEntry` | `string` | `''`     | Optional per-portal walk-through override (`'auto' \| 'confirm' \| 'direct' \| 'off'`).                      |
+| `name`      | `string` | `''`     | Optional identifier forwarded in `aw-portal-enter` detail and `navigate(url, portal)`.                       |
 
 Static portals share the full rendering, walk-through, and non-VR confirmation machinery with user-placed portals while following static rules:
 
@@ -111,17 +114,17 @@ Movement controls (`aw-controls`) stay active during portal placement so visitor
 
 Portals have no hover animations and no click-to-enter flow — walking through a portal is the only way to enter. Static portals are completely non-clickable. Clicking or laser-clicking a user-placed or remote portal highlights it with a thin luminous halo and reveals a single centered `Delete ×` (or `Hide ×` for remote portals) pill directly above the arch; clicking the portal again deselects it.
 
-| Action | Desktop | Touch | XR controllers (`#left` / `#right`) |
-| --- | --- | --- | --- |
-| Aim preview | Move pointer over ground | Tap canvas to move preview | Point active laser controller at ground |
-| Look / move | Drag canvas / `aw-controls` | Drag canvas / `aw-controls` | Thumbsticks (`aw-controls`) |
-| Rotate preview | Mouse wheel, `[` / `]`, `R` / `Shift+R`, or compact HUD `⟲` / `⟳` | HUD `⟲` / `⟳` buttons | Right grip (`+15°`), left grip (`-15°`), or in-VR `.aw-hit` buttons |
-| Confirm placement | Left-click canvas (not drag), `Enter`, or HUD `Place` | Tap near preview or tap HUD `Place` | Trigger (`triggerdown`) |
-| Cancel placement | `Esc`, right-click canvas, or HUD `Cancel` | HUD `Cancel` button | `B` (`bbuttondown`), in-VR `Cancel`, or open menu (`Y`) |
-| Select user/remote portal | Left-click portal | Tap portal | Laser-click `.aw-hit` portal |
-| Deselect portal | Click portal again, `Esc`, or click empty ground | Tap portal again or empty ground | Laser-click portal again, `B` (`bbuttondown`), or grip |
-| Enter any portal | Walk deliberately into the portal | Walk deliberately into the portal | Walk deliberately into the portal |
-| Remove user/remote portal | Select portal and press `Delete` / `Backspace`, or click `Delete ×` / `Hide ×` | Select portal and tap `Delete ×` / `Hide ×` | Select portal and laser-click `Delete ×` / `Hide ×` |
+| Action                    | Desktop                                                                        | Touch                                       | XR controllers (`#left` / `#right`)                                 |
+| ------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------- | ------------------------------------------------------------------- |
+| Aim preview               | Move pointer over ground                                                       | Tap canvas to move preview                  | Point active laser controller at ground                             |
+| Look / move               | Drag canvas / `aw-controls`                                                    | Drag canvas / `aw-controls`                 | Thumbsticks (`aw-controls`)                                         |
+| Rotate preview            | Mouse wheel, `[` / `]`, `R` / `Shift+R`, or compact HUD `⟲` / `⟳`              | HUD `⟲` / `⟳` buttons                       | Right grip (`+15°`), left grip (`-15°`), or in-VR `.aw-hit` buttons |
+| Confirm placement         | Left-click canvas (not drag), `Enter`, or HUD `Place`                          | Tap near preview or tap HUD `Place`         | Trigger (`triggerdown`)                                             |
+| Cancel placement          | `Esc`, right-click canvas, or HUD `Cancel`                                     | HUD `Cancel` button                         | `B` (`bbuttondown`), in-VR `Cancel`, or open menu (`Y`)             |
+| Select user/remote portal | Left-click portal                                                              | Tap portal                                  | Laser-click `.aw-hit` portal                                        |
+| Deselect portal           | Click portal again, `Esc`, or click empty ground                               | Tap portal again or empty ground            | Laser-click portal again, `B` (`bbuttondown`), or grip              |
+| Enter any portal          | Walk deliberately into the portal                                              | Walk deliberately into the portal           | Walk deliberately into the portal                                   |
+| Remove user/remote portal | Select portal and press `Delete` / `Backspace`, or click `Delete ×` / `Hide ×` | Select portal and tap `Delete ×` / `Hide ×` | Select portal and laser-click `Delete ×` / `Hide ×`                 |
 
 ## Scene DOM events
 
@@ -129,47 +132,47 @@ All events bubble on `<a-scene>`.
 
 ### Consumed
 
-| Event | `detail` | Behavior |
-| --- | --- | --- |
-| `aw-portal-place` | `{ url: string, title?: string, audience?: 'only-me', ttl?: number, color?: string }` | Validates destination & audience, then enters placement preview mode. |
-| `aw-menu-change` | `{ open: boolean }` | When `open: true`, cancels active placement (`reason: 'menu-open'`), deselects any portal, and closes open confirmation dialogs. |
+| Event             | `detail`                                                                              | Behavior                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `aw-portal-place` | `{ url: string, title?: string, audience?: 'only-me', ttl?: number, color?: string }` | Validates destination & audience, then enters placement preview mode.                                                            |
+| `aw-menu-change`  | `{ open: boolean }`                                                                   | When `open: true`, cancels active placement (`reason: 'menu-open'`), deselects any portal, and closes open confirmation dialogs. |
 
 ### Emitted
 
-| Event | `detail` | Notes |
-| --- | --- | --- |
-| `aw-portal-placement-start` | `{ url, origin, title, audience }` | Preview started. |
-| `aw-portal-placement-cancel` | `{ reason, url, origin }` | `reason`: `'user' \| 'menu-open' \| 'replaced' \| 'removed'`. |
-| `aw-portal-placed` | `{ id, url, origin, title, color, modelSource, audience, position, rotationY, createdAt, expiresAt }` | Portal placed in scene. |
-| `aw-portal-model-loaded` | `{ id, url, modelUrl, object3D, el }` | Bubbling scene event fired when a custom `/portal.glb` (or explicit `model` URL) mounts into the scene (`aw-graphics` listens to this automatically for shadows and anisotropy). |
-| `aw-portal-model-ready` | `{ id, source, url }` | Fired once `/portal.glb` resolution finishes (`source`: `'destination' \| 'custom' \| 'procedural'`). |
-| `aw-portal-selected` | `{ id, url, origin, title, isRemote }` | Portal selected in-world. |
-| `aw-portal-deselected` | `{ id }` | Selected portal cleared. |
-| `aw-portal-enter` | `{ id, url, origin, title, audience, method, isStatic, vr, vrStatus, name, color }` | **Cancelable** (`preventDefault()` blocks automatic navigation and surfaces the ordinary fallback link). |
-| `aw-portal-navigation-blocked` | `{ id, url, origin, reason }` | Fired when navigation is prevented, returns `false`, throws, or times out. |
-| `aw-portal-dismissed` | `{ id, url, origin, title, reason }` | `reason`: `'user' \| 'expired' \| 'api' \| 'removed'`. |
-| `aw-portal-error` | `{ code, message, url }` | Validation or limit errors (`unsafe-protocol`, `insecure-protocol`, `credentials-not-allowed`, `unsupported-audience`, `invalid-placement`, `max-portals`, etc.). |
+| Event                          | `detail`                                                                                              | Notes                                                                                                                                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aw-portal-placement-start`    | `{ url, origin, title, audience }`                                                                    | Preview started.                                                                                                                                                                 |
+| `aw-portal-placement-cancel`   | `{ reason, url, origin }`                                                                             | `reason`: `'user' \| 'menu-open' \| 'replaced' \| 'removed'`.                                                                                                                    |
+| `aw-portal-placed`             | `{ id, url, origin, title, color, modelSource, audience, position, rotationY, createdAt, expiresAt }` | Portal placed in scene.                                                                                                                                                          |
+| `aw-portal-model-loaded`       | `{ id, url, modelUrl, object3D, el }`                                                                 | Bubbling scene event fired when a custom `/portal.glb` (or explicit `model` URL) mounts into the scene (`aw-graphics` listens to this automatically for shadows and anisotropy). |
+| `aw-portal-model-ready`        | `{ id, source, url }`                                                                                 | Fired once `/portal.glb` resolution finishes (`source`: `'destination' \| 'custom' \| 'procedural'`).                                                                            |
+| `aw-portal-selected`           | `{ id, url, origin, title, isRemote }`                                                                | Portal selected in-world.                                                                                                                                                        |
+| `aw-portal-deselected`         | `{ id }`                                                                                              | Selected portal cleared.                                                                                                                                                         |
+| `aw-portal-enter`              | `{ id, url, origin, title, audience, method, isStatic, vr, vrStatus, name, color }`                   | **Cancelable** (`preventDefault()` blocks automatic navigation and surfaces the ordinary fallback link).                                                                         |
+| `aw-portal-navigation-blocked` | `{ id, url, origin, reason }`                                                                         | Fired when navigation is prevented, returns `false`, throws, or times out.                                                                                                       |
+| `aw-portal-dismissed`          | `{ id, url, origin, title, reason }`                                                                  | `reason`: `'user' \| 'expired' \| 'api' \| 'removed'`.                                                                                                                           |
+| `aw-portal-error`              | `{ code, message, url }`                                                                              | Validation or limit errors (`unsafe-protocol`, `insecure-protocol`, `credentials-not-allowed`, `unsupported-audience`, `invalid-placement`, `max-portals`, etc.).                |
 
 ## Component schema (`aw-portals`)
 
-| Property | Type | Default | Description |
-| --- | --- | --- | --- |
-| `groundY` | `number` | `0` | Default flat ground elevation in meters. |
-| `defaultTtl` | `number` | `300` | Default portal lifetime in seconds (minimum 10s). |
-| `maxPortals` | `int` | `5` | Maximum simultaneous active local portals. |
-| `maxRemotePortals` | `int` | `12` | Maximum simultaneous active remote portals. |
-| `minDistance` | `number` | `1.4` | Minimum placement distance from the local viewer (XZ meters). |
-| `maxDistance` | `number` | `14` | Maximum placement distance from the local viewer (XZ meters). |
-| `spawnClearance` | `number` | `1.5` | Minimum clearance around `[aw-spawn]` elements (can be widened per-entity via `data-aw-radius`). |
-| `personClearance` | `number` | `1.3` | Minimum clearance around `[aw-person]` elements (can be widened per-entity via `data-aw-radius`). |
-| `portalClearance` | `number` | `1.5` | Minimum clearance between placed portals. |
-| `armDelay` | `number` | `1.2` | Seconds after placement before walk-through arms (`0.4` s for static portals, `1.2` s for user/remote portals). |
-| `walkEntry` | `string` | `'auto'` | `'auto'` enters verified VR destinations directly on deliberate walk-in and shows a confirmation warning for non-VR / unknown-VR sites; `'direct'` always enters directly; `'confirm'` always confirms; `'off'` disables walk-through. |
-| `allowLocalhost` | `boolean` | `false` | Allows `http://localhost`, `http://127.0.0.1`, and `http://[::1]` for local development. Non-loopback `http:` is always rejected. |
-| `cameraSelector` | `string` | `'#camera'` | Camera entity selector. |
-| `rigSelector` | `string` | `'#rig'` | Player rig selector. |
-| `leftHandSelector` | `string` | `'#left'` | Left XR controller (`laser-controls`) selector. |
-| `rightHandSelector` | `string` | `'#right'` | Right XR controller (`laser-controls`) selector. |
+| Property            | Type      | Default     | Description                                                                                                                                                                                                                            |
+| ------------------- | --------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `groundY`           | `number`  | `0`         | Default flat ground elevation in meters.                                                                                                                                                                                               |
+| `defaultTtl`        | `number`  | `300`       | Default portal lifetime in seconds (minimum 10s).                                                                                                                                                                                      |
+| `maxPortals`        | `int`     | `5`         | Maximum simultaneous active local portals.                                                                                                                                                                                             |
+| `maxRemotePortals`  | `int`     | `12`        | Maximum simultaneous active remote portals.                                                                                                                                                                                            |
+| `minDistance`       | `number`  | `1.4`       | Minimum placement distance from the local viewer (XZ meters).                                                                                                                                                                          |
+| `maxDistance`       | `number`  | `14`        | Maximum placement distance from the local viewer (XZ meters).                                                                                                                                                                          |
+| `spawnClearance`    | `number`  | `1.5`       | Minimum clearance around `[aw-spawn]` elements (can be widened per-entity via `data-aw-radius`).                                                                                                                                       |
+| `personClearance`   | `number`  | `1.3`       | Minimum clearance around `[aw-person]` elements (can be widened per-entity via `data-aw-radius`).                                                                                                                                      |
+| `portalClearance`   | `number`  | `1.5`       | Minimum clearance between placed portals.                                                                                                                                                                                              |
+| `armDelay`          | `number`  | `1.2`       | Seconds after placement before walk-through arms (`0.4` s for static portals, `1.2` s for user/remote portals).                                                                                                                        |
+| `walkEntry`         | `string`  | `'auto'`    | `'auto'` enters verified VR destinations directly on deliberate walk-in and shows a confirmation warning for non-VR / unknown-VR sites; `'direct'` always enters directly; `'confirm'` always confirms; `'off'` disables walk-through. |
+| `allowLocalhost`    | `boolean` | `false`     | Allows `http://localhost`, `http://127.0.0.1`, and `http://[::1]` for local development. Non-loopback `http:` is always rejected.                                                                                                      |
+| `cameraSelector`    | `string`  | `'#camera'` | Camera entity selector.                                                                                                                                                                                                                |
+| `rigSelector`       | `string`  | `'#rig'`    | Player rig selector.                                                                                                                                                                                                                   |
+| `leftHandSelector`  | `string`  | `'#left'`   | Left XR controller (`laser-controls`) selector.                                                                                                                                                                                        |
+| `rightHandSelector` | `string`  | `'#right'`  | Right XR controller (`laser-controls`) selector.                                                                                                                                                                                       |
 
 ## Public JavaScript API
 

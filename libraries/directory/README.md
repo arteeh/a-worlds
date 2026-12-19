@@ -25,12 +25,12 @@ Standalone, zero-dependency manifest validator and independent directory reader 
 Loading multiple independent directories explicitly on demand:
 
 ```js
-const result = await AWDirectory.loadDirectories([
-  'https://directory-a.example/directory.json',
-  'https://directory-b.example/directory.json'
-], {
-  supportedMenuVersion: '1.0'
-});
+const result = await AWDirectory.loadDirectories(
+  ['https://directory-a.example/directory.json', 'https://directory-b.example/directory.json'],
+  {
+    supportedMenuVersion: '1.0'
+  }
+);
 
 console.log(result.directories); // Per-directory health, errors, warnings
 console.log(result.uniqueSites); // Deduplicated openable sites with endorsing directories
@@ -71,16 +71,16 @@ if (res.ok) {
 
 ### Options
 
-| Option | Default | Notes |
-| --- | --- | --- |
-| `allowLocalhost` | `false` | Allow loopback `http://localhost` / `127.0.0.1` / `[::1]` URLs for local dev. |
-| `allowLocalhostSource` | `false` | Allow fetching a local directory/manifest file over loopback HTTP while still requiring `https://` for listed site URLs. |
-| `supportedManifestVersion` | `'1.0'` | Reader's manifest schema version (`MAJOR.MINOR`). |
-| `supportedDirectoryVersion` | `'1.0'` | Reader's directory schema version (`MAJOR.MINOR`). |
-| `supportedMenuVersion` | `'1.0'` | Reader's supported menu interface version. |
-| `minMenuVersion` | `null` | Optional minimum acceptable menu version on the same major line. |
-| `maxBytes` | `262144` | Response size cap in bytes (256 KiB). |
-| `maxSites` | `500` | Maximum entries processed per directory. |
-| `timeoutMs` | `8000` | Fetch timeout in milliseconds. |
+| Option                      | Default  | Notes                                                                                                                    |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `allowLocalhost`            | `false`  | Allow loopback `http://localhost` / `127.0.0.1` / `[::1]` URLs for local dev.                                            |
+| `allowLocalhostSource`      | `false`  | Allow fetching a local directory/manifest file over loopback HTTP while still requiring `https://` for listed site URLs. |
+| `supportedManifestVersion`  | `'1.0'`  | Reader's manifest schema version (`MAJOR.MINOR`).                                                                        |
+| `supportedDirectoryVersion` | `'1.0'`  | Reader's directory schema version (`MAJOR.MINOR`).                                                                       |
+| `supportedMenuVersion`      | `'1.0'`  | Reader's supported menu interface version.                                                                               |
+| `minMenuVersion`            | `null`   | Optional minimum acceptable menu version on the same major line.                                                         |
+| `maxBytes`                  | `262144` | Response size cap in bytes (256 KiB).                                                                                    |
+| `maxSites`                  | `500`    | Maximum entries processed per directory.                                                                                 |
+| `timeoutMs`                 | `8000`   | Fetch timeout in milliseconds.                                                                                           |
 
 See [docs/manifest.md](../../docs/manifest.md) for the schema and versioning specification, and [examples/directory/](../../examples/directory/) for a working static page.

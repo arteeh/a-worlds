@@ -24,8 +24,7 @@
     if (typeof DecompressionStream === 'function') {
       try {
         return await decompressWithStream(u8, 'gzip');
-      } catch (_err) {
-      }
+      } catch (_err) {}
     }
     const fflate = await loadFflate();
     return fflate.gunzipSync(u8);
@@ -36,8 +35,7 @@
     if (typeof DecompressionStream === 'function') {
       try {
         return await decompressWithStream(u8, 'deflate-raw');
-      } catch (_err) {
-      }
+      } catch (_err) {}
     }
     const fflate = await loadFflate();
     return fflate.inflateSync(u8);
@@ -258,7 +256,9 @@
     }
 
     const fbxFiles = assets
-      .filter(function (a) { return a.ext === '.fbx' && a.assetBytes && a.assetBytes.byteLength > 0; })
+      .filter(function (a) {
+        return a.ext === '.fbx' && a.assetBytes && a.assetBytes.byteLength > 0;
+      })
       .sort(function (a, b) {
         return scoreFbxCandidate(b, sceneReferencedGuids) - scoreFbxCandidate(a, sceneReferencedGuids);
       });
@@ -332,9 +332,17 @@
           ex += 4;
           if (id === 0x0001) {
             let p = ex;
-            if (uncompSize === 0xffffffff && p + 8 <= ex + sz) { uncompSize = readUint64LE(dv, p); p += 8; }
-            if (compSize === 0xffffffff && p + 8 <= ex + sz) { compSize = readUint64LE(dv, p); p += 8; }
-            if (localOff === 0xffffffff && p + 8 <= ex + sz) { localOff = readUint64LE(dv, p); }
+            if (uncompSize === 0xffffffff && p + 8 <= ex + sz) {
+              uncompSize = readUint64LE(dv, p);
+              p += 8;
+            }
+            if (compSize === 0xffffffff && p + 8 <= ex + sz) {
+              compSize = readUint64LE(dv, p);
+              p += 8;
+            }
+            if (localOff === 0xffffffff && p + 8 <= ex + sz) {
+              localOff = readUint64LE(dv, p);
+            }
             break;
           }
           ex += sz;
@@ -426,12 +434,20 @@
     }
 
     const fbxFiles = assets
-      .filter(function (a) { return a.ext === '.fbx'; })
-      .sort(function (a, b) { return b.size - a.size; });
+      .filter(function (a) {
+        return a.ext === '.fbx';
+      })
+      .sort(function (a, b) {
+        return b.size - a.size;
+      });
 
     const glbFiles = assets
-      .filter(function (a) { return a.ext === '.glb' || a.ext === '.vrm'; })
-      .sort(function (a, b) { return b.size - a.size; });
+      .filter(function (a) {
+        return a.ext === '.glb' || a.ext === '.vrm';
+      })
+      .sort(function (a, b) {
+        return b.size - a.size;
+      });
 
     return {
       kind: glbFiles.length > 0 && fbxFiles.length === 0 ? 'gltf' : 'loose',
@@ -463,13 +479,17 @@
         return {
           archiveName: file.name,
           kind: 'unitypackage',
-          sources: [{
-            id: 'pkg-0',
-            label: file.name,
-            kind: 'unitypackage',
-            load: async function () { return pkg; },
-            cached: pkg
-          }],
+          sources: [
+            {
+              id: 'pkg-0',
+              label: file.name,
+              kind: 'unitypackage',
+              load: async function () {
+                return pkg;
+              },
+              cached: pkg
+            }
+          ],
           hasBlendFiles: false
         };
       }
@@ -478,13 +498,17 @@
         progress('Inspecting ZIP archive...');
         const zipDir = parseZipDirectory(buf);
         const upkgEntries = zipDir.entries
-          .filter(function (e) { return e.ext === '.unitypackage' && !e.name.startsWith('__MACOSX/'); })
+          .filter(function (e) {
+            return e.ext === '.unitypackage' && !e.name.startsWith('__MACOSX/');
+          })
           .sort(function (a, b) {
             const diff = scoreUnityPackageName(b.name) - scoreUnityPackageName(a.name);
             return diff !== 0 ? diff : b.uncompSize - a.uncompSize;
           });
 
-        const hasBlendFiles = zipDir.entries.some(function (e) { return e.ext === '.blend'; });
+        const hasBlendFiles = zipDir.entries.some(function (e) {
+          return e.ext === '.blend';
+        });
 
         if (upkgEntries.length > 0) {
           const sources = upkgEntries.map(function (entry, idx) {
@@ -514,7 +538,20 @@
           };
         }
 
-        const supportedExts = new Set(['.fbx', '.glb', '.vrm', '.png', '.jpg', '.jpeg', '.tga', '.webp', '.mat', '.unity', '.prefab', '.meta']);
+        const supportedExts = new Set([
+          '.fbx',
+          '.glb',
+          '.vrm',
+          '.png',
+          '.jpg',
+          '.jpeg',
+          '.tga',
+          '.webp',
+          '.mat',
+          '.unity',
+          '.prefab',
+          '.meta'
+        ]);
         const looseEntries = zipDir.entries.filter(function (e) {
           if (e.name.startsWith('__MACOSX/')) return false;
           if (e.name.toLowerCase().endsWith('.meta')) return true;
@@ -533,13 +570,17 @@
         return {
           archiveName: file.name,
           kind: bundle.kind,
-          sources: [{
-            id: 'zip-loose-0',
-            label: file.name,
-            kind: bundle.kind,
-            cached: bundle,
-            load: async function () { return bundle; }
-          }],
+          sources: [
+            {
+              id: 'zip-loose-0',
+              label: file.name,
+              kind: bundle.kind,
+              cached: bundle,
+              load: async function () {
+                return bundle;
+              }
+            }
+          ],
           hasBlendFiles
         };
       }
@@ -549,13 +590,17 @@
         return {
           archiveName: file.name,
           kind: 'gltf',
-          sources: [{
-            id: 'gltf-0',
-            label: file.name,
-            kind: 'gltf',
-            cached: bundle,
-            load: async function () { return bundle; }
-          }],
+          sources: [
+            {
+              id: 'gltf-0',
+              label: file.name,
+              kind: 'gltf',
+              cached: bundle,
+              load: async function () {
+                return bundle;
+              }
+            }
+          ],
           hasBlendFiles: false
         };
       }
@@ -565,18 +610,24 @@
         return {
           archiveName: file.name,
           kind: 'loose',
-          sources: [{
-            id: 'fbx-0',
-            label: file.name,
-            kind: 'loose',
-            cached: bundle,
-            load: async function () { return bundle; }
-          }],
+          sources: [
+            {
+              id: 'fbx-0',
+              label: file.name,
+              kind: 'loose',
+              cached: bundle,
+              load: async function () {
+                return bundle;
+              }
+            }
+          ],
           hasBlendFiles: false
         };
       }
 
-      throw new Error('Unsupported file type: ' + file.name + '. Drop a .unitypackage, .zip, .fbx, .glb, or .vrm file.');
+      throw new Error(
+        'Unsupported file type: ' + file.name + '. Drop a .unitypackage, .zip, .fbx, .glb, or .vrm file.'
+      );
     }
 
     const items = [];
@@ -586,10 +637,12 @@
       const b = new Uint8Array(await f.arrayBuffer());
       items.push({ pathname: f.webkitRelativePath || f.name, bytes: b });
     }
-    const primaryName = (items.find(function (it) {
-      const e = getExt(it.pathname);
-      return e === '.fbx' || e === '.glb' || e === '.vrm';
-    }) || items[0]).pathname;
+    const primaryName = (
+      items.find(function (it) {
+        const e = getExt(it.pathname);
+        return e === '.fbx' || e === '.glb' || e === '.vrm';
+      }) || items[0]
+    ).pathname;
     const bundle = buildLooseBundle(items, getBaseNameNoExt(primaryName));
     if (bundle.fbxFiles.length === 0 && bundle.glbFiles.length === 0) {
       throw new Error('Dropped files did not include an .fbx, .glb, or .vrm model.');
@@ -597,13 +650,17 @@
     return {
       archiveName: bundle.name,
       kind: bundle.kind,
-      sources: [{
-        id: 'multi-0',
-        label: bundle.name,
-        kind: bundle.kind,
-        cached: bundle,
-        load: async function () { return bundle; }
-      }],
+      sources: [
+        {
+          id: 'multi-0',
+          label: bundle.name,
+          kind: bundle.kind,
+          cached: bundle,
+          load: async function () {
+            return bundle;
+          }
+        }
+      ],
       hasBlendFiles: false
     };
   }

@@ -21,10 +21,10 @@
   const MAX_PROFILE_LINKS = 5;
   const MAX_NOSTR_EVENT_JSON_BYTES = 8192;
 
-  const SECP256K1_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
-  const SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
-  const SECP256K1_GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n;
-  const SECP256K1_GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n;
+  const SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+  const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+  const SECP256K1_GX = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n;
+  const SECP256K1_GY = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n;
   const SECP256K1_SQRT_EXP = (SECP256K1_P + 1n) >> 2n;
   const POINT_INFINITY = Object.freeze({ x: 0n, y: 1n, z: 0n });
   const POINT_G = Object.freeze({ x: SECP256K1_GX, y: SECP256K1_GY, z: 1n });
@@ -70,8 +70,11 @@
   function isPlainObject(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     const proto = Object.getPrototypeOf(value);
-    return proto === Object.prototype || proto === null ||
-      (Object.getPrototypeOf(proto) === null && Object.prototype.toString.call(value) === '[object Object]');
+    return (
+      proto === Object.prototype ||
+      proto === null ||
+      (Object.getPrototypeOf(proto) === null && Object.prototype.toString.call(value) === '[object Object]')
+    );
   }
 
   function bytesToHex(bytes) {
@@ -732,7 +735,10 @@
       const entry = entries[i];
       const key = typeof entry.baseName === 'string' ? entry.baseName.trim().toLowerCase() : '';
       if (!key || (counts.get(key) || 0) <= 1) continue;
-      const tag4 = String(entry.fingerprint || entry.keyId || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 4).toUpperCase();
+      const tag4 = String(entry.fingerprint || entry.keyId || '')
+        .replace(/[^A-Za-z0-9]/g, '')
+        .slice(0, 4)
+        .toUpperCase();
       const composite = key + '|' + tag4;
       shortCounts.set(composite, (shortCounts.get(composite) || 0) + 1);
     }
@@ -745,12 +751,15 @@
         result.set(entry.id, base);
         continue;
       }
-      const rawId = String(entry.fingerprint || entry.keyId || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      const rawId = String(entry.fingerprint || entry.keyId || '')
+        .replace(/[^A-Za-z0-9]/g, '')
+        .toUpperCase();
       const tag4 = rawId.slice(0, 4);
       const composite = key + '|' + tag4;
-      const suffix = (shortCounts.get(composite) || 0) > 1 && rawId.length >= 8
-        ? rawId.slice(0, 4) + '-' + rawId.slice(4, 8)
-        : (tag4 || 'ID');
+      const suffix =
+        (shortCounts.get(composite) || 0) > 1 && rawId.length >= 8
+          ? rawId.slice(0, 4) + '-' + rawId.slice(4, 8)
+          : tag4 || 'ID';
       result.set(entry.id, base + ' · ' + suffix);
     }
     return result;
@@ -781,15 +790,27 @@
     }
     if (encodedLen > MAX_NOSTR_EVENT_JSON_BYTES) return Promise.resolve({ ok: false, reason: 'event-too-large' });
     if (rawEvent.kind !== 0) return Promise.resolve({ ok: false, reason: 'unexpected-kind' });
-    if (typeof rawEvent.id !== 'string' || !HEX_64_RE.test(rawEvent.id)) return Promise.resolve({ ok: false, reason: 'invalid-id' });
-    if (typeof rawEvent.pubkey !== 'string' || !HEX_64_RE.test(rawEvent.pubkey)) return Promise.resolve({ ok: false, reason: 'invalid-pubkey' });
-    if (typeof rawEvent.sig !== 'string' || !HEX_128_RE.test(rawEvent.sig)) return Promise.resolve({ ok: false, reason: 'invalid-sig' });
-    if (!Number.isSafeInteger(rawEvent.created_at) || rawEvent.created_at < 0) return Promise.resolve({ ok: false, reason: 'invalid-created-at' });
-    if (typeof rawEvent.content !== 'string' || !isValidNostrTags(rawEvent.tags)) return Promise.resolve({ ok: false, reason: 'invalid-content-or-tags' });
+    if (typeof rawEvent.id !== 'string' || !HEX_64_RE.test(rawEvent.id)) {
+      return Promise.resolve({ ok: false, reason: 'invalid-id' });
+    }
+    if (typeof rawEvent.pubkey !== 'string' || !HEX_64_RE.test(rawEvent.pubkey)) {
+      return Promise.resolve({ ok: false, reason: 'invalid-pubkey' });
+    }
+    if (typeof rawEvent.sig !== 'string' || !HEX_128_RE.test(rawEvent.sig)) {
+      return Promise.resolve({ ok: false, reason: 'invalid-sig' });
+    }
+    if (!Number.isSafeInteger(rawEvent.created_at) || rawEvent.created_at < 0) {
+      return Promise.resolve({ ok: false, reason: 'invalid-created-at' });
+    }
+    if (typeof rawEvent.content !== 'string' || !isValidNostrTags(rawEvent.tags)) {
+      return Promise.resolve({ ok: false, reason: 'invalid-content-or-tags' });
+    }
 
     const expectedKeyId = opts.expectedKeyId;
     const expectedPub = sanitizePublicJwk(opts.expectedPublicJwk);
-    if (!isValidKeyId(expectedKeyId) || !expectedPub) return Promise.resolve({ ok: false, reason: 'invalid-expected-account' });
+    if (!isValidKeyId(expectedKeyId) || !expectedPub) {
+      return Promise.resolve({ ok: false, reason: 'invalid-expected-account' });
+    }
 
     let parsed;
     try {
@@ -797,15 +818,26 @@
     } catch (_) {
       return Promise.resolve({ ok: false, reason: 'invalid-content-json' });
     }
-    if (!isPlainObject(parsed) || !isPlainObject(parsed.a_worlds)) return Promise.resolve({ ok: false, reason: 'missing-binding' });
+    if (!isPlainObject(parsed) || !isPlainObject(parsed.a_worlds)) {
+      return Promise.resolve({ ok: false, reason: 'missing-binding' });
+    }
     if (parsed.a_worlds.keyId !== expectedKeyId) return Promise.resolve({ ok: false, reason: 'binding-key-mismatch' });
     const bindingSigBytes = base64UrlToBytes(parsed.a_worlds.bindingSig);
-    if (!bindingSigBytes || bindingSigBytes.length !== 64) return Promise.resolve({ ok: false, reason: 'invalid-binding-signature' });
+    if (!bindingSigBytes || bindingSigBytes.length !== 64) {
+      return Promise.resolve({ ok: false, reason: 'invalid-binding-signature' });
+    }
 
     const name = sanitizeLabel(parsed.name || parsed.display_name || '');
     if (!name) return Promise.resolve({ ok: false, reason: 'missing-or-invalid-name' });
 
-    const serialized = JSON.stringify([0, rawEvent.pubkey, rawEvent.created_at, rawEvent.kind, rawEvent.tags, rawEvent.content]);
+    const serialized = JSON.stringify([
+      0,
+      rawEvent.pubkey,
+      rawEvent.created_at,
+      rawEvent.kind,
+      rawEvent.tags,
+      rawEvent.content
+    ]);
     return sha256Bytes(encodeUtf8(serialized), c).then(function (digest) {
       if (bytesToHex(digest) !== rawEvent.id) return { ok: false, reason: 'event-id-mismatch' };
       return schnorrVerify(digest, rawEvent.pubkey, rawEvent.sig, c).then(function (schnorrOk) {
@@ -825,7 +857,9 @@
                 pubkey: rawEvent.pubkey,
                 created_at: rawEvent.created_at,
                 kind: 0,
-                tags: rawEvent.tags.map(function (t) { return t.slice(); }),
+                tags: rawEvent.tags.map(function (t) {
+                  return t.slice();
+                }),
                 content: rawEvent.content,
                 sig: rawEvent.sig
               },
@@ -855,10 +889,18 @@
     const win = options.window || global;
     const scene = options.scene || null;
     const cryptoObj = options.crypto || win.crypto || global.crypto;
-    const nowFn = typeof options.now === 'function' ? options.now : function () { return Date.now(); };
-    const getRoom = typeof options.getRoom === 'function'
-      ? options.getRoom
-      : function () { return options.room || win.AWorldsRoom || null; };
+    const nowFn =
+      typeof options.now === 'function'
+        ? options.now
+        : function () {
+            return Date.now();
+          };
+    const getRoom =
+      typeof options.getRoom === 'function'
+        ? options.getRoom
+        : function () {
+            return options.room || win.AWorldsRoom || null;
+          };
     const challengeTtlMs = Math.min(
       MAX_CHALLENGE_TTL_MS,
       Math.max(MIN_CHALLENGE_TTL_MS, Number(options.challengeTtlMs) || DEFAULT_CHALLENGE_TTL_MS)
@@ -1418,7 +1460,9 @@
           expectedPublicJwk: rec.publicKey,
           cryptoObj
         }).then(function (profRes) {
-          if (destroyed || !profRes.ok || !peers.has(peerId) || isPeerBlocked(peerId) || rec.keyId !== expectedKeyId) return;
+          if (destroyed || !profRes.ok || !peers.has(peerId) || isPeerBlocked(peerId) || rec.keyId !== expectedKeyId) {
+            return;
+          }
           rec.profile = profRes.profile;
           rec.nostrEvent = profRes.event;
           emitPeerChange(rec);
@@ -1495,9 +1539,8 @@
       }
 
       const nextProfile = sanitizeVerifiedProfileObject(rawProfile);
-      const nextNostrEvent = nextProfile && isPlainObject(rawNostrEvent) && typeof rawNostrEvent.id === 'string'
-        ? rawNostrEvent
-        : null;
+      const nextNostrEvent =
+        nextProfile && isPlainObject(rawNostrEvent) && typeof rawNostrEvent.id === 'string' ? rawNostrEvent : null;
       const nextEventId = nextNostrEvent ? nextNostrEvent.id : null;
       const nextProfileName = nextProfile ? nextProfile.name : null;
       const profileChanged = prevEventId !== nextEventId || prevProfileName !== nextProfileName;
@@ -1752,7 +1795,7 @@
         modalItems.push({ type: 'heading', text: 'People here' });
         for (let i = 0; i < verifiedPeers.length; i++) {
           const rec = verifiedPeers[i];
-          const label = displayMap.get(rec.id) || rec.localNickname || ('Visitor ' + (i + 1));
+          const label = displayMap.get(rec.id) || rec.localNickname || 'Visitor ' + (i + 1);
           modalItems.push({
             type: 'text',
             text: label + ' · ' + shortFingerprint(rec.fingerprint)
@@ -1787,27 +1830,35 @@
 
     function sanitizeAccountReply(reply) {
       if (!isPlainObject(reply) || typeof reply.hasAccount !== 'boolean') return null;
-      const contacts = Array.isArray(reply.contacts) ? reply.contacts.filter(function (c) {
-        return isPlainObject(c) && isValidKeyId(c.keyId);
-      }).map(function (c) {
-        return {
-          keyId: c.keyId,
-          nickname: sanitizeLabel(c.nickname || '') || null,
-          addedAt: typeof c.addedAt === 'string' ? c.addedAt : null
-        };
-      }) : [];
-      const pending = Array.isArray(reply.pendingRequests) ? reply.pendingRequests.filter(function (r) {
-        return isPlainObject(r) && isValidKeyId(r.keyId);
-      }).map(function (r) {
-        return {
-          keyId: r.keyId,
-          fingerprint: typeof r.fingerprint === 'string' ? r.fingerprint : formatFingerprint(r.keyId),
-          direction: r.direction === 'outgoing' ? 'outgoing' : 'incoming',
-          name: sanitizeLabel(r.name || '') || null,
-          verified: Boolean(r.verified),
-          peerId: isValidPeerId(r.peerId) ? r.peerId : null
-        };
-      }) : [];
+      const contacts = Array.isArray(reply.contacts)
+        ? reply.contacts
+            .filter(function (c) {
+              return isPlainObject(c) && isValidKeyId(c.keyId);
+            })
+            .map(function (c) {
+              return {
+                keyId: c.keyId,
+                nickname: sanitizeLabel(c.nickname || '') || null,
+                addedAt: typeof c.addedAt === 'string' ? c.addedAt : null
+              };
+            })
+        : [];
+      const pending = Array.isArray(reply.pendingRequests)
+        ? reply.pendingRequests
+            .filter(function (r) {
+              return isPlainObject(r) && isValidKeyId(r.keyId);
+            })
+            .map(function (r) {
+              return {
+                keyId: r.keyId,
+                fingerprint: typeof r.fingerprint === 'string' ? r.fingerprint : formatFingerprint(r.keyId),
+                direction: r.direction === 'outgoing' ? 'outgoing' : 'incoming',
+                name: sanitizeLabel(r.name || '') || null,
+                verified: Boolean(r.verified),
+                peerId: isValidPeerId(r.peerId) ? r.peerId : null
+              };
+            })
+        : [];
       let nostr = null;
       if (isPlainObject(reply.nostrProfile)) {
         const np = reply.nostrProfile;
@@ -1817,22 +1868,32 @@
           verified: Boolean(np.verified),
           mode: typeof np.mode === 'string' ? np.mode : 'generated',
           npub: typeof np.npub === 'string' ? np.npub : null,
-          relays: Array.isArray(np.relays) ? np.relays.filter(function (u) { return typeof u === 'string'; }).slice(0, 8) : [],
+          relays: Array.isArray(np.relays)
+            ? np.relays
+                .filter(function (u) {
+                  return typeof u === 'string';
+                })
+                .slice(0, 8)
+            : [],
           publishedRelays: Array.isArray(np.publishedRelays) ? np.publishedRelays.length : 0,
-          profile: prof ? {
-            name: sanitizeLabel(prof.name || ''),
-            about: sanitizeProfileAbout(prof.about || ''),
-            picture: sanitizeProfileHttpsUrl(prof.picture || ''),
-            banner: sanitizeProfileHttpsUrl(prof.banner || ''),
-            links: sanitizeProfileLinks(prof.links, null)
-          } : null,
-          draft: draft ? {
-            name: sanitizeLabel(draft.name || ''),
-            about: sanitizeProfileAbout(draft.about || ''),
-            picture: sanitizeProfileHttpsUrl(draft.picture || ''),
-            banner: sanitizeProfileHttpsUrl(draft.banner || ''),
-            links: sanitizeProfileLinks(draft.links, null)
-          } : null
+          profile: prof
+            ? {
+                name: sanitizeLabel(prof.name || ''),
+                about: sanitizeProfileAbout(prof.about || ''),
+                picture: sanitizeProfileHttpsUrl(prof.picture || ''),
+                banner: sanitizeProfileHttpsUrl(prof.banner || ''),
+                links: sanitizeProfileLinks(prof.links, null)
+              }
+            : null,
+          draft: draft
+            ? {
+                name: sanitizeLabel(draft.name || ''),
+                about: sanitizeProfileAbout(draft.about || ''),
+                picture: sanitizeProfileHttpsUrl(draft.picture || ''),
+                banner: sanitizeProfileHttpsUrl(draft.banner || ''),
+                links: sanitizeProfileLinks(draft.links, null)
+              }
+            : null
         };
       }
       return {
@@ -1875,7 +1936,9 @@
       if (reply.status === 'gesture-required') return 'Click the button again to confirm.';
       if (reply.status === 'rate-limited') return 'Too many requests. Try again in a moment.';
       if (reply.status === 'timeout' || reply.status === 'unavailable') return 'The extension did not answer.';
-      if (reply.status === 'denied') return reply.reason === 'guest' ? 'Guest mode is on in the extension.' : 'This site is not trusted.';
+      if (reply.status === 'denied') {
+        return reply.reason === 'guest' ? 'Guest mode is on in the extension.' : 'This site is not trusted.';
+      }
       return typeof reply.reason === 'string' && reply.reason ? reply.reason : 'Something went wrong.';
     }
 
@@ -1920,7 +1983,12 @@
 
     function splitList(value) {
       if (typeof value !== 'string') return [];
-      return value.split(/[\s,]+/).map(function (v) { return v.trim(); }).filter(Boolean);
+      return value
+        .split(/[\s,]+/)
+        .map(function (v) {
+          return v.trim();
+        })
+        .filter(Boolean);
     }
 
     function startProfileDraft() {
@@ -1952,30 +2020,80 @@
       const d = profileDraft || {};
       const items = [
         {
-          type: 'input', id: 'profile-name', label: 'Display name', value: d.name, placeholder: 'Your name', maxLength: MAX_PROFILE_NAME_INPUT,
-          onChange: function (v) { d.name = v; }
+          type: 'input',
+          id: 'profile-name',
+          label: 'Display name',
+          value: d.name,
+          placeholder: 'Your name',
+          maxLength: MAX_PROFILE_NAME_INPUT,
+          onChange: function (v) {
+            d.name = v;
+          }
         },
         {
-          type: 'input', id: 'profile-about', label: 'Bio / About', value: d.about, placeholder: 'A short line about you', maxLength: MAX_PROFILE_ABOUT_LENGTH,
-          onChange: function (v) { d.about = v; }
+          type: 'input',
+          id: 'profile-about',
+          label: 'Bio / About',
+          value: d.about,
+          placeholder: 'A short line about you',
+          maxLength: MAX_PROFILE_ABOUT_LENGTH,
+          onChange: function (v) {
+            d.about = v;
+          }
         },
         {
-          type: 'input', id: 'profile-picture', label: 'Profile picture URL', value: d.picture, placeholder: 'https://example.com/me.png', mono: true, maxLength: MAX_PROFILE_URL_LENGTH,
-          onChange: function (v) { d.picture = v; }
+          type: 'input',
+          id: 'profile-picture',
+          label: 'Profile picture URL',
+          value: d.picture,
+          placeholder: 'https://example.com/me.png',
+          mono: true,
+          maxLength: MAX_PROFILE_URL_LENGTH,
+          onChange: function (v) {
+            d.picture = v;
+          }
         },
         {
-          type: 'input', id: 'profile-banner', label: 'Banner URL', value: d.banner, placeholder: 'https://example.com/banner.jpg', mono: true, maxLength: MAX_PROFILE_URL_LENGTH,
-          onChange: function (v) { d.banner = v; }
+          type: 'input',
+          id: 'profile-banner',
+          label: 'Banner URL',
+          value: d.banner,
+          placeholder: 'https://example.com/banner.jpg',
+          mono: true,
+          maxLength: MAX_PROFILE_URL_LENGTH,
+          onChange: function (v) {
+            d.banner = v;
+          }
         },
         {
-          type: 'input', id: 'profile-links', label: 'Website / Links', value: d.links, placeholder: 'https://example.com', mono: true, maxLength: MAX_PROFILE_URL_LENGTH,
-          onChange: function (v) { d.links = v; }
+          type: 'input',
+          id: 'profile-links',
+          label: 'Website / Links',
+          value: d.links,
+          placeholder: 'https://example.com',
+          mono: true,
+          maxLength: MAX_PROFILE_URL_LENGTH,
+          onChange: function (v) {
+            d.links = v;
+          }
         },
         {
-          type: 'input', id: 'profile-relays', label: 'Relays', value: d.relays, placeholder: 'wss://relay.example.com', mono: true, maxLength: 2048,
-          onChange: function (v) { d.relays = v; }
+          type: 'input',
+          id: 'profile-relays',
+          label: 'Relays',
+          value: d.relays,
+          placeholder: 'wss://relay.example.com',
+          mono: true,
+          maxLength: 2048,
+          onChange: function (v) {
+            d.relays = v;
+          }
         },
-        { type: 'text', text: 'Your profile is public. Visits, rooms, friends and voice are never published.', tone: 'info' }
+        {
+          type: 'text',
+          text: 'Your profile is public. Visits, rooms, friends and voice are never published.',
+          tone: 'info'
+        }
       ];
       if (accountBusy === MSG_ID_ACCOUNT_PUBLISH) items.push({ type: 'text', text: 'Publishing…', tone: 'info' });
       if (accountError) items.push({ type: 'text', text: accountError, tone: 'danger' });
@@ -2000,7 +2118,9 @@
               id: 'profile-cancel',
               label: 'Cancel',
               variant: 'secondary',
-              onClick: function () { menu.closeModal('cancel'); }
+              onClick: function () {
+                menu.closeModal('cancel');
+              }
             }
           ];
           if (hasProfile) {
@@ -2010,12 +2130,14 @@
               variant: 'secondary',
               disabled: busy,
               onClick: function () {
-                accountAction(MSG_ID_ACCOUNT_REFRESH, {}, ACCOUNT_SLOW_TIMEOUT_MS, 'Profile refreshed.').then(function (reply) {
-                  if (reply && reply.status === 'ok') {
-                    startProfileDraft();
-                    menu.refresh();
+                accountAction(MSG_ID_ACCOUNT_REFRESH, {}, ACCOUNT_SLOW_TIMEOUT_MS, 'Profile refreshed.').then(
+                  function (reply) {
+                    if (reply && reply.status === 'ok') {
+                      startProfileDraft();
+                      menu.refresh();
+                    }
                   }
-                });
+                );
               }
             });
             actions.push({
@@ -2049,14 +2171,16 @@
               };
               const relays = splitList(d.relays);
               if (relays.length > 0) body.relays = relays;
-              accountAction(MSG_ID_ACCOUNT_PUBLISH, body, ACCOUNT_SLOW_TIMEOUT_MS, 'Profile saved.').then(function (reply) {
-                if (reply && reply.status === 'ok') {
-                  menu.closeModal('saved');
-                  refreshExtensionStatus();
-                } else {
-                  menu.refresh();
+              accountAction(MSG_ID_ACCOUNT_PUBLISH, body, ACCOUNT_SLOW_TIMEOUT_MS, 'Profile saved.').then(
+                function (reply) {
+                  if (reply && reply.status === 'ok') {
+                    menu.closeModal('saved');
+                    refreshExtensionStatus();
+                  } else {
+                    menu.refresh();
+                  }
                 }
-              });
+              );
             }
           });
           return actions;
@@ -2074,23 +2198,31 @@
         subtitle: 'This cannot be undone.',
         width: 680,
         items: [
-          { type: 'text', text: 'Your account and public profile link are removed from this browser. Friends will need to add you again.', tone: 'danger' }
+          {
+            type: 'text',
+            text: 'Your account and public profile link are removed from this browser. Friends will need to add you again.',
+            tone: 'danger'
+          }
         ],
         actions: [
           {
             id: 'account-delete-cancel',
             label: 'Keep account',
             variant: 'secondary',
-            onClick: function () { menu.closeModal('cancel'); }
+            onClick: function () {
+              menu.closeModal('cancel');
+            }
           },
           {
             id: 'account-delete-confirm',
             label: 'Delete account',
             variant: 'danger',
             onClick: function () {
-              accountAction(MSG_ID_ACCOUNT_DELETE, { confirm: 'delete-account' }, null, 'Account deleted.').then(function () {
-                menu.closeModal('deleted');
-              });
+              accountAction(MSG_ID_ACCOUNT_DELETE, { confirm: 'delete-account' }, null, 'Account deleted.').then(
+                function () {
+                  menu.closeModal('deleted');
+                }
+              );
             }
           }
         ]
@@ -2120,13 +2252,17 @@
             label: 'Delete account',
             variant: 'danger',
             disabled: !(accountInfo && accountInfo.hasAccount),
-            onClick: function () { confirmDeleteAccount(menu); }
+            onClick: function () {
+              confirmDeleteAccount(menu);
+            }
           },
           {
             id: 'account-advanced-close',
             label: 'Close',
             variant: 'primary',
-            onClick: function () { menu.closeModal('close'); }
+            onClick: function () {
+              menu.closeModal('close');
+            }
           }
         ]
       });
@@ -2140,9 +2276,7 @@
         title: contact.nickname || 'Friend',
         subtitle: here ? 'In this room now' : 'Not in this room',
         width: 640,
-        items: [
-          { type: 'text', text: 'Verification code: ' + shortFingerprint(formatFingerprint(contact.keyId)) }
-        ],
+        items: [{ type: 'text', text: 'Verification code: ' + shortFingerprint(formatFingerprint(contact.keyId)) }],
         actions: [
           {
             id: 'account-friend-remove',
@@ -2159,16 +2293,20 @@
                     id: 'account-friend-remove-cancel',
                     label: 'Cancel',
                     variant: 'secondary',
-                    onClick: function () { menu.closeModal('cancel'); }
+                    onClick: function () {
+                      menu.closeModal('cancel');
+                    }
                   },
                   {
                     id: 'account-friend-remove-confirm',
                     label: 'Remove',
                     variant: 'danger',
                     onClick: function () {
-                      accountAction(MSG_ID_ACCOUNT_REMOVE, { keyId: contact.keyId }, null, 'Friend removed.').then(function () {
-                        menu.closeModal('removed');
-                      });
+                      accountAction(MSG_ID_ACCOUNT_REMOVE, { keyId: contact.keyId }, null, 'Friend removed.').then(
+                        function () {
+                          menu.closeModal('removed');
+                        }
+                      );
                     }
                   }
                 ]
@@ -2179,7 +2317,9 @@
             id: 'account-friend-close',
             label: 'Close',
             variant: 'primary',
-            onClick: function () { menu.closeModal('close'); }
+            onClick: function () {
+              menu.closeModal('close');
+            }
           }
         ]
       });
@@ -2228,7 +2368,9 @@
                 id: 'id-req-' + targetId,
                 label: 'Add ' + buttonTarget + ' as friend',
                 disabled: Boolean(accountBusy),
-                onClick: function () { addFriendFromMenu(targetId); }
+                onClick: function () {
+                  addFriendFromMenu(targetId);
+                }
               });
             })(rec.id, resolvedName || 'visitor ' + (i + 1));
           }
@@ -2281,7 +2423,10 @@
           id: 'account-guest',
           tone: 'warn',
           text: accountInfo.reason === 'guest' ? 'Guest mode is on.' : 'Account unavailable on this site.',
-          subtitle: accountInfo.reason === 'guest' ? 'Turn it off in the extension to use your account here.' : 'Trust this site in the extension to use your account.'
+          subtitle:
+            accountInfo.reason === 'guest'
+              ? 'Turn it off in the extension to use your account here.'
+              : 'Trust this site in the extension to use your account.'
         });
         buildPeopleItems(items);
         return items;
@@ -2333,7 +2478,7 @@
         type: 'profile-card',
         id: 'account-card',
         name: view && view.name ? view.name : 'Signed in',
-        about: view && view.about ? view.about : (view ? '' : 'Add a name and picture so friends recognise you.'),
+        about: view && view.about ? view.about : view ? '' : 'Add a name and picture so friends recognise you.',
         bannerUrl: view ? view.banner : '',
         pictureUrl: view ? view.picture : '',
         links: view ? view.links : [],
@@ -2349,13 +2494,17 @@
             primary: true,
             weight: 1.5,
             disabled: Boolean(accountBusy),
-            onClick: function (m) { openProfileEditor(m || menu); }
+            onClick: function (m) {
+              openProfileEditor(m || menu);
+            }
           },
           {
             id: 'account-advanced',
             label: 'Advanced',
             variant: 'secondary',
-            onClick: function (m) { openAdvancedModal(m || menu); }
+            onClick: function (m) {
+              openAdvancedModal(m || menu);
+            }
           }
         ]
       });
@@ -2365,7 +2514,7 @@
         items.push({ type: 'heading', text: 'Friend requests' });
         for (let i = 0; i < incoming.length; i++) {
           const req = incoming[i];
-          const who = req.name || ('Visitor ' + shortFingerprint(req.fingerprint));
+          const who = req.name || 'Visitor ' + shortFingerprint(req.fingerprint);
           items.push({
             type: 'text',
             text: req.direction === 'outgoing' ? 'Add ' + who + ' as a friend?' : who + ' wants to be friends',
@@ -2380,7 +2529,12 @@
                 primary: true,
                 disabled: Boolean(accountBusy),
                 onClick: function () {
-                  accountAction(MSG_ID_ACCOUNT_ACCEPT, { keyId: req.keyId, nickname: req.name || '' }, null, 'Friend added.');
+                  accountAction(
+                    MSG_ID_ACCOUNT_ACCEPT,
+                    { keyId: req.keyId, nickname: req.name || '' },
+                    null,
+                    'Friend added.'
+                  );
                 }
               },
               {
@@ -2410,7 +2564,9 @@
             id: 'friend-' + contact.keyId.slice(0, 12),
             label: (contact.nickname || 'Friend') + (here ? ' · Here now' : ''),
             variant: 'ghost',
-            onClick: function (m) { openFriendModal(m || menu, contact); }
+            onClick: function (m) {
+              openFriendModal(m || menu, contact);
+            }
           });
         }
       }

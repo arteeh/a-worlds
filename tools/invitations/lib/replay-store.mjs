@@ -19,7 +19,6 @@ export async function createFileReplayStore(dirPath) {
     const filePath = join(bucketDir, `${hash}.json`);
     let fh;
     try {
-
       fh = await open(filePath, 'wx', 0o600);
     } catch (err) {
       if (err && err.code === 'EEXIST') {
@@ -59,9 +58,7 @@ export async function createFileReplayStore(dirPath) {
           await unlink(fullPath);
           removed += 1;
         }
-      } catch {
-
-      }
+      } catch {}
     }
     return removed;
   }

@@ -84,10 +84,16 @@
   function renderDirectoryHealth(directories, summary) {
     clear(elDirStatus);
     elSummaryBadge.textContent =
-      summary.directoriesOk + '/' + summary.directoriesTotal + ' directories · ' +
-      summary.openable + ' openable · ' +
-      summary.versionMismatch + ' version mismatch · ' +
-      summary.malformed + ' malformed';
+      summary.directoriesOk +
+      '/' +
+      summary.directoriesTotal +
+      ' directories · ' +
+      summary.openable +
+      ' openable · ' +
+      summary.versionMismatch +
+      ' version mismatch · ' +
+      summary.malformed +
+      ' malformed';
     elSummaryBadge.className = 'pill ' + (summary.directoriesOk === summary.directoriesTotal ? 'ok' : 'warn');
 
     if (directories.length === 0) {
@@ -102,8 +108,8 @@
       const title = (dir.directory && dir.directory.name) || dir.sourceUrl || 'Directory';
       top.appendChild(makeEl('h3', 'card-title', title));
 
-      const badgeText = dir.ok ? 'Loaded' : (dir.status === 'version-mismatch' ? 'Version mismatch' : 'Error');
-      const badgeClass = dir.ok ? 'pill ok' : (dir.status === 'version-mismatch' ? 'pill warn' : 'pill bad');
+      const badgeText = dir.ok ? 'Loaded' : dir.status === 'version-mismatch' ? 'Version mismatch' : 'Error';
+      const badgeClass = dir.ok ? 'pill ok' : dir.status === 'version-mismatch' ? 'pill warn' : 'pill bad';
       top.appendChild(makeEl('span', badgeClass, badgeText));
       card.appendChild(top);
 
@@ -115,7 +121,16 @@
       const parts = [];
       if (dir.directory && dir.directory.curator) parts.push('Curator: ' + dir.directory.curator);
       if (dir.directory && dir.directory.directoryVersion) parts.push('Schema v' + dir.directory.directoryVersion);
-      parts.push(dir.stats.total + ' entries (' + dir.stats.valid + ' valid, ' + dir.stats.versionMismatch + ' mismatch, ' + dir.stats.malformed + ' malformed)');
+      parts.push(
+        dir.stats.total +
+          ' entries (' +
+          dir.stats.valid +
+          ' valid, ' +
+          dir.stats.versionMismatch +
+          ' mismatch, ' +
+          dir.stats.malformed +
+          ' malformed)'
+      );
       meta.textContent = parts.join(' · ');
       card.appendChild(meta);
 
@@ -187,7 +202,11 @@
     }
 
     if (listedBy && listedBy.length > 0) {
-      const names = listedBy.map(function (item) { return item.name; }).join(', ');
+      const names = listedBy
+        .map(function (item) {
+          return item.name;
+        })
+        .join(', ');
       card.appendChild(makeEl('p', 'muted', 'Listed in: ' + names));
     } else if (entry.sourceName) {
       card.appendChild(makeEl('p', 'muted', 'From: ' + entry.sourceName));
@@ -230,9 +249,12 @@
 
     if (state.viewMode === 'unique') {
       const openableUnique = result.uniqueSites;
-      const blockedEntries = result.entries.filter(function (e) { return !e.canOpenDirectly; });
+      const blockedEntries = result.entries.filter(function (e) {
+        return !e.canOpenDirectly;
+      });
       elSitesCount.textContent =
-        openableUnique.length + ' unique openable sites' +
+        openableUnique.length +
+        ' unique openable sites' +
         (blockedEntries.length ? ' · ' + blockedEntries.length + ' blocked' : '');
 
       for (let i = 0; i < openableUnique.length; i++) {
@@ -242,7 +264,8 @@
         elSitesGrid.appendChild(renderSiteCard(blockedEntries[b], null));
       }
     } else {
-      elSitesCount.textContent = result.entries.length + ' total entries across ' + result.directories.length + ' directories';
+      elSitesCount.textContent =
+        result.entries.length + ' total entries across ' + result.directories.length + ' directories';
       for (let j = 0; j < result.entries.length; j++) {
         elSitesGrid.appendChild(renderSiteCard(result.entries[j], null));
       }
@@ -255,7 +278,9 @@
 
   function refresh() {
     elSummaryBadge.textContent = 'Loading…';
-    const urls = state.sources.map(function (s) { return s.url; });
+    const urls = state.sources.map(function (s) {
+      return s.url;
+    });
     AW.loadDirectories(urls, {
       baseUrl: window.location.href,
       allowLocalhostSource: isLoopbackPage,

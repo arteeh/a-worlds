@@ -7,7 +7,7 @@ A-Worlds ships **no default public multiplayer deployment and no fixed credentia
 ## Architecture
 
 - **Static world sites** (e.g. `https://hub.example.org` and `https://garden.example.org`): serve HTML, assets, and [`libraries/presence/presence.js`](../../libraries/presence/README.md).
-- **Signalling (`server/signalling/`)**: minimal Node 22 server running `socket.io@4.8.4` and `open-easyrtc@2.1.8` over HTTPS (default port `8443`). It accepts only configured origins, isolates each origin into its own EasyRTC application and room, and issues short-lived HMAC-SHA1 TURN credentials.
+- **Signalling (`server/signalling/`)**: Bun 1.5 AOT-compiled native binary (`bun compile --trim`) running `socket.io@4.8.4` and `open-easyrtc@2.1.8` over HTTPS (default port `8443`). It accepts only configured origins, isolates each origin into its own EasyRTC application and room, and issues short-lived HMAC-SHA1 TURN credentials.
 - **TURN / STUN (`server/turn/`)**: pinned `docker.io/coturn/coturn:4.19.2-r0` container running as `nobody`. It relays WebRTC media/data when direct peer-to-peer NAT traversal fails (symmetric NATs, corporate firewalls, mobile carriers).
 
 ## Prerequisites
@@ -98,14 +98,16 @@ Confirm that `/easyrtc/easyrtc.js` and `/` return `404 not found` (EasyRTC APIs,
 In each site's HTML, point `presence.js` at your signalling URL and matching room name:
 
 Site 1 (`https://hub.example.org`):
+
 ```html
-<meta name="presence-server" content="https://multiplayer.example.org:8443">
+<meta name="presence-server" content="https://multiplayer.example.org:8443" />
 <script src="libraries/presence/presence.js" data-room="hub"></script>
 ```
 
 Site 2 (`https://garden.example.org`):
+
 ```html
-<meta name="presence-server" content="https://multiplayer.example.org:8443">
+<meta name="presence-server" content="https://multiplayer.example.org:8443" />
 <script src="libraries/presence/presence.js" data-room="garden"></script>
 ```
 
@@ -160,14 +162,14 @@ Direct peer-to-peer often succeeds on permissive home networks, hiding a broken 
 
 ## Diagnosis
 
-| Symptom | Likely cause | What to check |
-| --- | --- | --- |
-| Container exits immediately on start | Fail-closed config check | Run `docker compose logs signalling turn`. Look for missing `ALLOWED_ORIGINS`, `TURN_HOST`, `TURN_REALM`, unreadable `/run/secrets/*`, or a secret shorter than 32 characters. |
-| Browser shows CORS / `403` on `/socket.io/` | Origin mismatch or trailing slash | `ALLOWED_ORIGINS` must match `window.location.origin` exactly (scheme, host, port, no path or trailing slash). |
-| Clients connect to signalling but never see each other on separate networks | TURN unreachable, wrong `TURN_EXTERNAL_IP`, or UDP relay ports blocked | Run the forced-relay test above. Check host and cloud firewalls for `3478/udp`, `3478/tcp`, `5349/tcp`, and `TURN_MIN_PORT–TURN_MAX_PORT/udp`. Verify `TURN_EXTERNAL_IP` on NAT VMs. |
-| TURN returns `401 Unauthorized` or `438 Stale Nonce` | Secret mismatch or host clock skew | Confirm both containers mount the exact same `turn.secret` file with no trailing spaces, and verify NTP time sync (`timedatectl status`). |
-| `Permission denied` reading `/run/secrets/*` on Fedora/RHEL/Podman | Host file permissions or SELinux label | Check file mode/ACLs for UID `1000` and `65534`, and set `SECRET_MOUNT_OPTS=ro,z` for dedicated `./secrets` and `./certs` folders. |
-| Need temporary TURN diagnostics | `TURN_LOG_MODE=none` suppresses session logs | Temporarily set `TURN_LOG_MODE=stdout` in `.env`, run `docker compose up -d turn`, inspect `docker compose logs -f turn`, then **immediately revert to `TURN_LOG_MODE=none`** and recreate the container so client IPs are not retained. |
+| Symptom                                                                     | Likely cause                                                           | What to check                                                                                                                                                                                                                            |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Container exits immediately on start                                        | Fail-closed config check                                               | Run `docker compose logs signalling turn`. Look for missing `ALLOWED_ORIGINS`, `TURN_HOST`, `TURN_REALM`, unreadable `/run/secrets/*`, or a secret shorter than 32 characters.                                                           |
+| Browser shows CORS / `403` on `/socket.io/`                                 | Origin mismatch or trailing slash                                      | `ALLOWED_ORIGINS` must match `window.location.origin` exactly (scheme, host, port, no path or trailing slash).                                                                                                                           |
+| Clients connect to signalling but never see each other on separate networks | TURN unreachable, wrong `TURN_EXTERNAL_IP`, or UDP relay ports blocked | Run the forced-relay test above. Check host and cloud firewalls for `3478/udp`, `3478/tcp`, `5349/tcp`, and `TURN_MIN_PORT–TURN_MAX_PORT/udp`. Verify `TURN_EXTERNAL_IP` on NAT VMs.                                                     |
+| TURN returns `401 Unauthorized` or `438 Stale Nonce`                        | Secret mismatch or host clock skew                                     | Confirm both containers mount the exact same `turn.secret` file with no trailing spaces, and verify NTP time sync (`timedatectl status`).                                                                                                |
+| `Permission denied` reading `/run/secrets/*` on Fedora/RHEL/Podman          | Host file permissions or SELinux label                                 | Check file mode/ACLs for UID `1000` and `65534`, and set `SECRET_MOUNT_OPTS=ro,z` for dedicated `./secrets` and `./certs` folders.                                                                                                       |
+| Need temporary TURN diagnostics                                             | `TURN_LOG_MODE=none` suppresses session logs                           | Temporarily set `TURN_LOG_MODE=stdout` in `.env`, run `docker compose up -d turn`, inspect `docker compose logs -f turn`, then **immediately revert to `TURN_LOG_MODE=none`** and recreate the container so client IPs are not retained. |
 
 ## Upgrades and rotation
 
@@ -177,7 +179,8 @@ Direct peer-to-peer often succeeds on permissive home networks, hiding a broken 
 2. **Pin coturn tags**: `server/turn/Containerfile` pins `docker.io/coturn/coturn:4.19.2-r0`. Before upgrading coturn, test `server/turn/start-turn.sh` against the new tag in a local loopback container to confirm flag compatibility (note: coturn `4.19.2-r0` does not accept `--no-dtls` or `--no-cli`, and requires `NET_BIND_SERVICE` when running as `nobody`).
 3. **Rebuild and verify**:
    ```bash
-   npm run lint
+   bun fmt --check
+   bun lint
    cd server
    docker compose build --pull
    docker compose up -d

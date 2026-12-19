@@ -14,21 +14,21 @@ Standalone permissioned site-to-client protocol adapter (`window.AWorldsClient`)
 ```html
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
-  <script src="./libraries/controls/controls.js"></script>
-  <script src="./libraries/avatar/avatar.js"></script>
-  <script src="./libraries/menu/menu.js"></script>
-  <script src="./libraries/client/client.js"></script>
-</head>
-<body>
-  <a-scene aw-menu>
-    <a-entity id="rig" aw-controls aw-avatar>
-      <a-camera id="camera" position="0 1.6 0" wasd-controls="enabled: false"></a-camera>
-    </a-entity>
-  </a-scene>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <script src="./libraries/controls/controls.js"></script>
+    <script src="./libraries/avatar/avatar.js"></script>
+    <script src="./libraries/menu/menu.js"></script>
+    <script src="./libraries/client/client.js"></script>
+  </head>
+  <body>
+    <a-scene aw-menu>
+      <a-entity id="rig" aw-controls aw-avatar>
+        <a-camera id="camera" position="0 1.6 0" wasd-controls="enabled: false"></a-camera>
+      </a-entity>
+    </a-scene>
+  </body>
 </html>
 ```
 
@@ -111,20 +111,20 @@ On trusted origins, after a real user interaction (`pointerdown`, `mousedown`, `
 
 All fields in `selection` are optional (partial fields supported). Unknown top-level or nested keys (such as private keys, contacts, or history) are stripped and never stored or emitted.
 
-| Field | Rule |
-| --- | --- |
-| `avatars` | Ordered fallback list (up to 16 entries) of validated binary GLB/VRM avatars transferred in 3 MiB IPC chunks with no central byte cap, 64-hex `sha256`, and sanitized label `name` (`<= 48` chars, path stripped, no control chars). Remote HTTPS avatar URLs are rejected. |
-| `preferences.speed` | Finite number in `[1, 5]`. |
-| `preferences.snapAngle` | Exact number `15`, `30`, or `45`. |
-| `preferences.listenEnabled` | Boolean. |
-| `preferences.portalAudience` | One of `'only-me'`, `'friends'`, `'anyone-here'`. |
-| `preferences.showPortals` | Boolean (default `true`). |
-| `preferences.personalSpaceEnabled` | Boolean (default `true`). |
-| `preferences.avatarFilter` | One of `'all'`, `'fallback'`, `'hidden'` (default `'all'`). |
-| `preferences.graphicsQuality` | One of `'low'`, `'medium'`, `'high'`, `'ultra'` (optional; defaults to hardware auto-detection until chosen). |
-| `savedSites` | Array of up to 128 `{ id, name, url }` entries with valid `https://` URLs and no credentials. |
-| `destination.name` | Trimmed string, `1–48` chars, no ASCII control chars. |
-| `destination.url` | Valid `https://` URL, max 2048 chars, no credentials, no ASCII control chars. |
+| Field                              | Rule                                                                                                                                                                                                                                                                        |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `avatars`                          | Ordered fallback list (up to 16 entries) of validated binary GLB/VRM avatars transferred in 3 MiB IPC chunks with no central byte cap, 64-hex `sha256`, and sanitized label `name` (`<= 48` chars, path stripped, no control chars). Remote HTTPS avatar URLs are rejected. |
+| `preferences.speed`                | Finite number in `[1, 5]`.                                                                                                                                                                                                                                                  |
+| `preferences.snapAngle`            | Exact number `15`, `30`, or `45`.                                                                                                                                                                                                                                           |
+| `preferences.listenEnabled`        | Boolean.                                                                                                                                                                                                                                                                    |
+| `preferences.portalAudience`       | One of `'only-me'`, `'friends'`, `'anyone-here'`.                                                                                                                                                                                                                           |
+| `preferences.showPortals`          | Boolean (default `true`).                                                                                                                                                                                                                                                   |
+| `preferences.personalSpaceEnabled` | Boolean (default `true`).                                                                                                                                                                                                                                                   |
+| `preferences.avatarFilter`         | One of `'all'`, `'fallback'`, `'hidden'` (default `'all'`).                                                                                                                                                                                                                 |
+| `preferences.graphicsQuality`      | One of `'low'`, `'medium'`, `'high'`, `'ultra'` (optional; defaults to hardware auto-detection until chosen).                                                                                                                                                               |
+| `savedSites`                       | Array of up to 128 `{ id, name, url }` entries with valid `https://` URLs and no credentials.                                                                                                                                                                               |
+| `destination.name`                 | Trimmed string, `1–48` chars, no ASCII control chars.                                                                                                                                                                                                                       |
+| `destination.url`                  | Valid `https://` URL, max 2048 chars, no credentials, no ASCII control chars.                                                                                                                                                                                               |
 
 Only a single `destination` object `{ name, url }` is accepted per selection (arrays are rejected).
 
@@ -155,27 +155,27 @@ Loading `client.js` never locks visitors out of a world, but it does determine w
 
 ## Site API (`window.AWorldsClient`)
 
-| Member | Description |
-| --- | --- |
-| `version` | Protocol version (`1`). |
-| `capabilities` | Frozen array `['avatar', 'preferences', 'savedSites', 'destination']`. |
-| `request(options?)` | Sends a new `aw-client:request` with a fresh nonce. Optional `{ capabilities, timeoutMs }`. Returns `{ sent, nonce, capabilities, reason? }`. |
-| `mutate(action, payload)` | Sends a gesture-guarded `aw-client:mutate` request on trusted origins. |
-| `addAvatar({ data, sha256, name, stats })` | Uploads a validated local GLB/VRM binary in chunks to A-Worlds Helper IndexedDB, appends it to the ordered fallback list, and syncs across trusted tabs. |
-| `DEFAULT_MAX_PEER_AVATAR_BYTES` | Default viewer limit for other people's avatars: `100 MiB` (`104857600`). |
+| Member                                              | Description                                                                                                                                                                                                                                                                               |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`                                           | Protocol version (`1`).                                                                                                                                                                                                                                                                   |
+| `capabilities`                                      | Frozen array `['avatar', 'preferences', 'savedSites', 'destination']`.                                                                                                                                                                                                                    |
+| `request(options?)`                                 | Sends a new `aw-client:request` with a fresh nonce. Optional `{ capabilities, timeoutMs }`. Returns `{ sent, nonce, capabilities, reason? }`.                                                                                                                                             |
+| `mutate(action, payload)`                           | Sends a gesture-guarded `aw-client:mutate` request on trusted origins.                                                                                                                                                                                                                    |
+| `addAvatar({ data, sha256, name, stats })`          | Uploads a validated local GLB/VRM binary in chunks to A-Worlds Helper IndexedDB, appends it to the ordered fallback list, and syncs across trusted tabs.                                                                                                                                  |
+| `DEFAULT_MAX_PEER_AVATAR_BYTES`                     | Default viewer limit for other people's avatars: `100 MiB` (`104857600`).                                                                                                                                                                                                                 |
 | `addAvatarUrl({ url, sha256, bytes, name, stats })` | Appends metadata for a public `https://` hosted GLB/VRM avatar to the end of the ordered list (or updates an existing entry with the same URL or checksum in place) without writing binary bytes to IndexedDB, and syncs across trusted tabs. It never moves an avatar into `#1 Primary`. |
-| `removeAvatar(sha256)` | Removes an avatar from the fallback list and deletes its binary from IndexedDB. |
-| `reorderAvatars(orderHashes)` | Updates the fallback priority order across trusted tabs. |
-| `clearAvatars()` / `clearAvatar()` | Clears all stored avatars, resets to guest, and notifies all trusted tabs. |
-| `getAvatarList()` / `getAvatarData()` | Returns the ordered list of synced avatars (or the `#1` primary avatar record). |
-| `updatePreferences(patch)` | Updates movement/voice/portal preferences (extension-synced when trusted, `localStorage` fallback when guest). |
-| `saveSite(url, name)` / `removeSite(target)` | Adds or removes a synced saved site on trusted origins. |
-| `isTrusted()` | Returns `true` when connected to A-Worlds Helper on a trusted origin (`status === 'ok'`). |
-| `apply(selection, options?)` | Validates and applies a manual selection using the exact same `selection` shape. Merges partial fields by default; pass `{ replace: true }` to replace the full selection and restore omitted fields. |
-| `reset()` | Clears active client overrides, revokes active avatar `blob:` URL, restores guest avatar and original overridden `aw-controls` preferences, drops pending unapplied destinations. |
-| `getState()` | Returns a defensive snapshot `{ version, status, source, trusted, revision, capabilities, selection, pendingDestination }`. |
-| `sync()` | Re-scans the DOM and applies active state to any newly initialized `aw-*` components. |
-| `validateSelection(selection, capabilities?)` | Pure validation helper returning `{ ok, selection, rejected }`. |
-| `destroy()` | Removes listeners, disconnects DOM observers, revokes active `blob:` URL, and clears pending timers. |
+| `removeAvatar(sha256)`                              | Removes an avatar from the fallback list and deletes its binary from IndexedDB.                                                                                                                                                                                                           |
+| `reorderAvatars(orderHashes)`                       | Updates the fallback priority order across trusted tabs.                                                                                                                                                                                                                                  |
+| `clearAvatars()` / `clearAvatar()`                  | Clears all stored avatars, resets to guest, and notifies all trusted tabs.                                                                                                                                                                                                                |
+| `getAvatarList()` / `getAvatarData()`               | Returns the ordered list of synced avatars (or the `#1` primary avatar record).                                                                                                                                                                                                           |
+| `updatePreferences(patch)`                          | Updates movement/voice/portal preferences (extension-synced when trusted, `localStorage` fallback when guest).                                                                                                                                                                            |
+| `saveSite(url, name)` / `removeSite(target)`        | Adds or removes a synced saved site on trusted origins.                                                                                                                                                                                                                                   |
+| `isTrusted()`                                       | Returns `true` when connected to A-Worlds Helper on a trusted origin (`status === 'ok'`).                                                                                                                                                                                                 |
+| `apply(selection, options?)`                        | Validates and applies a manual selection using the exact same `selection` shape. Merges partial fields by default; pass `{ replace: true }` to replace the full selection and restore omitted fields.                                                                                     |
+| `reset()`                                           | Clears active client overrides, revokes active avatar `blob:` URL, restores guest avatar and original overridden `aw-controls` preferences, drops pending unapplied destinations.                                                                                                         |
+| `getState()`                                        | Returns a defensive snapshot `{ version, status, source, trusted, revision, capabilities, selection, pendingDestination }`.                                                                                                                                                               |
+| `sync()`                                            | Re-scans the DOM and applies active state to any newly initialized `aw-*` components.                                                                                                                                                                                                     |
+| `validateSelection(selection, capabilities?)`       | Pure validation helper returning `{ ok, selection, rejected }`.                                                                                                                                                                                                                           |
+| `destroy()`                                         | Removes listeners, disconnects DOM observers, revokes active `blob:` URL, and clears pending timers.                                                                                                                                                                                      |
 
 State transitions dispatch `aw-client-change` (`CustomEvent` with `detail` equal to `getState()`) on `window` and (if present) on `<a-scene>`.

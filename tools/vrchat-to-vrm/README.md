@@ -36,5 +36,5 @@ Then visit `http://localhost:8080/tools/vrchat-to-vrm/`.
 
 ## Blender & Unity Creator Notes
 
-- Creators working directly from `.blend` files can also export VRM 1.0 straight from Blender using the official **VRM Add-on for Blender** (by `saturday06`, via *Edit -> Preferences -> Get Extensions -> "VRM"*).
+- Creators working directly from `.blend` files can also export VRM 1.0 straight from Blender using the official **VRM Add-on for Blender** (by `saturday06`, via _Edit -> Preferences -> Get Extensions -> "VRM"_).
 - For Unity / UniVRM export workflows, see [`../../docs/guides/avatar-vrm.md`](../../docs/guides/avatar-vrm.md).

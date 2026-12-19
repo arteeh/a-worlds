@@ -22,8 +22,10 @@
   const VR_PROBE_TIMEOUT_MS = 6000;
   const VR_PROBE_UNKNOWN_TTL_MS = 300000;
   const VR_PROBE_CACHE_LIMIT = 48;
-  const NON_VR_WARNING_TEXT = "This is a regular website, not a VR site. Entering will leave VR and you won't have access to the menu until you visit a VR site again.";
-  const UNKNOWN_VR_WARNING_TEXT = "This site may not support VR. Entering may leave VR and you won't have access to the menu until you visit a VR site again.";
+  const NON_VR_WARNING_TEXT =
+    "This is a regular website, not a VR site. Entering will leave VR and you won't have access to the menu until you visit a VR site again.";
+  const UNKNOWN_VR_WARNING_TEXT =
+    "This site may not support VR. Entering may leave VR and you won't have access to the menu until you visit a VR site again.";
   let EMPTY_PREVIEW_TEXTURE = null;
   const CONTROL_CHARS_RE = /[\p{Cc}]/u;
   const WHITESPACE_RE = /\s/;
@@ -44,7 +46,7 @@
   const PORTAL_CENTER_Y = PORTAL_RY + PORTAL_GROUND_CLEARANCE;
   const PORTAL_NAMEPLATE_Y = 2.84;
   const PORTAL_NAMEPLATE_SELECTED_Y = 3.06;
-  const PORTAL_ACTION_BAR_Y = 2.80;
+  const PORTAL_ACTION_BAR_Y = 2.8;
   const PORTAL_GLB_PATH = '/portal.glb';
   const PORTAL_GLB_TIMEOUT_MS = 8000;
   const PORTAL_GLB_MISSING_TTL_MS = 300000;
@@ -471,11 +473,7 @@
     if (!Number.isFinite(n) || clean.length !== 6) {
       n = 0x5ef5cf;
     }
-    return new THREE.Vector3(
-      ((n >> 16) & 255) / 255,
-      ((n >> 8) & 255) / 255,
-      (n & 255) / 255
-    );
+    return new THREE.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
   }
 
   function hslToHex(h, s, l) {
@@ -630,7 +628,10 @@
     if (typeof rawTitle !== 'string') {
       return fallback || 'Portal';
     }
-    let cleaned = rawTitle.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    let cleaned = rawTitle
+      .replace(/[\p{Cc}]+/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
     if (!cleaned) {
       return fallback || 'Portal';
     }
@@ -642,7 +643,10 @@
 
   function sanitizeSubtitle(rawSubtitle) {
     if (typeof rawSubtitle !== 'string') return '';
-    let cleaned = rawSubtitle.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    let cleaned = rawSubtitle
+      .replace(/[\p{Cc}]+/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
     if (!cleaned) return '';
     if (cleaned.length > MAX_SUBTITLE_LENGTH) {
       cleaned = cleaned.slice(0, MAX_SUBTITLE_LENGTH - 1).trim() + '\u2026';
@@ -652,7 +656,10 @@
 
   function sanitizeName(rawName) {
     if (typeof rawName !== 'string') return '';
-    let cleaned = rawName.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    let cleaned = rawName
+      .replace(/[\p{Cc}]+/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
     if (!cleaned) return '';
     if (cleaned.length > MAX_NAME_LENGTH) {
       cleaned = cleaned.slice(0, MAX_NAME_LENGTH).trim();
@@ -722,7 +729,10 @@
     if (typeof rawOwner !== 'string') {
       return fb;
     }
-    let cleaned = rawOwner.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    let cleaned = rawOwner
+      .replace(/[\p{Cc}]+/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
     if (!cleaned) {
       return fb;
     }
@@ -761,7 +771,7 @@
     if (!raw) {
       const origin = (portal.origin || '').replace(/^https?:\/\//i, '');
       const dp = portal.displayPath || '/';
-      raw = (!dp || dp === '/') ? origin : origin + dp;
+      raw = !dp || dp === '/' ? origin : origin + dp;
     }
     if (raw.length > 56) {
       return raw.slice(0, 53) + '...';
@@ -771,7 +781,10 @@
 
   function isDefaultPortalTitle(rawTitle, urlCheck) {
     if (typeof rawTitle !== 'string') return true;
-    const clean = rawTitle.replace(/[\p{Cc}]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    const clean = rawTitle
+      .replace(/[\p{Cc}]+/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
     if (!clean) return true;
     const lower = clean.toLowerCase();
     if (lower === 'portal') return true;
@@ -780,9 +793,17 @@
     const origin = (urlCheck.origin || '').toLowerCase();
     const full = (urlCheck.url || '').toLowerCase();
     const fullNoSlash = full.replace(/\/+$/, '');
-    const hostPath = host + ((urlCheck.displayPath && urlCheck.displayPath !== '/') ? urlCheck.displayPath.toLowerCase() : '');
+    const hostPath =
+      host + (urlCheck.displayPath && urlCheck.displayPath !== '/' ? urlCheck.displayPath.toLowerCase() : '');
     const displayUrl = formatPortalDisplayUrl(urlCheck).toLowerCase();
-    return lower === host || lower === origin || lower === full || lower === fullNoSlash || lower === hostPath || (displayUrl && lower === displayUrl);
+    return (
+      lower === host ||
+      lower === origin ||
+      lower === full ||
+      lower === fullNoSlash ||
+      lower === hostPath ||
+      (displayUrl && lower === displayUrl)
+    );
   }
 
   function decodeHtmlEntities(str) {
@@ -800,9 +821,7 @@
     };
     return str.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, function (match, body) {
       if (body[0] === '#') {
-        const code = body[1] === 'x' || body[1] === 'X'
-          ? parseInt(body.slice(2), 16)
-          : parseInt(body.slice(1), 10);
+        const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
         if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) {
           try {
             return String.fromCodePoint(code);
@@ -838,16 +857,21 @@
     }
     if (
       allowAnyoneHere === true &&
-      (normalized === 'anyone-here' || normalized === 'anyone_here' || normalized === 'anyone here' || normalized === 'anyone' || normalized === 'room')
+      (normalized === 'anyone-here' ||
+        normalized === 'anyone_here' ||
+        normalized === 'anyone here' ||
+        normalized === 'anyone' ||
+        normalized === 'room')
     ) {
       return { ok: true, audience: 'anyone-here', label: 'Anyone here' };
     }
     return {
       ok: false,
       code: 'unsupported-audience',
-      message: allowAnyoneHere === true
-        ? 'Only "Only me" and "Anyone here" audiences are supported; Friends requires verified delivery.'
-        : 'Only "Only me" personal portals are supported without a room or identity adapter.'
+      message:
+        allowAnyoneHere === true
+          ? 'Only "Only me" and "Anyone here" audiences are supported; Friends requires verified delivery.'
+          : 'Only "Only me" personal portals are supported without a room or identity adapter.'
     };
   }
 
@@ -1002,7 +1026,7 @@
     if (!data.isStatic && data.expiringSoon && data.countdown) {
       subline = subline + ' \u00b7 ' + data.countdown;
     }
-    ctx.fillStyle = !data.isStatic && data.expiringSoon ? '#ffc175' : (data.accent || '#a4ffe8');
+    ctx.fillStyle = !data.isStatic && data.expiringSoon ? '#ffc175' : data.accent || '#a4ffe8';
     ctx.fillText(truncateText(ctx, subline, boxW - 56), w * 0.5, padY + boxH * 0.71);
   }
 
@@ -1172,8 +1196,16 @@
   function disposeMaterialTextures(mat) {
     if (!mat) return;
     const keys = [
-      'map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap',
-      'aoMap', 'alphaMap', 'bumpMap', 'lightMap', 'envMap'
+      'map',
+      'emissiveMap',
+      'normalMap',
+      'roughnessMap',
+      'metalnessMap',
+      'aoMap',
+      'alphaMap',
+      'bumpMap',
+      'lightMap',
+      'envMap'
     ];
     for (let i = 0; i < keys.length; i++) {
       const tex = mat[keys[i]];
@@ -1201,7 +1233,9 @@
         }
       }
     });
-    geometries.forEach(function (g) { g.dispose(); });
+    geometries.forEach(function (g) {
+      g.dispose();
+    });
     materials.forEach(function (m) {
       if (disposeTextures) disposeMaterialTextures(m);
       if (typeof m.dispose === 'function') m.dispose();
@@ -1247,10 +1281,7 @@
       depthWrite: false,
       side: THREE.DoubleSide
     });
-    const interiorMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(PORTAL_WIDTH, PORTAL_HEIGHT),
-      interiorMat
-    );
+    const interiorMesh = new THREE.Mesh(new THREE.PlaneGeometry(PORTAL_WIDTH, PORTAL_HEIGHT), interiorMat);
     interiorMesh.position.set(0, PORTAL_CENTER_Y, 0);
     interiorMesh.renderOrder = 1;
     group.add(interiorMesh);
@@ -1287,11 +1318,7 @@
     const segs = 72;
     for (let i = 0; i < segs; i++) {
       const a = (i / segs) * Math.PI * 2;
-      ellipsePoints.push(new THREE.Vector3(
-        Math.cos(a) * PORTAL_RX,
-        PORTAL_CENTER_Y + Math.sin(a) * PORTAL_RY,
-        0
-      ));
+      ellipsePoints.push(new THREE.Vector3(Math.cos(a) * PORTAL_RX, PORTAL_CENTER_Y + Math.sin(a) * PORTAL_RY, 0));
     }
     const ovalCurve = new THREE.CatmullRomCurve3(ellipsePoints, true);
     const tubeGeo = new THREE.TubeGeometry(ovalCurve, 84, 0.024, 10, true);
@@ -1359,11 +1386,9 @@
       const isRising = i >= 60;
       phases[i] = isRising ? nextRand() : nextRand() * Math.PI * 2;
       const dir = nextRand() < 0.5 ? 1 : -1;
-      speeds[i] = isRising
-        ? (0.55 + nextRand() * 0.85)
-        : dir * (0.28 + nextRand() * 0.58);
+      speeds[i] = isRising ? 0.55 + nextRand() * 0.85 : dir * (0.28 + nextRand() * 0.58);
       offsets[i] = (nextRand() - 0.35) * 0.14;
-      sizes[i] = isRising ? (0.04 + nextRand() * 0.065) : (0.045 + nextRand() * 0.085);
+      sizes[i] = isRising ? 0.04 + nextRand() * 0.065 : 0.045 + nextRand() * 0.085;
       mixes[i] = nextRand();
       modes[i] = isRising ? 1 : 0;
     }
@@ -1470,8 +1495,8 @@
 
     const arrowShape = new THREE.Shape();
     arrowShape.moveTo(0, 0.62);
-    arrowShape.lineTo(-0.16, 0.40);
-    arrowShape.lineTo(0.16, 0.40);
+    arrowShape.lineTo(-0.16, 0.4);
+    arrowShape.lineTo(0.16, 0.4);
     arrowShape.closePath();
     const arrowGeo = new THREE.ShapeGeometry(arrowShape);
     const arrowMat = new THREE.MeshBasicMaterial({
@@ -1641,7 +1666,9 @@
       };
 
       this._onEnterVR = function () {
-        if (self._controllerListeners.length === 0) { self._bindControllers(); }
+        if (self._controllerListeners.length === 0) {
+          self._bindControllers();
+        }
         self._updateHudVisibility();
         if (self._placing && self._preview) {
           self._updatePreviewVisuals();
@@ -1691,7 +1718,9 @@
     remove: function () {
       this._destroyed = true;
       this._activeFetches.forEach(function (ctrl) {
-        try { ctrl.abort(); } catch {}
+        try {
+          ctrl.abort();
+        } catch {}
       });
       this._activeFetches.clear();
 
@@ -1753,7 +1782,12 @@
         this._overlayRoot.parentNode.removeChild(this._overlayRoot);
       }
       this._overlayRoot = null;
-      if (this._styleEl && this._styleEl.parentNode && typeof document !== 'undefined' && !document.querySelector('[data-aw-portals-ui]')) {
+      if (
+        this._styleEl &&
+        this._styleEl.parentNode &&
+        typeof document !== 'undefined' &&
+        !document.querySelector('[data-aw-portals-ui]')
+      ) {
         this._styleEl.parentNode.removeChild(this._styleEl);
       }
       this._styleEl = null;
@@ -1855,8 +1889,12 @@
       const opts = options || {};
       if (
         !point ||
-        !Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z) ||
-        Math.abs(point.x) > MAX_REMOTE_COORD || Math.abs(point.y) > MAX_REMOTE_COORD || Math.abs(point.z) > MAX_REMOTE_COORD
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y) ||
+        !Number.isFinite(point.z) ||
+        Math.abs(point.x) > MAX_REMOTE_COORD ||
+        Math.abs(point.y) > MAX_REMOTE_COORD ||
+        Math.abs(point.z) > MAX_REMOTE_COORD
       ) {
         return { valid: false, reason: 'invalid-point', message: REASON_MESSAGES['invalid-point'] };
       }
@@ -1865,9 +1903,10 @@
       if (typeof this.groundHeight === 'function') {
         let sampledY;
         try {
-          sampledY = this.groundHeight.length <= 1
-            ? this.groundHeight({ x: point.x, y: point.y, z: point.z })
-            : this.groundHeight(point.x, point.z);
+          sampledY =
+            this.groundHeight.length <= 1
+              ? this.groundHeight({ x: point.x, y: point.y, z: point.z })
+              : this.groundHeight(point.x, point.z);
         } catch {
           sampledY = NaN;
         }
@@ -1948,7 +1987,8 @@
         allowAnyoneHere: Boolean(adapter.allowAnyoneHere),
         canConfirm: typeof adapter.canConfirm === 'function' ? adapter.canConfirm : null,
         allowFriends: adapter.allowFriends === true,
-        resolveDefaultAudience: typeof adapter.resolveDefaultAudience === 'function' ? adapter.resolveDefaultAudience : null
+        resolveDefaultAudience:
+          typeof adapter.resolveDefaultAudience === 'function' ? adapter.resolveDefaultAudience : null
       };
     },
 
@@ -2128,9 +2168,10 @@
         return { ok: false, code: 'invalid-owner', message: 'Remote portal ownerId is required.' };
       }
       const ownerId = opts.ownerId.trim();
-      const remoteKey = typeof opts.remoteKey === 'string' && opts.remoteKey.trim()
-        ? opts.remoteKey.trim()
-        : (ownerId + ':' + String(opts.remoteId || ''));
+      const remoteKey =
+        typeof opts.remoteKey === 'string' && opts.remoteKey.trim()
+          ? opts.remoteKey.trim()
+          : ownerId + ':' + String(opts.remoteId || '');
       if (!remoteKey || remoteKey === ownerId + ':') {
         return { ok: false, code: 'invalid-key', message: 'Remote portal identifier is required.' };
       }
@@ -2158,9 +2199,7 @@
 
       const title = sanitizeTitle(opts.title, urlCheck.hostname);
       const autoTitle = isDefaultPortalTitle(opts.title, urlCheck);
-      const ownerLabel = isPeerIdOwnerLabel(opts.ownerLabel, ownerId)
-        ? ''
-        : sanitizeOwnerLabel(opts.ownerLabel, '');
+      const ownerLabel = isPeerIdOwnerLabel(opts.ownerLabel, ownerId) ? '' : sanitizeOwnerLabel(opts.ownerLabel, '');
       const now = Date.now();
       const existingId = this._remoteKeyToId.get(remoteKey);
       const existing = existingId ? this._portals.get(existingId) : null;
@@ -2192,8 +2231,11 @@
           existing.zHistory.length = 0;
         }
         if (existing.el) {
-          existing.el.setAttribute('position', existing.position.x + ' ' + existing.position.y + ' ' + existing.position.z);
-          existing.el.setAttribute('rotation', '0 ' + (existing.rotationY * RAD2DEG) + ' 0');
+          existing.el.setAttribute(
+            'position',
+            existing.position.x + ' ' + existing.position.y + ' ' + existing.position.z
+          );
+          existing.el.setAttribute('rotation', '0 ' + existing.rotationY * RAD2DEG + ' 0');
         }
         if (opts.vr !== undefined) {
           existing.vr = normalizeVrOption(opts.vr);
@@ -2355,7 +2397,12 @@
           }
         }
       }
-      if (opts.position && Number.isFinite(opts.position.x) && Number.isFinite(opts.position.y) && Number.isFinite(opts.position.z)) {
+      if (
+        opts.position &&
+        Number.isFinite(opts.position.x) &&
+        Number.isFinite(opts.position.y) &&
+        Number.isFinite(opts.position.z)
+      ) {
         const moved = distXZ(portal.position, opts.position) > 0.25;
         portal.position = { x: opts.position.x, y: opts.position.y, z: opts.position.z };
         if (portal.el) {
@@ -2373,7 +2420,7 @@
       if (Number.isFinite(opts.rotationY)) {
         portal.rotationY = opts.rotationY;
         if (portal.el) {
-          portal.el.setAttribute('rotation', '0 ' + (portal.rotationY * RAD2DEG) + ' 0');
+          portal.el.setAttribute('rotation', '0 ' + portal.rotationY * RAD2DEG + ' 0');
         }
       }
       if (opts.color !== undefined) {
@@ -2574,8 +2621,11 @@
         return null;
       }
 
-      if (state.audience !== 'only-me' && (!this._audienceAdapter ||
-          (this._audienceAdapter.canConfirm && !this._audienceAdapter.canConfirm(state.audience)))) {
+      if (
+        state.audience !== 'only-me' &&
+        (!this._audienceAdapter ||
+          (this._audienceAdapter.canConfirm && !this._audienceAdapter.canConfirm(state.audience)))
+      ) {
         state.audience = 'only-me';
         state.audienceLabel = 'Only me';
       }
@@ -2728,7 +2778,11 @@
 
       const allowed = this.el.dispatchEvent(enterEvt);
       if (!allowed) {
-        this._handleNavigationBlocked(portal, 'prevented', 'Navigation was cancelled by the site. Use the direct link below if you still want to visit.');
+        this._handleNavigationBlocked(
+          portal,
+          'prevented',
+          'Navigation was cancelled by the site. Use the direct link below if you still want to visit.'
+        );
         return Promise.resolve({ ok: false, blocked: true, reason: 'prevented' });
       }
 
@@ -2745,12 +2799,20 @@
         try {
           result = self.navigate(portal.url, snap);
         } catch {
-          self._handleNavigationBlocked(portal, 'error', 'Browser blocked automatic navigation. Use the link below to open the destination directly.');
+          self._handleNavigationBlocked(
+            portal,
+            'error',
+            'Browser blocked automatic navigation. Use the link below to open the destination directly.'
+          );
           return { ok: false, blocked: true, reason: 'error' };
         }
 
         if (result === false) {
-          self._handleNavigationBlocked(portal, 'blocked', 'Navigation was blocked. Use the link below to open the destination directly.');
+          self._handleNavigationBlocked(
+            portal,
+            'blocked',
+            'Navigation was blocked. Use the link below to open the destination directly.'
+          );
           return { ok: false, blocked: true, reason: 'blocked' };
         }
 
@@ -2967,7 +3029,11 @@
       this._placing.aimValid = aimValid !== false;
       if (this._placing.aimValid && typeof this.groundHeight === 'function') {
         let height;
-        try { height = this.groundHeight(this._placing.point); } catch { height = null; }
+        try {
+          height = this.groundHeight(this._placing.point);
+        } catch {
+          height = null;
+        }
         if (Number.isFinite(height)) this._placing.point.y = height;
         else this._placing.aimValid = false;
       }
@@ -2982,7 +3048,11 @@
 
       this._syncPreviewTransform();
 
-      if (prevValid !== validation.valid || prevReason !== validation.reason || prevAimValid !== this._placing.aimValid) {
+      if (
+        prevValid !== validation.valid ||
+        prevReason !== validation.reason ||
+        prevAimValid !== this._placing.aimValid
+      ) {
         this._updatePreviewVisuals();
         this._renderPlacementHud();
       }
@@ -2997,7 +3067,7 @@
       this._placing.rotationY = faceYaw + this._placing.yawOffset;
 
       this._preview.rootEl.setAttribute('position', p.x + ' ' + p.y + ' ' + p.z);
-      this._preview.rootEl.setAttribute('rotation', '0 ' + (this._placing.rotationY * RAD2DEG) + ' 0');
+      this._preview.rootEl.setAttribute('rotation', '0 ' + this._placing.rotationY * RAD2DEG + ' 0');
     },
 
     _buildPreviewEntity: function () {
@@ -3074,7 +3144,7 @@
       if (!this._preview || !this._placing) return;
       const valid = Boolean(this._placing.validation && this._placing.validation.valid);
       const isShared = this._placing.audience !== 'only-me';
-      const hex = !valid ? COLOR_INVALID : (isShared ? COLOR_SHARED : COLOR_VALID);
+      const hex = !valid ? COLOR_INVALID : isShared ? COLOR_SHARED : COLOR_VALID;
       const rgb = hexToVec3(hex);
 
       const ghost = this._preview.ghost;
@@ -3090,7 +3160,10 @@
           drawPreviewReasonPill(this._preview.reasonTex.ctx, 640, 112, this._placing.validation.message);
           this._preview.reasonTex.texture.needsUpdate = true;
           this._preview.reasonEl.setAttribute('visible', 'true');
-          this._preview.reasonEl.setAttribute('position', this._isInVR() ? ('0 ' + (PORTAL_NAMEPLATE_SELECTED_Y - 0.02) + ' 0') : ('0 ' + PORTAL_NAMEPLATE_Y + ' 0'));
+          this._preview.reasonEl.setAttribute(
+            'position',
+            this._isInVR() ? '0 ' + (PORTAL_NAMEPLATE_SELECTED_Y - 0.02) + ' 0' : '0 ' + PORTAL_NAMEPLATE_Y + ' 0'
+          );
         } else {
           this._preview.reasonEl.setAttribute('visible', 'false');
         }
@@ -3185,7 +3258,9 @@
 
         const timer = setTimeout(function () {
           if (controller) {
-            try { controller.abort(); } catch {}
+            try {
+              controller.abort();
+            } catch {}
           }
           finish(null);
         }, PORTAL_GLB_TIMEOUT_MS);
@@ -3193,57 +3268,60 @@
         const fetchOpts = { mode: 'cors', credentials: 'omit' };
         if (controller) fetchOpts.signal = controller.signal;
 
-        fetch(glbUrl, fetchOpts).then(function (res) {
-          if (!res || !res.ok) {
-            finish(null);
-            return null;
-          }
-          return res.arrayBuffer();
-        }).then(function (buffer) {
-          if (!buffer || buffer.byteLength < 12 || self._destroyed || !self._gltfLoader) {
-            finish(null);
-            return;
-          }
-          const view = new DataView(buffer);
-          const magic = view.getUint32(0, true);
-          const firstByte = view.getUint8(0);
-          if (magic !== 0x46546c67 && firstByte !== 0x7b) {
-            finish(null);
-            return;
-          }
-          let basePath;
-          try {
-            basePath = new URL('./', glbUrl).href;
-          } catch {
-            basePath = '';
-          }
-          self._gltfLoader.parse(
-            buffer,
-            basePath,
-            function (gltf) {
-              const sceneRoot = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
-              if (!sceneRoot) {
-                finish(null);
-                return;
-              }
-              let hasRenderable = false;
-              sceneRoot.traverse(function (obj) {
-                if (obj.isMesh || obj.isPoints || obj.isLine) hasRenderable = true;
-              });
-              if (!hasRenderable) {
-                disposeObject3D(sceneRoot, true);
-                finish(null);
-                return;
-              }
-              finish({ scene: sceneRoot, animations: gltf.animations || [] });
-            },
-            function () {
+        fetch(glbUrl, fetchOpts)
+          .then(function (res) {
+            if (!res || !res.ok) {
               finish(null);
+              return null;
             }
-          );
-        }).catch(function () {
-          finish(null);
-        });
+            return res.arrayBuffer();
+          })
+          .then(function (buffer) {
+            if (!buffer || buffer.byteLength < 12 || self._destroyed || !self._gltfLoader) {
+              finish(null);
+              return;
+            }
+            const view = new DataView(buffer);
+            const magic = view.getUint32(0, true);
+            const firstByte = view.getUint8(0);
+            if (magic !== 0x46546c67 && firstByte !== 0x7b) {
+              finish(null);
+              return;
+            }
+            let basePath;
+            try {
+              basePath = new URL('./', glbUrl).href;
+            } catch {
+              basePath = '';
+            }
+            self._gltfLoader.parse(
+              buffer,
+              basePath,
+              function (gltf) {
+                const sceneRoot = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
+                if (!sceneRoot) {
+                  finish(null);
+                  return;
+                }
+                let hasRenderable = false;
+                sceneRoot.traverse(function (obj) {
+                  if (obj.isMesh || obj.isPoints || obj.isLine) hasRenderable = true;
+                });
+                if (!hasRenderable) {
+                  disposeObject3D(sceneRoot, true);
+                  finish(null);
+                  return;
+                }
+                finish({ scene: sceneRoot, animations: gltf.animations || [] });
+              },
+              function () {
+                finish(null);
+              }
+            );
+          })
+          .catch(function () {
+            finish(null);
+          });
       });
 
       this._glbCache.set(glbUrl, { status: 'loading', promise, at: now });
@@ -3475,7 +3553,9 @@
 
         const timer = setTimeout(function () {
           if (controller) {
-            try { controller.abort(); } catch {}
+            try {
+              controller.abort();
+            } catch {}
           }
           finish('unknown', null);
         }, VR_PROBE_TIMEOUT_MS);
@@ -3483,25 +3563,31 @@
         const fetchOpts = { mode: 'cors', credentials: 'omit' };
         if (controller) fetchOpts.signal = controller.signal;
 
-        fetch(check.url, fetchOpts).then(function (res) {
-          if (!res || res.status !== 200) {
+        fetch(check.url, fetchOpts)
+          .then(function (res) {
+            if (!res || res.status !== 200) {
+              finish('unknown', null);
+              return null;
+            }
+            return res.json();
+          })
+          .then(function (data) {
+            if (data && typeof data === 'object') {
+              const rawName =
+                typeof data.name === 'string' && data.name.trim()
+                  ? data.name
+                  : typeof data.title === 'string'
+                    ? data.title
+                    : '';
+              const worldTitle = rawName ? sanitizeTitle(rawName, '') : null;
+              finish('vr', worldTitle);
+            } else {
+              finish('unknown', null);
+            }
+          })
+          .catch(function () {
             finish('unknown', null);
-            return null;
-          }
-          return res.json();
-        }).then(function (data) {
-          if (data && typeof data === 'object') {
-            const rawName = typeof data.name === 'string' && data.name.trim()
-              ? data.name
-              : (typeof data.title === 'string' ? data.title : '');
-            const worldTitle = rawName ? sanitizeTitle(rawName, '') : null;
-            finish('vr', worldTitle);
-          } else {
-            finish('unknown', null);
-          }
-        }).catch(function () {
-          finish('unknown', null);
-        });
+          });
       });
 
       this._vrProbeCache.set(origin, {
@@ -3562,7 +3648,9 @@
 
         const timer = setTimeout(function () {
           if (controller) {
-            try { controller.abort(); } catch {}
+            try {
+              controller.abort();
+            } catch {}
           }
           finish(null);
         }, VR_PROBE_TIMEOUT_MS);
@@ -3570,48 +3658,56 @@
         const fetchOpts = { mode: 'cors', credentials: 'omit' };
         if (controller) fetchOpts.signal = controller.signal;
 
-        fetch(key, fetchOpts).then(function (res) {
-          if (!res || !res.ok) {
+        fetch(key, fetchOpts)
+          .then(function (res) {
+            if (!res || !res.ok) {
+              finish(null);
+              return null;
+            }
+            const ctype =
+              (res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-type') : '') || '';
+            if (ctype && !/html/i.test(ctype)) {
+              finish(null);
+              return null;
+            }
+            if (res.body && typeof res.body.getReader === 'function' && typeof TextDecoder === 'function') {
+              const reader = res.body.getReader();
+              const decoder = new TextDecoder('utf-8');
+              let text = '';
+              const pump = function () {
+                return reader.read().then(function (chunk) {
+                  if (settled) {
+                    try {
+                      reader.cancel();
+                    } catch {}
+                    return null;
+                  }
+                  if (chunk && chunk.value) {
+                    text += decoder.decode(chunk.value, { stream: !chunk.done });
+                  }
+                  if (chunk.done || text.length >= 65536 || /<\/title>/i.test(text)) {
+                    try {
+                      reader.cancel();
+                    } catch {}
+                    return text;
+                  }
+                  return pump();
+                });
+              };
+              return pump();
+            }
+            return res.text();
+          })
+          .then(function (html) {
+            if (!html) {
+              finish(null);
+              return;
+            }
+            finish(extractHtmlTitle(html));
+          })
+          .catch(function () {
             finish(null);
-            return null;
-          }
-          const ctype = (res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-type') : '') || '';
-          if (ctype && !/html/i.test(ctype)) {
-            finish(null);
-            return null;
-          }
-          if (res.body && typeof res.body.getReader === 'function' && typeof TextDecoder === 'function') {
-            const reader = res.body.getReader();
-            const decoder = new TextDecoder('utf-8');
-            let text = '';
-            const pump = function () {
-              return reader.read().then(function (chunk) {
-                if (settled) {
-                  try { reader.cancel(); } catch {}
-                  return null;
-                }
-                if (chunk && chunk.value) {
-                  text += decoder.decode(chunk.value, { stream: !chunk.done });
-                }
-                if (chunk.done || text.length >= 65536 || /<\/title>/i.test(text)) {
-                  try { reader.cancel(); } catch {}
-                  return text;
-                }
-                return pump();
-              });
-            };
-            return pump();
-          }
-          return res.text();
-        }).then(function (html) {
-          if (!html) {
-            finish(null);
-            return;
-          }
-          finish(extractHtmlTitle(html));
-        }).catch(function () {
-          finish(null);
-        });
+          });
       });
 
       this._htmlTitleCache.set(key, { status: 'loading', title: null, promise, at: now });
@@ -3813,7 +3909,7 @@
 
     _createPortalRecord: function (cfg) {
       const self = this;
-      const id = 'aw-portal-' + (++this._portalSeq);
+      const id = 'aw-portal-' + ++this._portalSeq;
       const now = Date.now();
       const isStatic = Boolean(cfg.isStatic);
       const expiresAt = isStatic ? Infinity : now + cfg.ttl * 1000;
@@ -3824,7 +3920,7 @@
       const root = document.createElement('a-entity');
       root.setAttribute('data-aw-portal-id', id);
       root.setAttribute('position', cfg.position.x + ' ' + cfg.position.y + ' ' + cfg.position.z);
-      root.setAttribute('rotation', '0 ' + (cfg.rotationY * RAD2DEG) + ' 0');
+      root.setAttribute('rotation', '0 ' + cfg.rotationY * RAD2DEG + ' 0');
       if (size !== 1) {
         root.setAttribute('scale', size + ' ' + size + ' ' + size);
       }
@@ -4046,9 +4142,15 @@
       const expiringSoon = !portal.isStatic && rem <= 30000;
       const accent = expiringSoon
         ? '#ffb86c'
-        : (portal.hasCustomModel && !portal.isStatic
-          ? (isSelected ? COLOR_VALID : '#c4dcf8')
-          : (portal.palette ? portal.palette.primary : (isShared ? COLOR_SHARED : COLOR_VALID)));
+        : portal.hasCustomModel && !portal.isStatic
+          ? isSelected
+            ? COLOR_VALID
+            : '#c4dcf8'
+          : portal.palette
+            ? portal.palette.primary
+            : isShared
+              ? COLOR_SHARED
+              : COLOR_VALID;
 
       drawPortalNameplate(portal.cardTex.ctx, 768, 176, {
         title: portal.title,
@@ -4201,7 +4303,7 @@
 
       const prevAbsZ = Math.abs(prevZ);
       const crossed = (prevZ > 0 && localZ <= 0) || (prevZ < 0 && localZ >= 0);
-      const inwardStep = crossed ? prevAbsZ : (prevAbsZ - curAbsZ);
+      const inwardStep = crossed ? prevAbsZ : prevAbsZ - curAbsZ;
 
       if (!portal.wasOutside || dist > approachCorridor || Math.abs(localX) > PORTAL_RX * 1.45 * scale) {
         portal.approachAccum = 0;
@@ -4219,7 +4321,8 @@
         portal.approachSide = curSide;
       }
 
-      const walkMode = normalizeWalkEntryOption(portal.walkEntry) || normalizeWalkEntryOption(this.data.walkEntry) || 'auto';
+      const walkMode =
+        normalizeWalkEntryOption(portal.walkEntry) || normalizeWalkEntryOption(this.data.walkEntry) || 'auto';
       if (walkMode === 'off') return;
       if (!portal.wasOutside) return;
 
@@ -4231,14 +4334,19 @@
       const inSlab = curAbsZ <= 0.44 * scale;
       if (!inSlab && !crossed) return;
       if (Math.abs(localX) > PORTAL_RX * 1.12 * scale) return;
-      if (viewerPos.y < portal.position.y - 0.2 || viewerPos.y > portal.position.y + (PORTAL_HEIGHT + PORTAL_GROUND_CLEARANCE) * scale + 0.35) return;
+      if (
+        viewerPos.y < portal.position.y - 0.2 ||
+        viewerPos.y > portal.position.y + (PORTAL_HEIGHT + PORTAL_GROUND_CLEARANCE) * scale + 0.35
+      ) {
+        return;
+      }
 
-      const movingInwardNow = crossed || (prevAbsZ - curAbsZ > 0.0005);
+      const movingInwardNow = crossed || prevAbsZ - curAbsZ > 0.0005;
       let recentInward = inwardStep;
       if (oldestInWindow) {
         const oldZ = oldestInWindow.z;
         const oldCrossed = (oldZ > 0 && localZ <= 0) || (oldZ < 0 && localZ >= 0);
-        const oldInward = oldCrossed ? Math.abs(oldZ) : (Math.abs(oldZ) - curAbsZ);
+        const oldInward = oldCrossed ? Math.abs(oldZ) : Math.abs(oldZ) - curAbsZ;
         if (oldInward > recentInward) {
           recentInward = oldInward;
         }
@@ -4249,7 +4357,7 @@
       if (viewerFwd) {
         const normalX = Math.sin(portal.rotationY);
         const normalZ = Math.cos(portal.rotationY);
-        const approachSign = prevZ !== 0 ? (prevZ > 0 ? 1 : -1) : (portal.approachSide || 1);
+        const approachSign = prevZ !== 0 ? (prevZ > 0 ? 1 : -1) : portal.approachSide || 1;
         const travelSign = -approachSign;
         const dot = viewerFwd.x * (normalX * travelSign) + viewerFwd.z * (normalZ * travelSign);
         if (dot < 0.15) return;
@@ -4405,7 +4513,11 @@
     },
 
     _exitPointerLock: function () {
-      if (typeof document !== 'undefined' && document.pointerLockElement && typeof document.exitPointerLock === 'function') {
+      if (
+        typeof document !== 'undefined' &&
+        document.pointerLockElement &&
+        typeof document.exitPointerLock === 'function'
+      ) {
         try {
           document.exitPointerLock();
         } catch {}
@@ -4640,16 +4752,17 @@
     _saveReturnHint: function (portal, wasInVR) {
       try {
         if (typeof sessionStorage !== 'undefined') {
-          sessionStorage.setItem(RETURN_STORAGE_KEY, JSON.stringify({
-            toOrigin: portal.origin,
-            toTitle: portal.title,
-            wasInVR: Boolean(wasInVR),
-            at: Date.now()
-          }));
+          sessionStorage.setItem(
+            RETURN_STORAGE_KEY,
+            JSON.stringify({
+              toOrigin: portal.origin,
+              toTitle: portal.title,
+              wasInVR: Boolean(wasInVR),
+              at: Date.now()
+            })
+          );
         }
-      } catch {
-
-      }
+      } catch {}
     },
 
     _checkReturnBanner: function () {
@@ -4703,13 +4816,16 @@
         };
         const timer = setTimeout(done, timeoutMs || 600);
         try {
-          Promise.resolve(session.end()).then(function () {
-            clearTimeout(timer);
-            done();
-          }, function () {
-            clearTimeout(timer);
-            done();
-          });
+          Promise.resolve(session.end()).then(
+            function () {
+              clearTimeout(timer);
+              done();
+            },
+            function () {
+              clearTimeout(timer);
+              done();
+            }
+          );
         } catch {
           clearTimeout(timer);
           done();
@@ -4727,7 +4843,7 @@
       const fwd = this._getCameraForwardXZ();
       const yaw = Math.atan2(-fwd.x, -fwd.z);
       panel.setAttribute('position', [eye.x + 1.6 * fwd.x, eye.y, eye.z + 1.6 * fwd.z].join(' '));
-      panel.setAttribute('rotation', '0 ' + (yaw * RAD2DEG) + ' 0');
+      panel.setAttribute('rotation', '0 ' + yaw * RAD2DEG + ' 0');
 
       const warningText = getVrWarningText(portal.vrStatus);
       const hasWarning = Boolean(warningText);
@@ -4745,11 +4861,12 @@
           isStatic: Boolean(portal.isStatic),
           audienceLabel: portal.isStatic ? '' : portal.audienceLabel,
           isShared,
-          accent: hasWarning ? '#ffb84d' : (isShared ? COLOR_SHARED : COLOR_VALID),
+          accent: hasWarning ? '#ffb84d' : isShared ? COLOR_SHARED : COLOR_VALID,
           warningText,
-          statusText: portal.isRemote && portal.ownerLabel
-            ? 'Shared by ' + portal.ownerLabel + ' \u00b7 Select Confirm to leave'
-            : 'Select Confirm to leave this site',
+          statusText:
+            portal.isRemote && portal.ownerLabel
+              ? 'Shared by ' + portal.ownerLabel + ' \u00b7 Select Confirm to leave'
+              : 'Select Confirm to leave this site',
           hintText: portal.url
         });
       });
@@ -4882,7 +4999,9 @@
       rotLeft.className = 'aw-portals-btn';
       rotLeft.title = 'Rotate left';
       rotLeft.textContent = '\u27f2';
-      rotLeft.addEventListener('click', function () { self.rotatePreview(-15); });
+      rotLeft.addEventListener('click', function () {
+        self.rotatePreview(-15);
+      });
       actions.appendChild(rotLeft);
 
       const rotRight = document.createElement('button');
@@ -4890,7 +5009,9 @@
       rotRight.className = 'aw-portals-btn';
       rotRight.title = 'Rotate right';
       rotRight.textContent = '\u27f3';
-      rotRight.addEventListener('click', function () { self.rotatePreview(15); });
+      rotRight.addEventListener('click', function () {
+        self.rotatePreview(15);
+      });
       actions.appendChild(rotRight);
 
       const confirmBtn = document.createElement('button');
@@ -4898,14 +5019,18 @@
       confirmBtn.className = 'aw-portals-btn aw-portals-btn-primary';
       confirmBtn.textContent = 'Place';
       confirmBtn.disabled = !valid;
-      confirmBtn.addEventListener('click', function () { self.confirmPlacement(); });
+      confirmBtn.addEventListener('click', function () {
+        self.confirmPlacement();
+      });
       actions.appendChild(confirmBtn);
 
       const cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
       cancelBtn.className = 'aw-portals-btn aw-portals-btn-danger';
       cancelBtn.textContent = 'Cancel';
-      cancelBtn.addEventListener('click', function () { self.cancelPlacement('user'); });
+      cancelBtn.addEventListener('click', function () {
+        self.cancelPlacement('user');
+      });
       actions.appendChild(cancelBtn);
 
       hud.appendChild(actions);
@@ -5124,7 +5249,9 @@
     },
 
     _isInVR: function () {
-      return Boolean((this.el && typeof this.el.is === 'function' && this.el.is('vr-mode')) || this._getActiveXRSession());
+      return Boolean(
+        (this.el && typeof this.el.is === 'function' && this.el.is('vr-mode')) || this._getActiveXRSession()
+      );
     },
 
     _getCanvas: function () {
@@ -5197,7 +5324,11 @@
         }
       }
 
-      if (ctrl.object3D && typeof ctrl.object3D.getWorldPosition === 'function' && typeof ctrl.object3D.getWorldQuaternion === 'function') {
+      if (
+        ctrl.object3D &&
+        typeof ctrl.object3D.getWorldPosition === 'function' &&
+        typeof ctrl.object3D.getWorldQuaternion === 'function'
+      ) {
         if (typeof ctrl.object3D.updateWorldMatrix === 'function') {
           ctrl.object3D.updateWorldMatrix(true, false);
         }

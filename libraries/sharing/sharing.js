@@ -124,8 +124,25 @@
     return false;
   }
 
+  function getLoopbackPageOrigin() {
+    try {
+      const loc = global && global.location;
+      if (!loc || !loc.href || !loc.origin || loc.origin === 'null') return '';
+      const pageUrl = new URL(loc.href);
+      if (pageUrl.protocol !== 'http:' && pageUrl.protocol !== 'https:') return '';
+      const pageHost = pageUrl.hostname.toLowerCase().replace(/\.+$/, '');
+      if (!isLoopbackHostname(pageHost)) return '';
+      return pageUrl.origin;
+    } catch (_err) {
+      return '';
+    }
+  }
+
   function validatePublicAvatarUrl(raw, options) {
     const allowLocalhost = Boolean(options && options.allowLocalhost);
+    const allowSameOriginLoopback = Boolean(options && options.allowSameOriginLoopback);
+    const warnOnLoopbackReject = Boolean(options && options.warnOnLoopbackReject);
+    const baseUrl = options && typeof options.baseUrl === 'string' ? options.baseUrl.trim() : '';
     if (typeof raw !== 'string') {
       return { ok: false, error: 'URL must be a string.' };
     }
@@ -141,7 +158,16 @@
     }
     let parsed;
     try {
-      parsed = new URL(trimmed);
+      if (baseUrl) {
+        const parsedBase = new URL(baseUrl);
+        if (parsedBase.protocol === 'http:' || parsedBase.protocol === 'https:') {
+          parsed = new URL(trimmed, parsedBase.href);
+        } else {
+          parsed = new URL(trimmed);
+        }
+      } else {
+        parsed = new URL(trimmed);
+      }
     } catch (_err) {
       return { ok: false, error: 'URL is malformed.' };
     }
@@ -155,11 +181,18 @@
       return { ok: false, error: 'Normalized URL exceeds limit.' };
     }
     const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
-    if (allowLocalhost && isLoopbackHostname(host)) {
-      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        return { ok: false, error: 'Only https:// URLs are allowed.' };
+    if (isLoopbackHostname(host)) {
+      const pageOrigin = allowSameOriginLoopback ? getLoopbackPageOrigin() : '';
+      const sameOriginAllowed = Boolean(pageOrigin && parsed.origin === pageOrigin);
+      if (allowLocalhost || sameOriginAllowed) {
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+          return { ok: false, error: 'Only https:// URLs are allowed.' };
+        }
+        return { ok: true, url: parsed.href, hostname: host };
       }
-      return { ok: true, url: parsed.href, hostname: host };
+      if (warnOnLoopbackReject && typeof console !== 'undefined' && typeof console.warn === 'function') {
+        console.warn('[aw-sharing] Rejected cross-origin loopback avatar URL (' + parsed.origin + '). Add aw-sharing="allowLocalhost: true" for cross-origin local testing.');
+      }
     }
     if (parsed.protocol !== 'https:') {
       return { ok: false, error: 'Only https:// URLs are allowed.' };
@@ -2493,7 +2526,7 @@
       if (!rec || typeof rec !== 'object') return null;
       if (typeof rec.sha256 !== 'string' || !HEX_SHA256_RE.test(rec.sha256)) return null;
       if (rec.url !== undefined && rec.url !== null) {
-        const urlCheck = validatePublicAvatarUrl(rec.url, { allowLocalhost });
+        const urlCheck = validatePublicAvatarUrl(rec.url, { allowLocalhost, allowSameOriginLoopback: true });
         if (!urlCheck.ok) return null;
         if (typeof rec.bytes !== 'number' || !Number.isSafeInteger(rec.bytes) || rec.bytes < 20) return null;
         const out = {
@@ -2878,9 +2911,30 @@
       }
     }
 
+    function getLocalBaseUrl() {
+      try {
+        if (global && global.location && typeof global.location.href === 'string') {
+          return global.location.href;
+        }
+      } catch (_err) {}
+      return '';
+    }
+
+    function localUrlValidationOptions(warn, customBaseUrl) {
+      const base = typeof customBaseUrl === 'string' && customBaseUrl.trim()
+        ? customBaseUrl.trim()
+        : getLocalBaseUrl();
+      return {
+        allowLocalhost,
+        allowSameOriginLoopback: true,
+        baseUrl: base,
+        warnOnLoopbackReject: Boolean(warn)
+      };
+    }
+
     function fetchHostedAvatarBytes(url, fetchOpts) {
       const fOpts = fetchOpts || {};
-      const urlCheck = validatePublicAvatarUrl(url, { allowLocalhost });
+      const urlCheck = validatePublicAvatarUrl(url, fOpts.urlValidation || { allowLocalhost });
       if (!urlCheck.ok) {
         return Promise.resolve({ ok: false, code: 'INVALID_URL', reason: urlCheck.error });
       }
@@ -3179,7 +3233,7 @@
       const byteLen = data ? data.byteLength : record.bytes;
       let cleanUrl = null;
       if (record.url !== undefined && record.url !== null) {
-        const uCheck = validatePublicAvatarUrl(record.url, { allowLocalhost });
+        const uCheck = validatePublicAvatarUrl(record.url, localUrlValidationOptions(false));
         if (uCheck.ok) cleanUrl = uCheck.url;
       }
       return {
@@ -3242,7 +3296,8 @@
       fetchHostedAvatarBytes(targetUrl, {
         expectedBytes: targetSize,
         expectedSha256: targetSha,
-        timeoutMs: transferTimeoutMs
+        timeoutMs: transferTimeoutMs,
+        urlValidation: localUrlValidationOptions(false)
       }).then(function (fRes) {
         if (destroyed || hGen !== primaryHydrateGen) return;
         if (!fRes || !fRes.ok) return;
@@ -3410,7 +3465,8 @@
 
     function fetchAndPrepareHostedAvatar(rawUrl, urlOptions) {
       const uOpts = urlOptions || {};
-      const urlCheck = validatePublicAvatarUrl(rawUrl, { allowLocalhost });
+      const localValidation = localUrlValidationOptions(true, uOpts.baseUrl);
+      const urlCheck = validatePublicAvatarUrl(rawUrl, localValidation);
       if (!urlCheck.ok) {
         return Promise.resolve({ ok: false, error: urlCheck.error });
       }
@@ -3432,7 +3488,8 @@
       }
       return fetchHostedAvatarBytes(normUrl, {
         timeoutMs: transferTimeoutMs,
-        forceReload: Boolean(uOpts.forceReload)
+        forceReload: Boolean(uOpts.forceReload),
+        urlValidation: localUrlValidationOptions(false, uOpts.baseUrl)
       }).then(function (fRes) {
         if (!fRes || !fRes.ok) {
           return { ok: false, error: (fRes && fRes.reason) || 'Could not download avatar.' };
@@ -3666,7 +3723,7 @@
     }
 
     function hasSavedAvatarUrl(rawUrl) {
-      const check = validatePublicAvatarUrl(rawUrl, { allowLocalhost });
+      const check = validatePublicAvatarUrl(rawUrl, localUrlValidationOptions(false));
       if (!check.ok) return false;
       for (let i = 0; i < localAvatars.length; i++) {
         if (localAvatars[i].url === check.url) return true;
@@ -3675,7 +3732,7 @@
     }
 
     function isWearingUrl(rawUrl) {
-      const check = validatePublicAvatarUrl(rawUrl, { allowLocalhost });
+      const check = validatePublicAvatarUrl(rawUrl, localUrlValidationOptions(false));
       if (!check.ok) return false;
       const active = activeWornAvatar();
       return Boolean(active && active.url === check.url);
@@ -3999,7 +4056,7 @@
           (function (rec) {
             chain = chain.then(function () {
               if (rec.url) {
-                const urlCheck = validatePublicAvatarUrl(rec.url, { allowLocalhost });
+                const urlCheck = validatePublicAvatarUrl(rec.url, localUrlValidationOptions(false));
                 if (!urlCheck.ok || !HEX_SHA256_RE.test(rec.sha256) || !isSafeInt(rec.bytes) || rec.bytes < 20) return;
                 const cached = urlBytesCache.get(rec.sha256);
                 validated.push({
@@ -4129,7 +4186,7 @@
               if (!item || !HEX_SHA256_RE.test(item.sha256)) return;
               let hostedUrl = null;
               if (typeof item.url === 'string') {
-                const uCheck = validatePublicAvatarUrl(item.url, { allowLocalhost });
+                const uCheck = validatePublicAvatarUrl(item.url, localUrlValidationOptions(false));
                 if (uCheck.ok) hostedUrl = uCheck.url;
               }
               const cached = existingByHash.get(item.sha256);

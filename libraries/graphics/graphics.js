@@ -1173,8 +1173,16 @@
       envIntensity: 1.0
     }, options || {});
 
-    let queryOverrideActive = readQueryQuality() !== null;
+    const initialQueryQuality = readQueryQuality();
+    const initialClientPref = readClientExplicitPreference();
+    const initialCfgQuality = typeof cfg.quality === 'string' ? cfg.quality.trim().toLowerCase() : 'auto';
+    let queryOverrideActive = initialQueryQuality !== null;
     let currentQuality = resolveInitialQuality(cfg.quality, sceneEl);
+    if (!initialQueryQuality && !initialClientPref && !TIERS.includes(initialCfgQuality) && currentQuality === 'low') {
+      if (typeof console !== 'undefined' && typeof console.info === 'function') {
+        console.info('[aw-graphics] Auto-detected quality tier "low" (mirrors stay blurred unless focused). Add ?graphics=high to preview higher tiers locally.');
+      }
+    }
     let currentPreset = PRESETS[currentQuality];
     let lastShadowMapEnabled = null;
     let envSpec = null;
@@ -1900,6 +1908,19 @@
       }
     }
 
+    function onPortalModelLoaded(evt) {
+      if (disposed || !evt || !evt.detail) return;
+      const obj = evt.detail.object3D;
+      if (!obj) return;
+      if (!obj.userData) obj.userData = {};
+      if (!obj.userData.awPortalGraphicsApplied) {
+        obj.userData.awPortalGraphicsApplied = true;
+        applyShadowFlags(obj, { cast: true, receive: true, skipBasic: true });
+        registerAnisotropy(obj);
+      }
+      invalidateShadows();
+    }
+
     function dispose() {
       disposed = true;
       if (sceneEl && typeof sceneEl.removeEventListener === 'function') {
@@ -1907,6 +1928,7 @@
         sceneEl.removeEventListener('aw-avatar-loaded', onShadowInvalidatingEvent);
         sceneEl.removeEventListener('aw-portal-placed', onShadowInvalidatingEvent);
         sceneEl.removeEventListener('aw-portal-dismissed', onShadowInvalidatingEvent);
+        sceneEl.removeEventListener('aw-portal-model-loaded', onPortalModelLoaded);
       }
       if (envRT) {
         envRT.dispose();
@@ -1994,6 +2016,7 @@
       sceneEl.addEventListener('aw-avatar-loaded', onShadowInvalidatingEvent);
       sceneEl.addEventListener('aw-portal-placed', onShadowInvalidatingEvent);
       sceneEl.addEventListener('aw-portal-dismissed', onShadowInvalidatingEvent);
+      sceneEl.addEventListener('aw-portal-model-loaded', onPortalModelLoaded);
     }
 
     return api;

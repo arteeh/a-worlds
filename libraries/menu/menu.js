@@ -1088,6 +1088,7 @@
       this._onRenderStart = this._onRenderStart.bind(this);
       this._onSceneLoaded = this._onSceneLoaded.bind(this);
       this._onAvatarLoaded = this._onAvatarLoaded.bind(this);
+      this._onAvatarLocalChange = this._onAvatarLocalChange.bind(this);
       this._onAvatarExpressionChange = this._onAvatarExpressionChange.bind(this);
       this._expressionsPanelRegistered = false;
       this._onEnterVr = this._onEnterVr.bind(this);
@@ -1119,6 +1120,7 @@
       this.el.addEventListener('renderstart', this._onRenderStart);
       this.el.addEventListener('loaded', this._onSceneLoaded);
       this.el.addEventListener('aw-avatar-loaded', this._onAvatarLoaded);
+      this.el.addEventListener('aw-avatar-local-change', this._onAvatarLocalChange);
       this.el.addEventListener('aw-avatar-expression-change', this._onAvatarExpressionChange);
       this.el.addEventListener('enter-vr', this._onEnterVr);
       this.el.addEventListener('exit-vr', this._onExitVr);
@@ -1206,6 +1208,7 @@
       this.el.removeEventListener('renderstart', this._onRenderStart);
       this.el.removeEventListener('loaded', this._onSceneLoaded);
       this.el.removeEventListener('aw-avatar-loaded', this._onAvatarLoaded);
+      this.el.removeEventListener('aw-avatar-local-change', this._onAvatarLocalChange);
       this.el.removeEventListener('aw-avatar-expression-change', this._onAvatarExpressionChange);
       this.el.removeEventListener('enter-vr', this._onEnterVr);
       this.el.removeEventListener('exit-vr', this._onExitVr);
@@ -1662,6 +1665,10 @@
 
     isModalOpen: function () {
       return Boolean(this._modal);
+    },
+
+    isMenuOpen: function () {
+      return !!this.isOpen;
     },
 
     open: function () {
@@ -3292,15 +3299,21 @@
     },
 
     _getLocalAvatarEl: function () {
+      const isExcluded = function (el) {
+        return typeof el.hasAttribute === 'function' && (
+          el.hasAttribute('data-aw-stand-proxy') ||
+          el.hasAttribute('data-aw-remote')
+        );
+      };
       const doc = global.document;
       if (doc && typeof doc.getElementById === 'function') {
         const byId = doc.getElementById('rig');
-        if (byId && byId.components && byId.components['aw-avatar']) return byId;
+        if (byId && byId.components && byId.components['aw-avatar'] && !isExcluded(byId)) return byId;
       }
       if (this.el && typeof this.el.querySelector === 'function') {
         const rig = this.el.querySelector('#rig');
-        if (rig && rig.components && rig.components['aw-avatar']) return rig;
-        const any = this.el.querySelector('[aw-avatar]:not([data-aw-stand-proxy]):not([aw-person])');
+        if (rig && rig.components && rig.components['aw-avatar'] && !isExcluded(rig)) return rig;
+        const any = this.el.querySelector('[aw-avatar]:not([data-aw-stand-proxy]):not([data-aw-remote]):not([aw-person])');
         if (any && any.components && any.components['aw-avatar']) return any;
       }
       return null;
@@ -3319,16 +3332,26 @@
       if (!evt || !evt.target) return true;
       const target = evt.target;
       if (typeof target.hasAttribute === 'function') {
-        if (target.hasAttribute('data-aw-stand-proxy') || target.hasAttribute('aw-person')) {
+        if (target.hasAttribute('data-aw-stand-proxy') || target.hasAttribute('data-aw-remote')) {
           return false;
         }
       }
       const localEl = this._getLocalAvatarEl();
-      return !localEl || target === localEl || target === this.el;
+      if (localEl) {
+        return target === localEl || target === this.el;
+      }
+      if (typeof target.hasAttribute === 'function' && target.hasAttribute('aw-person')) {
+        return false;
+      }
+      return target === this.el;
     },
 
     _onAvatarLoaded: function (evt) {
       if (!this._isLocalAvatarEvent(evt)) return;
+      this._syncExpressionsPanel();
+    },
+
+    _onAvatarLocalChange: function () {
       this._syncExpressionsPanel();
     },
 

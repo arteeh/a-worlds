@@ -61,6 +61,12 @@
     return raw;
   }
 
+  function resolveStandUrl(url) {
+    const trimmed = (url || '').trim();
+    if (!trimmed) return '';
+    return normalizeUrl(trimmed) || trimmed;
+  }
+
   function disposeObject3D(rootObj) {
     if (!rootObj) return;
     const geometries = new Set();
@@ -135,6 +141,7 @@
     const h = canvas.height;
     const accent = opts.accentColor || '#5eead4';
     const title = opts.name || 'Avatar';
+    const errorText = typeof opts.errorText === 'string' ? opts.errorText.trim() : '';
     const metaParts = [];
     if (opts.author) metaParts.push(opts.author);
     if (opts.license) metaParts.push(opts.license);
@@ -146,11 +153,11 @@
     ctx.fillStyle = '#0f172a';
     ctx.fill();
     ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.strokeStyle = errorText ? 'rgba(248, 113, 113, 0.55)' : 'rgba(148, 163, 184, 0.28)';
     ctx.stroke();
 
     drawRoundedRect(ctx, 20, 26, 8, h - 52, 4);
-    ctx.fillStyle = accent;
+    ctx.fillStyle = errorText ? '#f87171' : accent;
     ctx.fill();
 
     let statusText = '';
@@ -190,13 +197,22 @@
 
     const textX = 48;
     const maxTitleW = w - textX - 28 - badgeSpace;
+    const hasBottomLine = Boolean(errorText || subtitle);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f8fafc';
     ctx.font = '700 48px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    ctx.fillText(fitText(ctx, title, maxTitleW), textX, subtitle ? 64 : h / 2);
+    ctx.fillText(fitText(ctx, title, maxTitleW), textX, hasBottomLine ? 62 : h / 2);
 
-    if (subtitle) {
+    if (errorText) {
+      const boxW = w - textX - 28;
+      drawRoundedRect(ctx, textX - 8, 102, boxW + 8, 44, 12);
+      ctx.fillStyle = 'rgba(248, 113, 113, 0.18)';
+      ctx.fill();
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = '600 26px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+      ctx.fillText(fitText(ctx, errorText, boxW - 12), textX + 4, 125);
+    } else if (subtitle) {
       ctx.fillStyle = '#94a3b8';
       ctx.font = '500 30px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
       ctx.fillText(fitText(ctx, subtitle, w - textX - 28), textX, 124);
@@ -674,6 +690,9 @@
         this._busySave = false;
         this._isActiveVisitor = false;
         this._lastActionAt = 0;
+        this._lockedTimer = null;
+        this._errorText = '';
+        this._errorTimer = null;
 
         this._mirrors = globalRoot.AWorldsAvatar.mirrors;
         this._mirrors.initMirror.call(this);
@@ -733,7 +752,7 @@
         if (srcChanged) {
           this._resetLoadState();
         } else if (scaleChanged && this._proxyEl && this._proxyEl.hasAttribute('aw-avatar')) {
-          this._applyProxyAvatarAttributes(d.src);
+          this._applyProxyAvatarAttributes(resolveStandUrl(d.src));
         }
 
         if (d.preload && this._shouldQueueLoad()) {
@@ -746,6 +765,10 @@
 
       remove: function () {
         clearTimeout(this._lockedTimer);
+        this._lockedTimer = null;
+        clearTimeout(this._errorTimer);
+        this._errorTimer = null;
+        this._errorText = '';
         if (this._coordinator) {
           this._coordinator.finishLoad(this);
           this._coordinator.unregisterStand(this);
@@ -870,7 +893,7 @@
       },
 
       _beginAvatarLoad: function () {
-        const url = (this.data.src || '').trim();
+        const url = resolveStandUrl(this.data.src);
         if (!url || !this._proxyEl) {
           if (this._coordinator) this._coordinator.finishLoad(this);
           return;
@@ -1179,6 +1202,33 @@
         this._redrawButton(action);
       },
 
+      _clearError: function () {
+        if (this._errorTimer) {
+          clearTimeout(this._errorTimer);
+          this._errorTimer = null;
+        }
+        if (this._errorText) {
+          this._errorText = '';
+          this._redrawPlaque();
+        }
+      },
+
+      _showError: function (msg) {
+        const text = typeof msg === 'string' ? msg.trim() : '';
+        if (!text) return;
+        if (this._errorTimer) {
+          clearTimeout(this._errorTimer);
+          this._errorTimer = null;
+        }
+        this._errorText = text;
+        this._errorTimer = setTimeout(() => {
+          this._errorTimer = null;
+          this._errorText = '';
+          this._redrawPlaque();
+        }, 3500);
+        this._redrawPlaque();
+      },
+
       _redrawPlaque: function () {
         if (!this._plaqueCanvas || !this._plaqueTex) return;
         paintPlaqueCanvas(this._plaqueCanvas, {
@@ -1187,7 +1237,8 @@
           license: this.data.license,
           accentColor: this.data.accentColor,
           locked: Boolean(this._lockedTimer),
-          loadState: this._loadState
+          loadState: this._loadState,
+          errorText: this._errorText
         });
         this._plaqueTex.needsUpdate = true;
       },
@@ -1300,7 +1351,7 @@
       _syncStateFromRigAndSharing: function () {
         const sceneEl = this.el.sceneEl;
         const sharing = sceneEl && sceneEl.components && sceneEl.components['aw-sharing'];
-        const myRaw = (this.data.src || '').trim();
+        const myUrl = resolveStandUrl(this.data.src);
         let nextWearing = false;
         let nextSaved = this._saved;
 
@@ -1308,16 +1359,20 @@
           const st = sharing.getState();
           const primary = st && st.localAvatar;
           const list = st && Array.isArray(st.localAvatars) ? st.localAvatars : [];
-          if (typeof sharing.isWearingUrl === 'function' && myRaw && sharing.isWearingUrl(myRaw)) {
+          if (typeof sharing.isWearingUrl === 'function' && myUrl && sharing.isWearingUrl(myUrl)) {
             nextWearing = true;
           } else if (primary) {
-            nextWearing = this._matchesCurrentAvatar(primary.url || primary.src || '', primary.name || '');
+            const primaryRaw = primary.url || primary.src || '';
+            const primaryUrl = primaryRaw && primaryRaw.indexOf('blob:') !== 0 ? resolveStandUrl(primaryRaw) : primaryRaw;
+            nextWearing = this._matchesCurrentAvatar(primaryUrl, primary.name || '');
           }
-          let foundSaved = Boolean(typeof sharing.hasSavedAvatarUrl === 'function' && myRaw && sharing.hasSavedAvatarUrl(myRaw));
+          let foundSaved = Boolean(typeof sharing.hasSavedAvatarUrl === 'function' && myUrl && sharing.hasSavedAvatarUrl(myUrl));
           if (!foundSaved) {
             for (let i = 0; i < list.length; i++) {
               const item = list[i];
-              if (item && this._matchesCurrentAvatar(item.url || item.src || '', item.name || '')) {
+              const itemRaw = item ? (item.url || item.src || '') : '';
+              const itemUrl = itemRaw && itemRaw.indexOf('blob:') !== 0 ? resolveStandUrl(itemRaw) : itemRaw;
+              if (item && this._matchesCurrentAvatar(itemUrl, item.name || '')) {
                 foundSaved = true;
                 break;
               }
@@ -1332,7 +1387,8 @@
           const rigSrc = (rigEl && rigEl.dataset && rigEl.dataset.awAvatarSourceUrl) ||
             (rigAvatar && rigAvatar.data && rigAvatar.data.src) || '';
           if (rigSrc) {
-            nextWearing = this._matchesCurrentAvatar(rigSrc, '');
+            const rigUrl = rigSrc.indexOf('blob:') !== 0 ? resolveStandUrl(rigSrc) : rigSrc;
+            nextWearing = this._matchesCurrentAvatar(rigUrl, '');
           }
         }
 
@@ -1350,10 +1406,15 @@
         const detail = (evt && evt.detail) || {};
         const primary = detail.avatar || null;
         const avatars = Array.isArray(detail.avatars) ? detail.avatars : null;
+        const sceneEl = this.el.sceneEl;
+        const sharing = sceneEl && sceneEl.components && sceneEl.components['aw-sharing'];
+        const myUrl = resolveStandUrl(this.data.src);
 
-        let nextWearing = false;
-        if (primary) {
-          nextWearing = this._matchesCurrentAvatar(primary.url || primary.src || '', primary.name || '');
+        let nextWearing = Boolean(sharing && typeof sharing.isWearingUrl === 'function' && myUrl && sharing.isWearingUrl(myUrl));
+        if (!nextWearing && primary) {
+          const primaryRaw = primary.url || primary.src || '';
+          const primaryUrl = primaryRaw && primaryRaw.indexOf('blob:') !== 0 ? resolveStandUrl(primaryRaw) : primaryRaw;
+          nextWearing = this._matchesCurrentAvatar(primaryUrl, primary.name || '');
         }
         if (nextWearing !== this._wearing) {
           this._wearing = nextWearing;
@@ -1361,12 +1422,16 @@
         }
 
         if (avatars) {
-          let foundSaved = false;
-          for (let i = 0; i < avatars.length; i++) {
-            const item = avatars[i];
-            if (item && this._matchesCurrentAvatar(item.url || item.src || '', item.name || '')) {
-              foundSaved = true;
-              break;
+          let foundSaved = Boolean(sharing && typeof sharing.hasSavedAvatarUrl === 'function' && myUrl && sharing.hasSavedAvatarUrl(myUrl));
+          if (!foundSaved) {
+            for (let i = 0; i < avatars.length; i++) {
+              const item = avatars[i];
+              const itemRaw = item ? (item.url || item.src || '') : '';
+              const itemUrl = itemRaw && itemRaw.indexOf('blob:') !== 0 ? resolveStandUrl(itemRaw) : itemRaw;
+              if (item && this._matchesCurrentAvatar(itemUrl, item.name || '')) {
+                foundSaved = true;
+                break;
+              }
             }
           }
           if (foundSaved !== this._saved) {
@@ -1399,9 +1464,15 @@
       wear: function () {
         const self = this;
         const d = this.data;
-        const src = (d.src || '').trim();
+        const src = resolveStandUrl(d.src);
+        this._clearError();
         if (!src) {
-          const emptyDetail = { src: '', name: d.name, author: d.author, license: d.license, ok: false };
+          const emptyErr = 'Could not wear avatar';
+          this._showError(emptyErr);
+          if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+            console.warn('[aw-avatar-stand] wear failed: missing avatar src');
+          }
+          const emptyDetail = { src: '', name: d.name, author: d.author, license: d.license, ok: false, error: emptyErr };
           this.el.emit('aw-avatar-stand-wear', emptyDetail, true);
           return Promise.resolve(emptyDetail);
         }
@@ -1409,12 +1480,20 @@
         const sceneEl = this.el.sceneEl;
         const sharing = sceneEl && sceneEl.components && sceneEl.components['aw-sharing'];
 
-        const finish = function (ok) {
+        const finish = function (ok, error) {
           self._busyWear = false;
+          let errMsg = '';
           if (ok) {
+            self._clearError();
             self._wearing = true;
             if (self._coordinator) {
               self._coordinator.syncAllStandsWearing(src, d.name);
+            }
+          } else {
+            errMsg = (typeof error === 'string' && error.trim()) ? error.trim() : 'Could not wear avatar';
+            self._showError(errMsg);
+            if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+              console.warn('[aw-avatar-stand] wear failed for ' + src + ':', errMsg);
             }
           }
           self._redrawButton('wear');
@@ -1425,6 +1504,7 @@
             license: d.license,
             ok: !!ok
           };
+          if (!ok) detail.error = errMsg;
           self.el.emit('aw-avatar-stand-wear', detail, true);
           return detail;
         };
@@ -1438,16 +1518,17 @@
             })
             .then(function (res) {
               const ok = res === undefined ? true : (typeof res === 'object' && res !== null ? res.ok !== false : !!res);
-              return finish(ok);
+              const errMsg = !ok && typeof res === 'object' && res !== null ? (res.error || res.reason || '') : '';
+              return finish(ok, errMsg);
             })
-            .catch(function () {
-              return finish(false);
+            .catch(function (err) {
+              return finish(false, err && err.message ? err.message : 'Could not wear avatar');
             });
         }
 
         const rigEl = this._getLocalRig();
         if (!rigEl) {
-          return Promise.resolve(finish(false));
+          return Promise.resolve(finish(false, 'Local avatar rig not found'));
         }
         rigEl.dataset.awAvatarSourceUrl = src;
         rigEl.setAttribute('aw-avatar', 'src', src);
@@ -1457,9 +1538,15 @@
       save: function () {
         const self = this;
         const d = this.data;
-        const src = (d.src || '').trim();
+        const src = resolveStandUrl(d.src);
+        this._clearError();
         if (!src) {
-          const emptyDetail = { src: '', name: d.name, author: d.author, license: d.license, ok: false };
+          const emptyErr = 'Could not save avatar';
+          this._showError(emptyErr);
+          if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+            console.warn('[aw-avatar-stand] save failed: missing avatar src');
+          }
+          const emptyDetail = { src: '', name: d.name, author: d.author, license: d.license, ok: false, error: emptyErr };
           this.el.emit('aw-avatar-stand-save', emptyDetail, true);
           return Promise.resolve(emptyDetail);
         }
@@ -1467,10 +1554,20 @@
         const sceneEl = this.el.sceneEl;
         const sharing = sceneEl && sceneEl.components && sceneEl.components['aw-sharing'];
 
-        const finish = function (ok) {
+        const finish = function (ok, error, skipPlaqueError) {
           self._busySave = false;
+          let errMsg = '';
           if (ok) {
+            self._clearError();
             self._saved = true;
+          } else {
+            errMsg = (typeof error === 'string' && error.trim()) ? error.trim() : 'Could not save avatar';
+            if (!skipPlaqueError) {
+              self._showError(errMsg);
+            }
+            if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+              console.warn('[aw-avatar-stand] save failed for ' + src + ':', errMsg);
+            }
           }
           self._redrawButton('save');
           const detail = {
@@ -1480,6 +1577,7 @@
             license: d.license,
             ok: !!ok
           };
+          if (!ok) detail.error = errMsg;
           self.el.emit('aw-avatar-stand-save', detail, true);
           return detail;
         };
@@ -1491,7 +1589,7 @@
             this._redrawPlaque();
           }, 2500);
           this._redrawPlaque();
-          return Promise.resolve(finish(false));
+          return Promise.resolve(finish(false, 'Install extension to save', true));
         }
 
         if (sharing && typeof sharing.saveAvatarFromUrl === 'function') {
@@ -1503,14 +1601,15 @@
             })
             .then(function (res) {
               const ok = res === undefined ? true : (typeof res === 'object' && res !== null ? res.ok !== false : !!res);
-              return finish(ok);
+              const errMsg = !ok && typeof res === 'object' && res !== null ? (res.error || res.reason || '') : '';
+              return finish(ok, errMsg);
             })
-            .catch(function () {
-              return finish(false);
+            .catch(function (err) {
+              return finish(false, err && err.message ? err.message : 'Could not save avatar');
             });
         }
 
-        return Promise.resolve(finish(false));
+        return Promise.resolve(finish(false, 'Could not save avatar'));
       },
 
       getState: function () {
@@ -1525,7 +1624,8 @@
           active: this._isActiveVisitor,
           live: !!this._live,
           format: this._avatarFormat,
-          boneCount: this._avatarBoneCount
+          boneCount: this._avatarBoneCount,
+          errorText: this._errorText || ''
         };
       },
 

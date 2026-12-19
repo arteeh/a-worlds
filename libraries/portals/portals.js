@@ -3302,6 +3302,14 @@
         }
         portal.mixer = mixer;
       }
+
+      this._emit('aw-portal-model-loaded', {
+        id: portal.id,
+        url: portal.url,
+        modelUrl: portal.modelUrl,
+        object3D: cloned,
+        el: portal.el || null
+      });
     },
 
     _applyPortalPaletteColors: function (portal, palette) {

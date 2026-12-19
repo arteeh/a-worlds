@@ -1967,16 +1967,13 @@
       maxTexDim = Math.max(maxTexDim, imagesMeta[i].width, imagesMeta[i].height);
     }
 
-    if (statsExtra.usesWebp) {
-      warnings.push('WebP textures use EXT_texture_webp (choose Auto JPEG+PNG for maximum A-Worlds sharing compatibility).');
-    }
     if (statsExtra.triangles > 70000) {
       warnings.push('High triangle count (' + statsExtra.triangles.toLocaleString() + ' tris); Quest headsets prefer < 32,000 tris.');
     }
 
     return {
       vrm1Valid: errors.length === 0,
-      sharingReady: errors.length === 0 && !statsExtra.usesWebp,
+      sharingReady: errors.length === 0,
       byteLength,
       triangles: statsExtra.triangles,
       vertices: statsExtra.vertices,
@@ -2656,8 +2653,10 @@
       extensionsUsed.push('VRMC_springBone');
       extensions.VRMC_springBone = springPack.ext;
     }
+    const extensionsRequired = [];
     if (texEncoder.usesWebp()) {
       extensionsUsed.push('EXT_texture_webp');
+      extensionsRequired.push('EXT_texture_webp');
     }
 
     const gltfJson = {
@@ -2676,6 +2675,7 @@
       extensionsUsed,
       extensions
     };
+    if (extensionsRequired.length > 0) gltfJson.extensionsRequired = extensionsRequired;
     if (gltfSkins.length > 0) gltfJson.skins = gltfSkins;
     if (gltfImages.length > 0) gltfJson.images = gltfImages;
     if (matPack.textures.length > 0) gltfJson.textures = matPack.textures;

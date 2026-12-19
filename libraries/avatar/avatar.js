@@ -6250,15 +6250,26 @@
               const textureDef = json && json.textures ? json.textures[textureIndex] : null;
               if (!textureDef) return null;
               if (textureDef.extensions && textureDef.extensions.KHR_texture_basisu) return null;
-              let sourceIndex = textureDef.source;
-              if (sourceIndex === undefined && textureDef.extensions) {
-                if (textureDef.extensions.EXT_texture_webp && textureDef.extensions.EXT_texture_webp.source !== undefined) {
+              let sourceIndex;
+              if (textureDef.extensions) {
+                if (
+                  textureDef.extensions.EXT_texture_webp &&
+                  textureDef.extensions.EXT_texture_webp.source !== undefined &&
+                  predecodedBitmaps.has(textureDef.extensions.EXT_texture_webp.source)
+                ) {
                   sourceIndex = textureDef.extensions.EXT_texture_webp.source;
-                } else if (textureDef.extensions.EXT_texture_avif && textureDef.extensions.EXT_texture_avif.source !== undefined) {
+                } else if (
+                  textureDef.extensions.EXT_texture_avif &&
+                  textureDef.extensions.EXT_texture_avif.source !== undefined &&
+                  predecodedBitmaps.has(textureDef.extensions.EXT_texture_avif.source)
+                ) {
                   sourceIndex = textureDef.extensions.EXT_texture_avif.source;
                 }
               }
-              if (sourceIndex === undefined || !predecodedBitmaps.has(sourceIndex)) return null;
+              if (sourceIndex === undefined && textureDef.source !== undefined && predecodedBitmaps.has(textureDef.source)) {
+                sourceIndex = textureDef.source;
+              }
+              if (sourceIndex === undefined) return null;
               const samplerKey = textureDef.sampler !== undefined ? textureDef.sampler : -1;
               const cacheKey = sourceIndex + ':' + samplerKey;
               if (texCache.has(cacheKey)) return texCache.get(cacheKey);

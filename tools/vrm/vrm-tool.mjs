@@ -118,7 +118,12 @@ export const AW_SHARING_ALLOWED_EXTENSIONS = Object.freeze(new Set([
   'VRM',
   'VRMC_node_constraint',
   'VRMC_springBone',
-  'VRMC_materials_mtoon'
+  'VRMC_springBone_extended_collider',
+  'VRMC_materials_mtoon',
+  'KHR_draco_mesh_compression',
+  'EXT_meshopt_compression',
+  'KHR_texture_basisu',
+  'EXT_texture_webp'
 ]));
 
 const CENTER_ALIASES = {
@@ -339,7 +344,7 @@ export function readImageDimensions(bytes, mimeType) {
   }
 
   if (
-    bytes.byteLength >= 30 &&
+    bytes.byteLength >= 25 &&
     bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
     bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
   ) {
@@ -349,12 +354,12 @@ export function readImageDimensions(bytes, mimeType) {
       const h = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
       return { width: w, height: h, format: 'image/webp' };
     }
-    if (chunk === 'VP8 ' && bytes.byteLength >= 30) {
+    if (chunk === 'VP8 ' && bytes.byteLength >= 30 && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
       return { width: v.getUint16(26, true) & 0x3fff, height: v.getUint16(28, true) & 0x3fff, format: 'image/webp' };
     }
-    if (chunk === 'VP8L' && bytes.byteLength >= 25) {
+    if (chunk === 'VP8L' && bytes.byteLength >= 25 && bytes[20] === 0x2f) {
       const bits = v.getUint32(21, true);
-      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1, format: 'image/webp' };
+      return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1, format: 'image/webp' };
     }
   }
 

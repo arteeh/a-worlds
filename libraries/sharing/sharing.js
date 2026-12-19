@@ -48,7 +48,8 @@
     VRMC_materials_mtoon: true,
     KHR_draco_mesh_compression: true,
     EXT_meshopt_compression: true,
-    KHR_texture_basisu: true
+    KHR_texture_basisu: true,
+    EXT_texture_webp: true
   });
 
   const KTX2_MAGIC = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -532,10 +533,13 @@
     }
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const riffSize = dv.getUint32(4, true);
-    if (riffSize + 8 !== bytes.length) return { ok: false, reason: 'WebP RIFF size mismatch' };
+    const riffEnd = riffSize + 8;
+    if (riffEnd < 20 || riffEnd > bytes.length || bytes.length - riffEnd > 1) {
+      return { ok: false, reason: 'WebP RIFF size mismatch' };
+    }
     const chunkType = readAscii(bytes, 12, 4);
     const chunkSize = dv.getUint32(16, true);
-    if (20 + chunkSize > bytes.length) return { ok: false, reason: 'WebP chunk truncated' };
+    if (20 + chunkSize > riffEnd) return { ok: false, reason: 'WebP chunk truncated' };
     let width;
     let height;
     if (chunkType === 'VP8 ') {
@@ -557,31 +561,36 @@
     } else {
       return { ok: false, reason: 'Unsupported WebP chunk: ' + chunkType };
     }
+    if (!width || !height) return { ok: false, reason: 'Invalid WebP dimensions' };
     return { ok: true, mimeType: 'image/webp', width, height };
   }
 
   function stripWebpMetadata(bytes) {
+    if (!bytes || bytes.length < 20) return bytes;
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const riffEnd = Math.min(bytes.length, dv.getUint32(4, true) + 8);
     const chunks = [];
     let total = 12;
     let pos = 12;
-    while (pos + 8 <= bytes.length) {
+    while (pos + 8 <= riffEnd) {
       const type = readAscii(bytes, pos, 4);
       const size = dv.getUint32(pos + 4, true);
-      const padded = size + (size & 1);
-      const end = pos + 8 + padded;
-      if (end > bytes.length) break;
+      const payloadEnd = pos + 8 + size;
+      if (payloadEnd > bytes.length) break;
+      const pad = size & 1;
+      const nextPos = payloadEnd + pad;
       if (type !== 'EXIF' && type !== 'XMP ' && type !== 'ICCP') {
-        const copy = bytes.slice(pos, end);
+        const copy = new Uint8Array(8 + size + pad);
+        copy.set(bytes.subarray(pos, payloadEnd), 0);
         if (type === 'VP8X' && copy.length >= 12) {
-
           copy[8] = copy[8] & ~(0x20 | 0x08 | 0x04);
         }
         chunks.push(copy);
         total += copy.length;
       }
-      pos = end;
+      pos = nextPos;
     }
+    if (chunks.length === 0) return bytes;
     const out = new Uint8Array(total);
     out.set([0x52, 0x49, 0x46, 0x46], 0);
     new DataView(out.buffer).setUint32(4, total - 8, true);
@@ -1242,6 +1251,15 @@
         const basisu = tx.extensions.KHR_texture_basisu;
         if (!basisu || typeof basisu !== 'object' || Array.isArray(basisu) || !isSafeInt(basisu.source) || basisu.source >= images.length) {
           return { ok: false, code: 'MALFORMED', reason: 'Invalid KHR_texture_basisu source image index' };
+        }
+      }
+      if (tx.extensions && tx.extensions.EXT_texture_webp !== undefined) {
+        const webp = tx.extensions.EXT_texture_webp;
+        if (!webp || typeof webp !== 'object' || Array.isArray(webp) || !isSafeInt(webp.source) || webp.source >= images.length) {
+          return { ok: false, code: 'MALFORMED', reason: 'Invalid EXT_texture_webp source image index' };
+        }
+        if (imageInfos[webp.source].mimeType !== 'image/webp') {
+          return { ok: false, code: 'MALFORMED_IMAGE', reason: 'EXT_texture_webp source image must be image/webp' };
         }
       }
     }
@@ -2115,6 +2133,9 @@
         if (tx.extensions && tx.extensions.KHR_texture_basisu && isSafeInt(tx.extensions.KHR_texture_basisu.source)) {
           usedImages[tx.extensions.KHR_texture_basisu.source] = true;
         }
+        if (tx.extensions && tx.extensions.EXT_texture_webp && isSafeInt(tx.extensions.EXT_texture_webp.source)) {
+          usedImages[tx.extensions.EXT_texture_webp.source] = true;
+        }
         if (isSafeInt(tx.sampler)) usedSamplers[tx.sampler] = true;
       }
     });
@@ -2196,6 +2217,13 @@
         tClone.extensions = Object.assign({}, tClone.extensions, {
           KHR_texture_basisu: Object.assign({}, tClone.extensions.KHR_texture_basisu, {
             source: imgMap[tClone.extensions.KHR_texture_basisu.source]
+          })
+        });
+      }
+      if (tClone.extensions && tClone.extensions.EXT_texture_webp) {
+        tClone.extensions = Object.assign({}, tClone.extensions, {
+          EXT_texture_webp: Object.assign({}, tClone.extensions.EXT_texture_webp, {
+            source: imgMap[tClone.extensions.EXT_texture_webp.source]
           })
         });
       }
@@ -2724,6 +2752,7 @@
     let localGen = 0;
     let syncGen = 0;
     let primaryHydrateGen = 0;
+    const activeProcessingOps = new Set();
     let isProcessing = false;
     let lastError = '';
     let storageNotice = '';
@@ -2757,6 +2786,38 @@
 
     function notify() {
       if (!destroyed) onStateChange();
+    }
+
+    function beginProcessing() {
+      const token = {};
+      activeProcessingOps.add(token);
+      isProcessing = true;
+      notify();
+      return token;
+    }
+
+    function endProcessing(token) {
+      if (!activeProcessingOps.delete(token)) return;
+      isProcessing = activeProcessingOps.size > 0;
+      notify();
+    }
+
+    function runProcessingOp(fn) {
+      const token = beginProcessing();
+      let promise;
+      try {
+        promise = Promise.resolve(fn());
+      } catch (err) {
+        endProcessing(token);
+        return Promise.reject(err);
+      }
+      return promise.then(function (val) {
+        endProcessing(token);
+        return val;
+      }, function (err) {
+        endProcessing(token);
+        throw err;
+      });
     }
 
     function revokeBlobUrl(blobUrl) {
@@ -3525,49 +3586,50 @@
         return Promise.resolve({ ok: false, error: 'Destroyed.' });
       }
       const gen = ++localGen;
-      isProcessing = true;
       lastError = '';
-      notify();
-
-      return fetchAndPrepareHostedAvatar(rawUrl, urlOptions).then(function (prep) {
-        if (destroyed || gen !== localGen) {
-          isProcessing = false;
-          return { ok: false, error: 'Superseded by newer selection.' };
-        }
-        isProcessing = false;
-        if (!prep || !prep.ok) {
-          lastError = (prep && prep.error) || 'Could not load avatar.';
-          notify();
-          return { ok: false, error: lastError };
-        }
-        const updatedAt = new Date().toISOString();
-        ephemeralAvatar = makeLocalEntry({
-          data: prep.rawBytes,
-          renderData: prep.renderBytes,
-          sha256: prep.sha256,
-          bytes: prep.bytes,
-          name: prep.name,
-          stats: prep.stats,
-          updatedAt,
-          url: prep.url
-        }, 'ephemeral');
-        primaryHydrateGen++;
-        applyEffectiveLocalDom(true);
-        broadcastLocalState();
-        emitLocalAvatarChange();
-        lastError = '';
-        notify();
-        return {
-          ok: true,
-          entry: {
-            sha256: ephemeralAvatar.sha256,
-            bytes: ephemeralAvatar.size,
-            name: ephemeralAvatar.name,
-            stats: ephemeralAvatar.stats,
-            url: ephemeralAvatar.url,
-            updatedAt: ephemeralAvatar.updatedAt
+      return runProcessingOp(function () {
+        return fetchAndPrepareHostedAvatar(rawUrl, urlOptions).then(function (prep) {
+          if (destroyed || gen !== localGen) {
+            return { ok: false, error: 'Superseded by newer selection.' };
           }
-        };
+          if (!prep || !prep.ok) {
+            lastError = (prep && prep.error) || 'Could not load avatar.';
+            return { ok: false, error: lastError };
+          }
+          const updatedAt = new Date().toISOString();
+          ephemeralAvatar = makeLocalEntry({
+            data: prep.rawBytes,
+            renderData: prep.renderBytes,
+            sha256: prep.sha256,
+            bytes: prep.bytes,
+            name: prep.name,
+            stats: prep.stats,
+            updatedAt,
+            url: prep.url
+          }, 'ephemeral');
+          primaryHydrateGen++;
+          applyEffectiveLocalDom(true);
+          broadcastLocalState();
+          emitLocalAvatarChange();
+          lastError = '';
+          return {
+            ok: true,
+            entry: {
+              sha256: ephemeralAvatar.sha256,
+              bytes: ephemeralAvatar.size,
+              name: ephemeralAvatar.name,
+              stats: ephemeralAvatar.stats,
+              url: ephemeralAvatar.url,
+              updatedAt: ephemeralAvatar.updatedAt
+            }
+          };
+        }).catch(function (err) {
+          if (destroyed || gen !== localGen) {
+            return { ok: false, error: 'Superseded by newer selection.' };
+          }
+          lastError = (err && err.message) ? err.message : 'Could not load avatar.';
+          return { ok: false, error: lastError };
+        });
       });
     }
 
@@ -3601,87 +3663,82 @@
         });
       }
       const gen = ++localGen;
-      isProcessing = true;
       lastError = '';
       storageNotice = '';
-      notify();
-
-      return fetchAndPrepareHostedAvatar(rawUrl, urlOptions).then(function (prep) {
-        if (destroyed || gen !== localGen) {
-          isProcessing = false;
-          return { ok: false, error: 'Superseded by newer selection.' };
-        }
-        if (!prep || !prep.ok) {
-          isProcessing = false;
-          lastError = (prep && prep.error) || 'Could not load avatar.';
-          notify();
-          return { ok: false, error: lastError };
-        }
-        const alreadySaved = localAvatars.some(function (a) {
-          return a.url === prep.url || a.sha256 === prep.sha256;
-        });
-        if (!alreadySaved && localAvatars.length >= MAX_AVATAR_LIST) {
-          isProcessing = false;
-          lastError = 'Avatar list is full (max ' + MAX_AVATAR_LIST + ' avatars). Remove one first.';
-          notify();
-          return { ok: false, code: 'LIST_FULL', error: lastError };
-        }
-        const updatedAt = new Date().toISOString();
-        const record = {
-          data: prep.rawBytes,
-          renderData: prep.renderBytes,
-          sha256: prep.sha256,
-          bytes: prep.bytes,
-          name: prep.name,
-          stats: prep.stats,
-          updatedAt,
-          url: prep.url
-        };
-        const client = getClient();
-        if (!isClientTrusted() || !client || typeof client.addAvatarUrl !== 'function') {
-          isProcessing = false;
-          notify();
-          return { ok: false, code: 'EXTENSION_REQUIRED', error: 'Install the browser extension to save avatars across worlds.' };
-        }
-        return client.addAvatarUrl({
-          url: prep.url,
-          sha256: prep.sha256,
-          bytes: prep.bytes,
-          name: prep.name,
-          stats: prep.stats
-        }).then(function (reply) {
+      return runProcessingOp(function () {
+        return fetchAndPrepareHostedAvatar(rawUrl, urlOptions).then(function (prep) {
           if (destroyed || gen !== localGen) {
-            isProcessing = false;
             return { ok: false, error: 'Superseded by newer selection.' };
           }
-          isProcessing = false;
-          if (!reply || !reply.ok) {
-            lastError = (reply && reply.error) || 'Could not save avatar in browser helper.';
-            notify();
+          if (!prep || !prep.ok) {
+            lastError = (prep && prep.error) || 'Could not load avatar.';
             return { ok: false, error: lastError };
           }
-          storageNotice = '';
-          setLocalAvatarList(mergeAppendRecord(record), 'extension', false);
-          let position = -1;
-          for (let i = 0; i < localAvatars.length; i++) {
-            if (localAvatars[i].sha256 === prep.sha256) {
-              position = i;
-              break;
-            }
+          const alreadySaved = localAvatars.some(function (a) {
+            return a.url === prep.url || a.sha256 === prep.sha256;
+          });
+          if (!alreadySaved && localAvatars.length >= MAX_AVATAR_LIST) {
+            lastError = 'Avatar list is full (max ' + MAX_AVATAR_LIST + ' avatars). Remove one first.';
+            return { ok: false, code: 'LIST_FULL', error: lastError };
           }
-          return {
-            ok: true,
-            alreadySaved,
-            position,
-            entry: {
-              sha256: prep.sha256,
-              bytes: prep.bytes,
-              name: prep.name,
-              stats: prep.stats,
-              url: prep.url,
-              updatedAt
-            }
+          const updatedAt = new Date().toISOString();
+          const record = {
+            data: prep.rawBytes,
+            renderData: prep.renderBytes,
+            sha256: prep.sha256,
+            bytes: prep.bytes,
+            name: prep.name,
+            stats: prep.stats,
+            updatedAt,
+            url: prep.url
           };
+          const client = getClient();
+          if (!isClientTrusted() || !client || typeof client.addAvatarUrl !== 'function') {
+            return { ok: false, code: 'EXTENSION_REQUIRED', error: 'Install the browser extension to save avatars across worlds.' };
+          }
+          return client.addAvatarUrl({
+            url: prep.url,
+            sha256: prep.sha256,
+            bytes: prep.bytes,
+            name: prep.name,
+            stats: prep.stats
+          }).then(function (reply) {
+            if (destroyed || gen !== localGen) {
+              return { ok: false, error: 'Superseded by newer selection.' };
+            }
+            if (!reply || !reply.ok) {
+              lastError = (reply && reply.error) || 'Could not save avatar in browser helper.';
+              return { ok: false, error: lastError };
+            }
+            storageNotice = '';
+            setLocalAvatarList(mergeAppendRecord(record), 'extension', false);
+            let position = -1;
+            for (let i = 0; i < localAvatars.length; i++) {
+              if (localAvatars[i].sha256 === prep.sha256) {
+                position = i;
+                break;
+              }
+            }
+            return {
+              ok: true,
+              alreadySaved,
+              position,
+              entry: {
+                sha256: prep.sha256,
+                bytes: prep.bytes,
+                name: prep.name,
+                stats: prep.stats,
+                url: prep.url,
+                updatedAt
+              }
+            };
+          });
+        }).catch(function (err) {
+          if (destroyed || gen !== localGen) {
+            return { ok: false, error: 'Superseded by newer selection.' };
+          }
+          lastError = (err && err.message) ? err.message : 'Could not save avatar in browser helper.';
+          return { ok: false, error: lastError };
         });
       });
     }
@@ -3695,7 +3752,6 @@
         return Promise.resolve({ ok: true, changed: false });
       }
       localGen++;
-      isProcessing = false;
       ephemeralAvatar = null;
       primaryHydrateGen++;
       const primary = localAvatars.length > 0 ? localAvatars[0] : null;
@@ -3739,18 +3795,26 @@
     }
 
     function addLocalAvatarBytes(rawBytes, rawName, addOpts) {
+      const replaceMode = Boolean(addOpts && addOpts.replace);
       const bytesView = toUint8Array(rawBytes);
       if (!bytesView || bytesView.byteLength < 20) {
         lastError = 'File is not a valid GLB/VRM avatar.';
         notify();
         return Promise.resolve({ ok: false, code: 'MALFORMED', reason: lastError });
       }
-      if (localAvatars.length >= MAX_AVATAR_LIST) {
+      if (!replaceMode && localAvatars.length >= MAX_AVATAR_LIST) {
         lastError = 'Avatar list is full (max ' + MAX_AVATAR_LIST + ' avatars). Remove one first.';
         notify();
         return Promise.resolve({ ok: false, code: 'LIST_FULL', reason: lastError });
       }
-      const sRes = stripAndReconstructGlb(bytesView);
+      let sRes;
+      try {
+        sRes = stripAndReconstructGlb(bytesView);
+      } catch (err) {
+        lastError = (err && err.message) ? err.message : 'Avatar failed validation.';
+        notify();
+        return Promise.resolve({ ok: false, code: 'MALFORMED', reason: lastError });
+      }
       if (!sRes.ok) {
         lastError = sRes.reason || 'Avatar failed validation.';
         notify();
@@ -3758,81 +3822,75 @@
       }
 
       const name = sanitizeAvatarName(rawName) || 'Custom avatar';
-      const replaceMode = Boolean(addOpts && addOpts.replace);
       const gen = ++localGen;
-      isProcessing = true;
       lastError = '';
       storageNotice = '';
-      notify();
 
-      return sha256Hex(sRes.bytes).then(function (sha256) {
-        if (destroyed || gen !== localGen) {
-          isProcessing = false;
-          return { ok: false, reason: 'Superseded by newer selection' };
-        }
-        const nowStr = new Date().toISOString();
-        const stats = sanitizeAvatarStats(sRes.stats);
-        const record = {
-          data: sRes.bytes,
-          sha256,
-          bytes: sRes.bytes.byteLength,
-          name,
-          stats,
-          updatedAt: nowStr
-        };
-
-        if (isClientTrusted()) {
-          const client = getClient();
-          const fn = replaceMode && client && typeof client.setAvatar === 'function'
-            ? client.setAvatar
-            : (client && typeof client.addAvatar === 'function' ? client.addAvatar : null);
-          if (fn) {
-            return fn(record).then(function (reply) {
-              if (destroyed || gen !== localGen) {
-                isProcessing = false;
-                return { ok: false, reason: 'Superseded by newer selection' };
-              }
-              isProcessing = false;
-              if (!reply || !reply.ok) {
-                lastError = (reply && reply.error) || 'Could not save avatar in browser helper.';
-                notify();
-                return { ok: false, reason: lastError };
-              }
-              storageNotice = '';
-              const nextRecords = replaceMode
-                ? [record]
-                : localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(entryToRecord).concat([record]);
-              setLocalAvatarList(nextRecords, 'extension', false);
-              return { ok: true, sha256, bytes: record.bytes, stats };
-            });
-          }
-        }
-
-        const existingRecords = replaceMode
-          ? []
-          : localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(entryToRecord);
-        existingRecords.push(record);
-
-        setLocalAvatarList(existingRecords, 'local', true);
-        return persistLocalList(localAvatars).then(function () {
+      return runProcessingOp(function () {
+        return sha256Hex(sRes.bytes).then(function (sha256) {
           if (destroyed || gen !== localGen) {
-            isProcessing = false;
             return { ok: false, reason: 'Superseded by newer selection' };
           }
-          isProcessing = false;
-          return {
-            ok: true,
+          const nowStr = new Date().toISOString();
+          const stats = sanitizeAvatarStats(sRes.stats);
+          const record = {
+            data: sRes.bytes,
             sha256,
-            bytes: record.bytes,
+            bytes: sRes.bytes.byteLength,
+            name,
             stats,
-            persisted: !storageNotice
+            updatedAt: nowStr
           };
+
+          if (isClientTrusted()) {
+            const client = getClient();
+            const fn = replaceMode && client && typeof client.setAvatar === 'function'
+              ? client.setAvatar
+              : (client && typeof client.addAvatar === 'function' ? client.addAvatar : null);
+            if (fn) {
+              return fn(record).then(function (reply) {
+                if (destroyed || gen !== localGen) {
+                  return { ok: false, reason: 'Superseded by newer selection' };
+                }
+                if (!reply || !reply.ok) {
+                  lastError = (reply && reply.error) || 'Could not save avatar in browser helper.';
+                  return { ok: false, reason: lastError };
+                }
+                storageNotice = '';
+                const nextRecords = replaceMode
+                  ? [record]
+                  : localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(entryToRecord).concat([record]);
+                setLocalAvatarList(nextRecords, 'extension', false);
+                return { ok: true, sha256, bytes: record.bytes, stats };
+              });
+            }
+          }
+
+          const existingRecords = replaceMode
+            ? []
+            : localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(entryToRecord);
+          existingRecords.push(record);
+
+          setLocalAvatarList(existingRecords, 'local', true);
+          return persistLocalList(localAvatars).then(function () {
+            if (destroyed || gen !== localGen) {
+              return { ok: false, reason: 'Superseded by newer selection' };
+            }
+            return {
+              ok: true,
+              sha256,
+              bytes: record.bytes,
+              stats,
+              persisted: !storageNotice
+            };
+          });
+        }).catch(function (err) {
+          if (destroyed || gen !== localGen) {
+            return { ok: false, reason: 'Superseded by newer selection' };
+          }
+          lastError = (err && err.message) ? err.message : 'Failed to process avatar.';
+          return { ok: false, reason: lastError };
         });
-      }).catch(function (err) {
-        isProcessing = false;
-        lastError = (err && err.message) ? err.message : 'Failed to process avatar.';
-        notify();
-        return { ok: false, reason: lastError };
       });
     }
 
@@ -3857,16 +3915,14 @@
       if (!file) {
         return Promise.resolve({ ok: false, reason: 'No file selected.' });
       }
-      isProcessing = true;
       lastError = '';
-      notify();
-      return readFileAsBytes(file).then(function (bytes) {
-        return addLocalAvatarBytes(bytes, file.name || 'Custom avatar', addOpts);
-      }).catch(function (err) {
-        isProcessing = false;
-        lastError = (err && err.message) ? err.message : 'Could not read selected file.';
-        notify();
-        return { ok: false, reason: lastError };
+      return runProcessingOp(function () {
+        return readFileAsBytes(file).then(function (bytes) {
+          return addLocalAvatarBytes(bytes, file.name || 'Custom avatar', addOpts);
+        }).catch(function (err) {
+          lastError = (err && err.message) ? err.message : 'Could not read selected file.';
+          return { ok: false, reason: lastError };
+        });
       });
     }
 
@@ -3880,6 +3936,9 @@
           chain = chain.then(function () {
             return addLocalAvatarFile(f).then(function (res) {
               results.push(res);
+            }).catch(function (err) {
+              const reason = (err && err.message) ? err.message : 'Could not read selected file.';
+              results.push({ ok: false, reason });
             });
           });
         })(list[i]);
@@ -3900,36 +3959,45 @@
         return Promise.resolve({ ok: false, reason: 'Invalid avatar checksum.' });
       }
       const gen = ++localGen;
-      isProcessing = true;
       lastError = '';
-      notify();
-
-      if (isClientTrusted()) {
-        const client = getClient();
-        if (client && typeof client.removeAvatar === 'function') {
-          return client.removeAvatar(sha256).then(function (reply) {
-            if (destroyed || gen !== localGen) {
-              isProcessing = false;
-              return { ok: false, reason: 'Superseded' };
-            }
-            isProcessing = false;
-            if (!reply || !reply.ok) {
-              lastError = (reply && reply.error) || 'Could not remove avatar.';
-              notify();
+      return runProcessingOp(function () {
+        if (isClientTrusted()) {
+          const client = getClient();
+          if (client && typeof client.removeAvatar === 'function') {
+            return client.removeAvatar(sha256).then(function (reply) {
+              if (destroyed || gen !== localGen) {
+                return { ok: false, reason: 'Superseded' };
+              }
+              if (!reply || !reply.ok) {
+                lastError = (reply && reply.error) || 'Could not remove avatar.';
+                return { ok: false, reason: lastError };
+              }
+              const remaining = localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(entryToRecord);
+              setLocalAvatarList(remaining, 'extension', false);
+              return { ok: true };
+            }).catch(function (err) {
+              if (destroyed || gen !== localGen) {
+                return { ok: false, reason: 'Superseded' };
+              }
+              lastError = (err && err.message) ? err.message : 'Could not remove avatar.';
               return { ok: false, reason: lastError };
-            }
-            const remaining = localAvatars.filter(function (a) { return a.sha256 !== sha256; }).map(entryToRecord);
-            setLocalAvatarList(remaining, 'extension', false);
-            return { ok: true };
-          });
+            });
+          }
         }
-      }
 
-      const nextList = localAvatars.filter(function (a) { return a.sha256 !== sha256; });
-      isProcessing = false;
-      const records = nextList.map(entryToRecord);
-      setLocalAvatarList(records, 'local', true);
-      return persistLocalList(localAvatars).then(function () { return { ok: true }; });
+        const nextList = localAvatars.filter(function (a) { return a.sha256 !== sha256; });
+        const records = nextList.map(entryToRecord);
+        setLocalAvatarList(records, 'local', true);
+        return persistLocalList(localAvatars).then(function () {
+          return { ok: true };
+        }).catch(function (err) {
+          if (destroyed || gen !== localGen) {
+            return { ok: false, reason: 'Superseded' };
+          }
+          lastError = (err && err.message) ? err.message : 'Could not remove avatar.';
+          return { ok: false, reason: lastError };
+        });
+      });
     }
 
     function reorderLocalAvatars(fromIndex, toIndex) {
@@ -3986,57 +4054,68 @@
               return { ok: false, reason: lastError };
             }
             return { ok: true };
-          });
-        }
-      }
-
-      setLocalAvatarList(records, 'local', true);
-      return persistLocalList(localAvatars).then(function () { return { ok: true }; });
-    }
-
-    function useGuest() {
-      const gen = ++localGen;
-      isProcessing = true;
-      lastError = '';
-      storageNotice = '';
-      notify();
-
-      if (isClientTrusted()) {
-        const client = getClient();
-        const clearFn = client && (typeof client.clearAvatars === 'function' ? client.clearAvatars : client.clearAvatar);
-        if (typeof clearFn === 'function') {
-          return clearFn().then(function (reply) {
-            if (destroyed || gen !== localGen) {
-              isProcessing = false;
-              return { ok: false, reason: 'Superseded' };
-            }
-            isProcessing = false;
-            if (!reply || !reply.ok) {
-              lastError = (reply && reply.error) || 'Could not reset avatar to default.';
-              notify();
-              return { ok: false, reason: lastError };
-            }
-            return localStore.clear().then(function () {
-              clearLocalAvatarState(true);
-              return { ok: true };
-            });
           }).catch(function (err) {
-            isProcessing = false;
-            lastError = (err && err.message) ? err.message : 'Could not reset avatar to default.';
+            lastError = (err && err.message) ? err.message : 'Could not reorder avatars.';
             notify();
             return { ok: false, reason: lastError };
           });
         }
       }
 
-      return localStore.clear().then(function () {
-        if (destroyed || gen !== localGen) {
-          isProcessing = false;
-          return { ok: false, reason: 'Superseded' };
-        }
-        isProcessing = false;
-        clearLocalAvatarState(true);
+      setLocalAvatarList(records, 'local', true);
+      return persistLocalList(localAvatars).then(function () {
         return { ok: true };
+      }).catch(function (err) {
+        lastError = (err && err.message) ? err.message : 'Could not reorder avatars.';
+        notify();
+        return { ok: false, reason: lastError };
+      });
+    }
+
+    function useGuest() {
+      const gen = ++localGen;
+      lastError = '';
+      storageNotice = '';
+      return runProcessingOp(function () {
+        if (isClientTrusted()) {
+          const client = getClient();
+          const clearFn = client && (typeof client.clearAvatars === 'function' ? client.clearAvatars : client.clearAvatar);
+          if (typeof clearFn === 'function') {
+            return clearFn().then(function (reply) {
+              if (destroyed || gen !== localGen) {
+                return { ok: false, reason: 'Superseded' };
+              }
+              if (!reply || !reply.ok) {
+                lastError = (reply && reply.error) || 'Could not reset avatar to default.';
+                return { ok: false, reason: lastError };
+              }
+              return localStore.clear().then(function () {
+                clearLocalAvatarState(true);
+                return { ok: true };
+              });
+            }).catch(function (err) {
+              if (destroyed || gen !== localGen) {
+                return { ok: false, reason: 'Superseded' };
+              }
+              lastError = (err && err.message) ? err.message : 'Could not reset avatar to default.';
+              return { ok: false, reason: lastError };
+            });
+          }
+        }
+
+        return localStore.clear().then(function () {
+          if (destroyed || gen !== localGen) {
+            return { ok: false, reason: 'Superseded' };
+          }
+          clearLocalAvatarState(true);
+          return { ok: true };
+        }).catch(function (err) {
+          if (destroyed || gen !== localGen) {
+            return { ok: false, reason: 'Superseded' };
+          }
+          lastError = (err && err.message) ? err.message : 'Could not reset avatar to default.';
+          return { ok: false, reason: lastError };
+        });
       });
     }
 
@@ -5108,6 +5187,8 @@
 
     function destroy() {
       destroyed = true;
+      activeProcessingOps.clear();
+      isProcessing = false;
       localGen++;
       syncGen++;
       primaryHydrateGen++;

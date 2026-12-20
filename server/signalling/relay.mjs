@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { loadConfig } from './config.mjs';
 import { buildIceServers } from './ice.mjs';
 import { createCounterStore } from './counters.mjs';
+import { createStatisticsTracker } from './statistics.mjs';
 
 const MAX_PORTALS_PER_ROOM = 24;
 const MAX_PORTALS_PER_OWNER = 4;
@@ -214,8 +215,11 @@ export function createRoomPortalStore({
   };
 }
 
-export function createRequestHandler() {
+export function createRequestHandler({ statistics = null } = {}) {
   return function handleRequest(req, res) {
+    if (statistics && statistics.handleHttp(req, res)) {
+      return;
+    }
     const isHealth = req.url === '/health' && (req.method === 'GET' || req.method === 'HEAD');
     const headers = {
       'content-type': 'text/plain; charset=utf-8',
@@ -297,7 +301,35 @@ export async function startRelay({
     rtc = (await import('open-easyrtc')).default;
   }
 
-  const publicRequest = createRequestHandler();
+  const statsEnabled =
+    config.statistics && typeof config.statistics.enabled === 'boolean'
+      ? config.statistics.enabled
+      : admission === null;
+  let io = null;
+  const statistics = createStatisticsTracker({
+    service: 'A-Worlds Signalling',
+    roomsConfig: [...config.allowedOrigins.entries()].map(([origin, room]) => ({ origin, room })),
+    roomCapacity: config.capacity,
+    maxClients: guards.maxClients,
+    mode: admission === null ? 'public' : 'private-admission',
+    originTls: config.tls.enabled,
+    trustProxyHeader: config.counts.trustProxyHeader,
+    stunUrls: config.turn.stunUrls,
+    turnHost: config.turn.host,
+    turnPort: config.turn.port,
+    turnTls: config.turn.tlsEnabled,
+    turnTtlSeconds: config.turn.ttlSeconds,
+    counters,
+    portalStore,
+    getRoomOnlineCount(roomName) {
+      return io?.sockets?.adapter?.rooms?.get(`aw-portals:${roomName}`)?.size ?? 0;
+    },
+    getEngineClientsCount() {
+      return io?.engine?.clientsCount ?? 0;
+    }
+  });
+
+  const publicRequest = createRequestHandler({ statistics: statsEnabled ? statistics : null });
   if (
     admission !== null &&
     ['handleHttp', 'authorizeSocket', 'isAdmitted'].some((k) => typeof admission[k] !== 'function')
@@ -326,7 +358,7 @@ export async function startRelay({
       )
     : createHttpServer(handleRequest);
 
-  const io = new SocketIOServer(server, {
+  io = new SocketIOServer(server, {
     serveClient: false,
     maxHttpBufferSize: config.maxHttpBufferSize,
     cors: {
@@ -335,8 +367,22 @@ export async function startRelay({
     },
     allowRequest(req, done) {
       const origin = req && req.headers ? req.headers.origin : undefined;
-      done(null, guards.allowRequest(origin, io.engine.clientsCount));
+      if (typeof origin !== 'string' || !config.allowedOrigins.has(origin)) {
+        statistics.recordRejectedOrigin();
+        done(null, false);
+        return;
+      }
+      const currentClients = io.engine.clientsCount;
+      if (!guards.allowRequest(origin, currentClients)) {
+        statistics.recordRejectedCapacity();
+        done(null, false);
+        return;
+      }
+      done(null, true);
     }
+  });
+  io.on('connection', () => {
+    statistics.recordConnection();
   });
 
   if (admission !== null) io.use(admission.authorizeSocket);
@@ -351,20 +397,43 @@ export async function startRelay({
 
   rtc.events.on('authenticate', (socket, _easyrtcid, appName, _username, _credential, _easyrtcAuthMessage, next) => {
     const origin = socket && socket.handshake && socket.handshake.headers ? socket.handshake.headers.origin : undefined;
-    if (denied(socket, origin, appName)) return next(new Error('Private admission required'));
-    next(guards.authorizeApp(origin, appName));
+    if (denied(socket, origin, appName)) {
+      statistics.recordRejectedAdmission();
+      return next(new Error('Private admission required'));
+    }
+    const appErr = guards.authorizeApp(origin, appName);
+    if (appErr) statistics.recordRejectedApp();
+    next(appErr);
+  });
+
+  rtc.events.on('roomLeave', (connectionObj, roomName, next) => {
+    const socket = connectionObj && connectionObj.socket;
+    if (socket && roomName) {
+      socket.leave(`aw-portals:${roomName}`);
+      if (socket.data.awPortalsRoom === roomName) {
+        socket.data.awPortalsRoom = '';
+      }
+    }
+    statistics.recordRoomLeave();
+    rtc.events.defaultListeners.roomLeave(connectionObj, roomName, next);
   });
 
   rtc.events.on('roomJoin', (connectionObj, roomName, roomParameter, next) => {
     const socket = connectionObj.socket;
     const origin = socket && socket.handshake && socket.handshake.headers ? socket.handshake.headers.origin : undefined;
-    if (denied(socket, origin, roomName)) return next(new Error('Private admission required'));
+    if (denied(socket, origin, roomName)) {
+      statistics.recordRejectedAdmission();
+      return next(new Error('Private admission required'));
+    }
     const err = guards.authorizeRoom(origin, roomName);
-    if (err) return next(err);
+    if (err) {
+      statistics.recordRejectedRoom();
+      return next(err);
+    }
 
     rtc.events.defaultListeners.roomJoin(connectionObj, roomName, roomParameter, (joinErr, result) => {
       if (!joinErr) {
-        if (counters.enabled && !socket.data.counted) {
+        if ((counters.enabled || statsEnabled) && !socket.data.counted) {
           socket.data.counted = true;
           const addr = extractClientAddress(socket.handshake, config.counts.trustProxyHeader);
           counters.recordVisit(roomName, addr);
@@ -375,6 +444,7 @@ export async function startRelay({
         socket.data.awPortalsRoom = roomName;
         socket.data.awPortalsPeerId = peerId;
         socket.join(`aw-portals:${roomName}`);
+        statistics.recordRoomJoin();
 
         if (!socket.data.awPortalsBound) {
           socket.data.awPortalsBound = true;
@@ -392,6 +462,7 @@ export async function startRelay({
             if (!activeRoom || !activePeer) return;
             const stored = portalStore.upsert(activeRoom, activePeer, rawPortal);
             if (stored) {
+              statistics.recordPortalUpsert();
               socket.to(`aw-portals:${activeRoom}`).emit('aw-portal-upsert', stored);
             }
           });
@@ -401,6 +472,7 @@ export async function startRelay({
             if (!activeRoom || !activePeer) return;
             const removed = portalStore.remove(activeRoom, activePeer, rawTarget);
             if (removed) {
+              statistics.recordPortalRemove();
               socket.to(`aw-portals:${activeRoom}`).emit('aw-portal-remove', {
                 portalKey: removed.portalKey,
                 ownerId: removed.ownerId,
@@ -414,6 +486,8 @@ export async function startRelay({
           room: roomName,
           portals: portalStore.snapshot(roomName)
         });
+      } else {
+        statistics.recordAuthError();
       }
       next(joinErr, result);
     });
@@ -421,6 +495,7 @@ export async function startRelay({
 
   rtc.events.on('getIceConfig', (connectionObj, next) => {
     try {
+      statistics.recordIceRequest();
       const iceServers = buildIceServers({
         host: config.turn.host,
         port: config.turn.port,
@@ -482,7 +557,7 @@ export async function startRelay({
     });
   }
 
-  return { server, io, config, counters, portalStore, close };
+  return { server, io, config, counters, portalStore, statistics, close };
 }
 
 function runHealthcheck() {

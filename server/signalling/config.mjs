@@ -203,6 +203,7 @@ export function loadConfig(env = process.env, { readFile = readFileSync } = {}) 
   const turnSecretFile = env.TURN_SECRET_FILE || '/run/secrets/turn_secret';
   const turnSecret = readSecretFile(turnSecretFile, { minLength: 32, label: 'TURN shared secret', readFile });
 
+  const statisticsEnabled = parseBool(env.STATISTICS_ENABLED, true, 'STATISTICS_ENABLED');
   const countsFile = env.COUNTS_FILE ? String(env.COUNTS_FILE).trim() : '';
   const countsTimeZone = env.COUNTS_TIMEZONE ? String(env.COUNTS_TIMEZONE).trim() : 'UTC';
   try {
@@ -243,6 +244,9 @@ export function loadConfig(env = process.env, { readFile = readFileSync } = {}) 
       file: countsFile,
       timeZone: countsTimeZone,
       trustProxyHeader
+    }),
+    statistics: Object.freeze({
+      enabled: statisticsEnabled
     })
   });
 }
